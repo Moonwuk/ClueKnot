@@ -59,8 +59,9 @@ class AppContext:
                 kind = "finding"
                 subject = f"finding:{record_id}"
             elif target and (not item or not item["target"]
+                             or (item.get("run_id") and item["run_id"] != run_id)
                              or target_key(item["target"]) != target_key(target)):
-                raise ValueError("memory item must exist and match the flag target")
+                raise ValueError("memory item must exist and match the flag target and owning run")
         if target and kind == "finding":
             finding = self.findings.get(record_id)
             if (not finding or finding.run_id != run_id

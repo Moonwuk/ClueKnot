@@ -298,8 +298,10 @@ class FlagStore:
                                                              marks.get(row["id"], {}))
 
     def _source_checks(self, object_id: str, refs: list[dict], checks: SourceChecks) -> dict:
-        result = checks.review(refs)
-        latest = self._reviews.get(object_id)
+        return self._combine_checks(checks.review(refs), self._reviews.get(object_id))
+
+    @staticmethod
+    def _combine_checks(result: dict, latest: dict | None) -> dict:
         if latest is not None:
             result["review_id"] = latest["id"]
             review = latest["checks"]
@@ -342,6 +344,8 @@ class FlagStore:
             result["trust"] = "untrusted"
         if checks:
             result.update(self._source_checks(result["id"], result.get("evidence", []), checks))
+            if "source_checks" in result or "review_source_checks" in result:
+                result["check_scope"] = "batch"
         return result
 
     def record(self, project: str, target: str, observation: str,
@@ -409,11 +413,20 @@ class FlagStore:
 
     def get(self, project: str, flag_id: str, *, include_history: bool = False) -> dict:
         project = _text(project, "project", 300)
-        with self._lock:
+        with self._page_read():
             result = self._row("observation_flags", project, flag_id)
-            with self.source_view(project, result["run_id"]):
-                assert self._checks is not None
-                result.update(self._source_checks(flag_id, result["evidence"], self._checks))
+            # A focused read has its own budget. No unrelated reference is reopened.
+            checks = SourceChecks(self.references_enabled())
+            original = checks.review(result["evidence"])
+            event = self._db.execute("""SELECT id,detail FROM analysis_events
+                WHERE project=? AND object_id=? AND kind='review' ORDER BY id DESC LIMIT 1""",
+                (project, flag_id)).fetchone()
+            latest = None
+            if event:
+                latest = {"id": event[0], "checks": checks.review(json.loads(event[1]).get("evidence", []))}
+            result.update(self._combine_checks(original, latest))
+            if "source_checks" in result or "review_source_checks" in result:
+                result["check_scope"] = "flag"
             result["links"] = [dict(r) for r in self._db.execute(
                 "SELECT src,dst,relation,reason,active FROM flag_relations WHERE src=? OR dst=?",
                 (flag_id, flag_id))]
@@ -542,7 +555,7 @@ class FlagStore:
                    (SELECT MAX(expires_at) FROM observation_flags
                     WHERE id IN tracked AND expires_at<>'' AND expires_at<=?)
         """, (project, run_id, project, run_id, project, now)).fetchone()
-        return (*row, self._source_version) if self._source_version else tuple(row)
+        return (*row, self._source_version, self.project_scope(run_id, project))
 
     def query(self, project: str, *, target: str = "", query: str = "", status: str = "",
               run_id: str = "", limit: int = 20, offset: int = 0, subject: str = "",

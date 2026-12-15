@@ -310,7 +310,7 @@ class MemoryStore:
     def add(self, *, kind: str, title: str, body: str = "", target: str | None = None,
             severity: str | None = None, source: str = "", trust: str = "untrusted",
             provenance: str = "manual", tags: str = "", session: str = "",
-            created_at: str = "", finding: Finding | None = None) -> int:
+            created_at: str = "", finding: Finding | None = None, run_id: str = "") -> int:
         """Store a versioned item. Untrusted updates to curated items are archived
         as pending revisions; the vetted active content is never overwritten.
         Dedup retains URL path/query context; retrieval groups exact target hosts.
@@ -324,6 +324,8 @@ class MemoryStore:
         )
         if finding is not None:
             content.update(finding_id=finding.id, run_id=finding.run_id)
+        elif run_id:
+            content["run_id"] = run_id
         with self._lock, self._db:
             self._db.execute("BEGIN IMMEDIATE")
             if finding is not None:
@@ -332,8 +334,8 @@ class MemoryStore:
             else:
                 existing = self._db.execute(
                     "SELECT * FROM memory WHERE finding_id IS NULL AND kind=? AND target_identity=? "
-                    "AND lower(title)=? ORDER BY id LIMIT 1",
-                    (content["kind"], content["target_identity"], str(title).lower())).fetchone()
+                    "AND lower(title)=? AND run_id=? ORDER BY id LIMIT 1",
+                    (content["kind"], content["target_identity"], str(title).lower(), run_id)).fetchone()
             if existing is not None:
                 item_id = int(existing["id"])
                 accepted = not (existing["trust"] == "curated" and content["trust"] != "curated")

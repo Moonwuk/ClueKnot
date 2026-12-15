@@ -26,7 +26,8 @@ def _changes(run: dict, event_id: int, project: str, records: list[dict],
     scope = _fingerprint([run["id"], project.strip()])
     parts = {"run": _fingerprint([run, event_id]),
              "findings": _fingerprint(sorted((r["id"], r["severity"], r["outcome"], r["review"]["decision_id"]) for r in records)),
-             "analysis": _fingerprint(revision)}
+             "analysis": _fingerprint([revision, sorted(
+                 r["id"] for r in records if r["review"].get("other_project_dependency"))])}
     cursor = ".".join(["v1", scope, *parts.values()])
     if not since:
         return {"cursor": cursor, "status": "baseline", "sections": []}
@@ -97,7 +98,9 @@ def register(mcp: Any, safe_tool: Callable, active_tool: Callable, get_context: 
 
     @local
     async def flag_get(project: str, flag_id: str, include_history: bool = False, run_id: str = "") -> dict:
-        """Read one project's flag, evidence, explicit links and optional review history."""
+        """Read one flag and its links. A focused read has its own 32-reference budget.
+        A successful recheck does not promote an incomplete batch report.
+        """
         ctx = get_context()
         item = ctx.flags.get(project, flag_id, include_history=include_history)
         if run_id and item["run_id"] != run_id:

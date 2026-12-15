@@ -241,3 +241,75 @@ async def test_discovery_uses_the_supplied_registry():
     for name, tool in sdk.registered_tools(server.mcp).items():
         if registry.policy(name).inherit_run:
             assert "run_id" in tool.parameters["properties"]
+
+
+async def test_managed_notes_remain_readable_without_cross_run_upserts(tmp_path):
+    async with _session(tmp_path, MOONMCP_COMPACT="1") as c:
+        async def managed(run, tool, **args):
+            result = await _ok(c, "run_execute", run_id=run, tool_name=tool, arguments=args,
+                               result_mode="full")
+            assert result["ok"] and result["requests"] == 0
+            return result["data"]
+
+        a, b = [(await _ok(c, "run_start", target=TARGET))["run"]["id"] for _ in range(2)]
+        note = dict(kind="note", title="Chapter", target=TARGET)
+        first = await managed(a, "memory_add", **note, body="draft A")
+        second = await managed(b, "memory_add", **note, body="draft B")
+        again = await managed(a, "memory_add", **note, body="revised A")
+        assert first["id"] == again["id"] != second["id"]
+        for run, entry, body in [(a, first, "revised A"), (b, second, "draft B")]:
+            saved = await managed(run, "memory_get", item_id=entry["id"])
+            assert saved["body"] == body and saved["run_id"] == run
+            row, = (await managed(run, "memory_search", query="Chapter"))["results"]
+            assert row["id"] == entry["id"] and row["body"] == body
+    async with _session(tmp_path) as c:
+        shared = await _ok(c, "memory_add", **note, body="shared")
+        assert shared["id"] not in {first["id"], second["id"]}
+        assert (await _ok(c, "memory_search", query="Chapter", run_id=""))["count"] == 1
+
+
+async def test_binding_invalidates_prior_report_scope_cursor(tmp_path):
+    async with _session(tmp_path) as c:
+        run = (await _ok(c, "run_start", target=TARGET))["run"]["id"]
+        saved = await _ok(c, "add_finding", run_id=run, target=TARGET,
+                          title="Index", severity="info", evidence="page 3")
+        await _ok(c, "label_finding", finding_id=saved["recorded"]["id"],
+                  outcome="true_positive", actor="reader", reason="checked")
+        before = await _ok(c, "run_brief", run_id=run, project="B", summary_only=True)
+        assert before["report_review"]["ready"] == 1
+        await _ok(c, "export_findings", run_id=run, project="A", ready_only=True, format="json")
+        after = await _ok(c, "run_brief", run_id=run, project="B", since=before["changes"]["cursor"])
+        assert after["report_review"]["project_scope"] == "mismatch"
+        assert after["report_review"]["ready"] == 0 and after["changes"]["sections"] == ["analysis"]
+
+
+def test_focused_source_budget_includes_only_own_review(monkeypatch):
+    from moonmcp.report import references
+
+    calls = []
+
+    def lookup(prompt):
+        calls.append(prompt)
+        return {"content_hash": "a" * 64}
+
+    def ref(name):
+        return [{"ref": f"prompts/{name}.md", "content_hash": "a" * 64, "source_group": "notes"}]
+
+    monkeypatch.setattr(references, "lookup", lookup)
+    store = FlagStore()
+    for i in range(33):
+        store.record(PROJECT, TARGET, f"page {i}", ref(f"report-page-{i}"), run_id="a")
+    calls.clear()
+    rows = store.query(PROJECT, run_id="a", limit=50)["flags"]
+    deferred, = [r for r in rows if r["needs_review"]]
+    assert len(calls) == 32 and deferred["check_scope"] == "batch"
+    assert deferred["source_checks"][0]["reason"] == "budget_exhausted"
+    store.update(PROJECT, deferred["id"], "reviewed", "read", ref("report-review"))
+    calls.clear()
+    focused = store.get(PROJECT, deferred["id"])
+    assert calls == [deferred["evidence"][0]["ref"].split("/")[1], "report-review.md"]
+    assert focused["check_scope"] == "flag" and not focused["needs_review"]
+    assert focused["review_source_checks"][0]["status"] == "matches"
+    batch = store.query(PROJECT, run_id="a", limit=50)["flags"]
+    assert next(item for item in batch if item["id"] == focused["id"])["needs_review"]
+    store.close()

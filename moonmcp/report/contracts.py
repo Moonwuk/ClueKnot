@@ -33,6 +33,7 @@ class Mark(Record):
 
 
 class Flag(Mark):
+    check_scope: Literal["batch", "flag"] | None = None
     status: str
     subjects: list[str]
     evidence: list[dict]
