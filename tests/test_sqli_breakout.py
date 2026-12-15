@@ -1,5 +1,6 @@
 """The sqli_probe breakout lane: engine-error-feedback loop (Juice-Shop calibration)."""
 import asyncio
+
 import pytest
 
 
@@ -27,9 +28,9 @@ class _Engine:
 
 def test_breakout_lane_resolves_columns_and_verdict():
     pytest.importorskip("moonmcp")
-    from moonmcp.context import build_context
-    from moonmcp.config import Settings
     import moonmcp.server as srv
+    from moonmcp.config import Settings
+    from moonmcp.context import build_context
 
     async def run():
         st = Settings(enforce_scope=False, block_private=False, allow_intrusive=True,
@@ -56,8 +57,9 @@ def test_breakout_lane_resolves_columns_and_verdict():
 
 def test_brotli_body_decodes_when_binding_present():
     pytest.importorskip("brotli")
-    from moonmcp.net.http import _decode_body
     import brotli
+
+    from moonmcp.net.http import _decode_body
     raw = brotli.compress(b"<title>Error: SQLITE_ERROR: SELECTs to the left and right of UNION</title>")
     out, _trunc = _decode_body(raw, "br", 100_000)
     assert b"UNION" in out

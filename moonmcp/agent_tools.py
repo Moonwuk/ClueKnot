@@ -46,8 +46,11 @@ def register(mcp: Any, safe_tool: Callable, active_tool: Callable, get_context: 
                           observation_kind: str = "direct", importance: str = "unknown",
                           auth_context: str = "", entities: list[str] | None = None,
                           tags: list[str] | None = None, run_id: str = "", next_check: str = "",
-                          observed_at: str = "", expires_at: str = "") -> dict:
-        """Record an observation flag with evidence and return related clues in this project.
+                          observed_at: str = "", expires_at: str = "", subject: str = "") -> dict:
+        """Bookmark a location or saved record in a project. Use target for the exact URL.
+
+        For a saved object, set subject to finding:<id>, memory:<id> or artifact:<id>.
+        Include its run_id for run-owned records. The bookmark can stand on its own.
 
         A flag is not a vulnerability. Keep fact and interpretation separate; declare
         a shared source_group for copies of one response. Auth context is a role label,
@@ -55,11 +58,13 @@ def register(mcp: Any, safe_tool: Callable, active_tool: Callable, get_context: 
         """
         ctx = get_context()
         run_id = validate_run(ctx, run_id, target)
+        if subject:
+            subject = ctx.flag_subject(subject, target=target, run_id=run_id)
         return ctx.flags.record(project, target, observation, evidence,
                                 observation_kind=observation_kind, importance=importance,
                                 auth_context=auth_context, entities=entities, tags=tags,
                                 run_id=run_id, next_check=next_check, observed_at=observed_at,
-                                expires_at=expires_at)
+                                expires_at=expires_at, subject=subject)
 
     @local
     async def flag_get(project: str, flag_id: str, include_history: bool = False) -> dict:
@@ -70,10 +75,17 @@ def register(mcp: Any, safe_tool: Callable, active_tool: Callable, get_context: 
 
     @local
     async def flag_search(project: str, target: str = "", query: str = "", status: str = "",
-                          run_id: str = "", limit: int = 20, offset: int = 0) -> dict:
-        """Find observation flags by exact target, text, lifecycle or run; paginated and project-scoped."""
-        return get_context().flags.query(project, target=target, query=query, status=status,
-                                         run_id=run_id, limit=limit, offset=offset)
+                          run_id: str = "", limit: int = 20, offset: int = 0,
+                          subject: str = "", exact_target: bool = False) -> dict:
+        """Find bookmarks by host, text, status, run or saved subject (e.g. finding:12).
+        Set exact_target=true to match the full stored target, including path and query.
+        """
+        ctx = get_context()
+        if subject:
+            subject = ctx.flag_subject(subject)
+        return ctx.flags.query(project, target=target, query=query, status=status,
+                               run_id=run_id, limit=limit, offset=offset, subject=subject,
+                               exact_target=exact_target)
 
     @local
     async def flag_update(project: str, flag_id: str, status: str, reason: str,
@@ -88,13 +100,22 @@ def register(mcp: Any, safe_tool: Callable, active_tool: Callable, get_context: 
     @local
     async def flag_link(project: str, src: str, dst: str, relation: str, reason: str,
                         active: bool = True) -> dict:
-        """Link a flag to another flag or hypothesis; supports/contradicts retain counterevidence.
+        """Attach an existing flag to a saved record, another flag or a hypothesis.
 
-        Flag relations also allow related/derived_from. Set active=false with a
+        Use relation=marks with dst=finding:<id>, memory:<id> or artifact:<id>.
+        Use supports/contradicts for hypotheses or flags, related/derived_from for flags.
+        Set active=false with a
         reason to retire a stale evidence link; its history remains inspectable.
         Links never cross projects or automatically promote findings.
         """
-        return get_context().flags.link(project, src, dst, relation, reason, active=active)
+        ctx = get_context()
+        if relation == "marks":
+            flag = ctx.flags.get(project, src)
+            run_id = validate_run(ctx, flag["run_id"], flag["target"])
+            if run_id != flag["run_id"]:
+                raise ValueError("the flag must belong to the executing run")
+            dst = ctx.flag_subject(dst, target=flag["target"] if active else "", run_id=run_id)
+        return ctx.flags.link(project, src, dst, relation, reason, active=active)
 
     @local
     async def hypothesis_record(project: str, target: str, claim: str, flag_ids: list[str],
@@ -145,9 +166,10 @@ def register(mcp: Any, safe_tool: Callable, active_tool: Callable, get_context: 
         """Resume with persistent tasks, budget, evidence, findings and optional project flags."""
         ctx = get_context()
         out = ctx.runs.brief(run_id)
-        out["findings"] = ctx.findings.as_dict(run_id=run_id)
-        out["memory"] = ctx.memory.brief(out["run"]["target"])
+        out["findings"] = ctx.finding_view(run_id=run_id, project=project)
+        out["memory"] = ctx.memory_brief(out["run"]["target"], project=project, run_id=run_id)
         if project:
+            ctx.flags.annotate(project, "artifact", out["artifacts"], run_id=run_id)
             out["analysis"] = ctx.flags.brief(project, run_id=run_id)
         out["auth_context"] = ctx.auth.redacted()
         return out
@@ -170,9 +192,13 @@ def register(mcp: Any, safe_tool: Callable, active_tool: Callable, get_context: 
         return {"task": get_context().runs.retry_task(task_id, reason=reason)}
 
     @local
-    async def run_artifact_read(run_id: str, artifact_id: int, offset: int = 0, limit: int = 8192) -> dict:
+    async def run_artifact_read(run_id: str, artifact_id: int, offset: int = 0, limit: int = 8192,
+                                project: str = "") -> dict:
         """Read a bounded immutable artifact chunk by run and ID; follow next_offset for full evidence."""
-        return get_context().runs.artifact_read(run_id, artifact_id, offset=offset, limit=limit)
+        ctx = get_context()
+        item = ctx.runs.artifact_read(run_id, artifact_id, offset=offset, limit=limit)
+        ctx.flags.annotate(project, "artifact", [item], run_id=run_id)
+        return item
 
     @local
     async def run_recover(invocation_id: str, reason: str) -> dict:

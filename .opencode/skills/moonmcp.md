@@ -1,7 +1,7 @@
 
 # MoonMCP operator skill
 
-MoonMCP is a **scope-aware, stdlib-first** recon/bug-bounty MCP server (~158 tools).
+MoonMCP is a **scope-aware, stdlib-first** recon/bug-bounty MCP server. See `tool_catalog` for the current tool list.
 Its whole design is that every packet-sending tool passes **one** authorization
 choke point. Use it **only against assets the user is authorised to test**, pick the
 lightest tool that answers the question, and escalate noise only with consent.
@@ -67,7 +67,8 @@ lightest tool that answers the question, and escalate noise only with consent.
 | **Batch liveness** | feed `enumerate_subdomains` → `probe_batch` |
 | **Reason about a bug class** (offline, no traffic) | `injection_info` / `match_injection_signatures`, `technique_info`, `privesc_info` / `match_privesc`, `vuln_info` + `rootcause_info`, `waf_info` / `identify_waf` |
 | **Confirm a lead** | `promote_lead(kind=…)` routes it → `confirm_finding` (baseline-vs-test + injection sigs + OAST) → `cvss_score`; won't confirm → Strix |
-| **Record / report** | `add_finding` (auto-graphs + mirrors to memory), `triage_findings` (dedupe + systemic issues), `report`, `export_findings` (SARIF/JSON), `export_obsidian` (linked vault) |
+| **Bookmarks** | `flag_record` for a location or saved subject, `flag_link` with `marks` for existing flags, `flag_search` by subject |
+| **Saved records** | `list_findings` and `export_findings` (SARIF/JSON/CSV) share filters. Use `run_id` for one run and `project` for its bookmarks. |
 | **Remember / learn** | `memory_add` (trust-tagged), `memory_link` / `memory_graph` (knowledge graph), `memory_lesson(add/recall)` — see the `memory` skill |
 | **Drive an installed Kali CLI** | `external_tools` (inventory) → `run_scanner` (scope-checked; file-I/O flags refused; native fallback everywhere) |
 

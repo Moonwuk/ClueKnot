@@ -28,6 +28,7 @@ import re
 import secrets
 import statistics
 from collections.abc import Awaitable, Callable
+from dataclasses import asdict
 from typing import Any
 
 from . import __version__, sdk
@@ -3182,7 +3183,7 @@ async def deduplicate_findings() -> dict:
 
 @mcp.tool()
 @safe_tool
-async def render_finding_md(finding_id: int) -> dict:
+async def render_finding_md(finding_id: int, project: str = "") -> dict:
     """Render a single finding as structured markdown (Strix-style report).
 
     Fields: ID, Severity, Target, Endpoint, CVE, CWE, CVSS, Description,
@@ -3191,12 +3192,12 @@ async def render_finding_md(finding_id: int) -> dict:
     Pass a finding_id from list_findings. No network.
     """
     ctx = get_context()
-    for f in ctx.findings.list():
-        fd = f if isinstance(f, dict) else f.__dict__
-        if fd.get("id") == finding_id:
-            md = sa.render_vulnerability_md(fd)
-            return {"finding_id": finding_id, "markdown": md}
-    return {"error": "not_found", "detail": f"Finding #{finding_id} not found"}
+    finding = ctx.findings.get(finding_id)
+    if finding is None:
+        return {"error": "not_found", "detail": f"Finding #{finding_id} not found"}
+    item = asdict(finding)
+    ctx.flags.annotate(project, "finding", [item])
+    return {"finding_id": finding_id, "markdown": sa.render_vulnerability_md(item)}
 
 
 @mcp.tool()
@@ -3761,7 +3762,8 @@ async def confirm_finding(target: str, payload: str, param: str | None = None,
                              type="confirmed", source="confirm_finding", created_at=ts)
         ctx.memory.add(kind="finding", title=ftitle, body="; ".join(verdict["signals"]),
                        target=normalize_target(url), severity=f.severity, source="confirm_finding",
-                       trust="curated", provenance="manual", tags="finding,confirmed", created_at=ts)
+                       trust="curated", provenance="manual", tags="finding,confirmed", created_at=ts,
+                       finding=f)
         out["recorded_finding_id"] = f.id
     return out
 
@@ -5646,16 +5648,9 @@ async def proxy_rules(action: str = "list",
 @safe_tool
 async def export_csv(target: str | None = None,
                      severity: str | None = None) -> dict:
-    """Export findings as CSV (id, title, severity, timestamp, target, endpoint).
-    Optionally filter by `target` / `severity`. No network."""
+    """Legacy six-column CSV. Use export_findings(format="csv") for verdicts, runs and flags."""
 
-    ctx = get_context()
-    findings = [
-        {"id": f.id, "title": f.title, "severity": f.severity,
-         "timestamp": f.created_at, "target": f.target,
-         "endpoint": f.detail[:100] if f.detail else ""}
-        for f in ctx.findings.list(target=target, severity=severity)
-    ]
+    findings = get_context().finding_view(target, severity)["findings"]
     csv_text = sa.render_findings_csv(findings)
     return {"format": "csv", "count": len(findings), "csv": csv_text}
 
@@ -5882,7 +5877,6 @@ async def detect_prompt_injection(target: str) -> dict:
     defence the retired hermes-pipeline server shipped.
     """
 
-    import re as _re
     from .pi_scan import scan_text
     ctx = get_context()
     target = target.strip()

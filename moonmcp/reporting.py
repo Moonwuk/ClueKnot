@@ -35,6 +35,11 @@ def _slug(text: str) -> str:
     return out or "finding"
 
 
+def finding_metadata(finding: dict) -> dict:
+    """Portable identity, verdict and project-selected bookmark references."""
+    return {key: finding[key] for key in ("id", "run_id", "outcome", "flags") if key in finding}
+
+
 def format_sarif(findings: list[dict], *, version: str = "0.0.0") -> dict:
     """Render findings as a SARIF 2.1.0 document (for GitHub code-scanning, etc.).
 
@@ -62,7 +67,7 @@ def format_sarif(findings: list[dict], *, version: str = "0.0.0") -> dict:
             "level": _SARIF_LEVEL.get(sev, "note"),
             "message": {"text": msg},
             "locations": [{"physicalLocation": {"artifactLocation": {"uri": uri}}}],
-            "properties": {"severity": sev},
+            "properties": {"severity": sev, "moonmcp": finding_metadata(f)},
         }
         if f.get("evidence"):
             result["properties"]["evidence"] = str(f["evidence"])[:2000]

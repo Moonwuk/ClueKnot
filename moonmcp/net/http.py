@@ -28,6 +28,7 @@ import zlib
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from http.client import HTTPResponse
+from typing import Any
 from urllib.parse import urlsplit
 
 from .ratelimit import Governor

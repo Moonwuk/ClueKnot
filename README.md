@@ -11,7 +11,7 @@ The project is **stdlib-first**: its core reconnaissance features work without a
 - **Scope controls** — allow/exclude domains, hosts, IPs and CIDRs; active tools fail closed outside the configured scope.
 - **Reconnaissance** — DNS, HTTP/TLS inspection, fingerprinting, subdomain discovery, historical URLs, crawling, JavaScript analysis and OSINT.
 - **Web security checks** — structured checks for common access-control, configuration, injection, WebSocket, GraphQL, OAuth, cache and server-side issues.
-- **Finding workflow** — confirmation helpers, CVSS scoring, deduplication, reporting, SARIF/JSON export and surface snapshots.
+- **Finding workflow** — confirmation helpers, CVSS scoring, deduplication, reporting, SARIF/JSON/CSV export and surface snapshots.
 - **Persistent research context** — optional SQLite-backed memory and a small knowledge graph for findings, assets and research notes.
 - **Resumable assessments** — persistent runs, role-based tasks, dependency ordering, coverage tracking, usage budgets and immutable evidence artifacts.
 - **Observations and hypotheses** — persistent flags with evidence, source groups, role/time context, links and counterevidence; reviewed hypotheses remain distinct from confirmed findings.
@@ -62,6 +62,27 @@ moonmcp call injection_info --json '{"injection_class":"ssti"}'
 ```
 
 Scope checks still apply to shell calls.
+
+### Bookmarking saved work
+
+Use `flag_record` for a location you want to revisit. For a saved finding, target-specific
+memory item or run artifact, copy the `subject` returned by `add_finding`, `memory_add` or
+`run_artifact_add`. Keep the original target and include the owning `run_id` where applicable.
+The same flag can mark several records through `flag_link(relation="marks")`.
+
+| What you want to see | Local read |
+|---|---|
+| Bookmarks on a saved record | `flag_search(project=..., subject="finding:17")` |
+| A specific page, including its query string | `flag_search(project=..., target=..., exact_target=True)` |
+| One saved session | `run_brief(run_id=..., project=...)` |
+| Shared history for the same host | `memory_brief(target=..., project=...)` |
+| Saved rows and their verdicts | `list_findings` and `export_findings` with the same filters |
+
+Use `run_id` to select findings. Passing `project` adds that project's flag references to
+the selected records. A flag's `effective_status`, a finding's `outcome` and the origin of
+memory content (`trust`) are independent. Legacy memory notes without a finding ID stay
+available in host history. `export_findings(format="csv")` includes verdicts and run IDs.
+`export_csv` retains its original six columns.
 
 ### Resumable assessment runs
 

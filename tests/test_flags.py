@@ -280,6 +280,7 @@ def test_apply_persisted_scope_restores_runtime_entries(tmp_path):
     """build_context wire-up uses this helper; test it without touching global
     logging (the full build_context path reconfigures handlers mid-suite)."""
     import json as _json
+
     from moonmcp.scope import ScopeManager, apply_persisted_scope
     st_dir = tmp_path / "mob"
     st_dir.mkdir()

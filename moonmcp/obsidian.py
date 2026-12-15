@@ -123,6 +123,7 @@ def _build_graph(findings, injections, vulns, root_causes, techniques):
         fid = f"finding:{f.get('id', '')}"
         node(f"asset:{host}", "asset", host)
         node(fid, "finding", f.get("title") or f.get("type") or "finding")
+        nodes[fid].update({key: f[key] for key in ("run_id", "outcome", "flags") if key in f})
         link(f"asset:{host}", fid, "hosts", "EXTRACTED")
         ftype = str(f.get("type", "")).strip().lower()
         if ftype in inj_ids:
@@ -201,6 +202,8 @@ def build_vault(
             kb_link = wikilink(f"Technique - {ftype}")
         fm = frontmatter({"type": "finding", "severity": sev, "asset": host,
                           "finding_type": ftype, "created": f.get("created_at"),
+                          "run_id": f.get("run_id"), "outcome": f.get("outcome"),
+                          "flags": [flag["id"] for flag in f.get("flags", [])],
                           "tags": [_TAG, "finding", f"sev/{sev}"]})
         body = [fm, "", f"# {title}", "", f"**Asset:** {wikilink(host)}",
                 f"**Severity:** {sev}"]

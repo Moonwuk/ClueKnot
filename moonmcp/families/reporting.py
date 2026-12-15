@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import asdict
 from typing import Any
 
 from .. import __version__
@@ -27,7 +28,7 @@ def register(mcp: Any, safe_tool: Callable, get_context: Callable[[], AppContext
                           evidence: str = "", type: str = "manual", run_id: str = "") -> dict:
         """Record a finding in the persistent findings store (severity: critical/high/
         medium/low/info). Findings are also readable via the `findings://current`
-        resource and summarised by `report`. Survives restarts when state storage is configured.
+        resource, list_findings and export_findings. Use recorded.id for finding:<id> flags.
         Managed execution associates the current run automatically.
         """
 
@@ -59,7 +60,8 @@ def register(mcp: Any, safe_tool: Callable, get_context: Callable[[], AppContext
         # is an asserted conclusion, not raw scraped content.
         mid = ctx.memory.add(kind="finding", title=title, body=(detail or evidence or ""),
                              target=tgt, severity=f.severity, source=type,
-                             trust="curated", provenance="manual", tags="finding", created_at=ts)
+                             trust="curated", provenance="manual", tags="finding", created_at=ts,
+                             finding=f)
         # Auto-link into the knowledge graph: a curated finding AFFECTS its host, and
         # (when the target is a URL) is ON a specific endpoint. This turns flat findings
         # into a queryable structure (memory_graph / memory_brief) without extra calls.
@@ -72,7 +74,8 @@ def register(mcp: Any, safe_tool: Callable, get_context: Callable[[], AppContext
                 path = urlsplit(tgt).path or "/"
                 ctx.memory.add_entity(kind="endpoint", name=path, target=host, trust="curated")
                 ctx.memory.add_relation(f"finding:{mid}", "on", f"endpoint:{path}", target=host)
-        return {"recorded": to_dict(f), "memory_id": mid, "summary": ctx.findings.summary()}
+        return {"recorded": to_dict(f), "subject": f"finding:{f.id}", "memory_id": mid,
+                "summary": ctx.findings.summary(run_id=f.run_id or None)}
 
     @local
     async def promote_lead(target: str, kind: str, detail: str = "", evidence: str = "",
@@ -106,7 +109,7 @@ def register(mcp: Any, safe_tool: Callable, get_context: Callable[[], AppContext
                                  body=(detail or evidence or plan["confirmed_when"]),
                                  target=store_target, severity=severity, source="promote_lead",
                                  trust="untrusted", provenance="tool", tags=f"lead,{plan['family']}",
-                                 created_at=ts)
+                                 created_at=ts, finding=f)
             out["recorded"] = {"finding_id": f.id, "memory_id": mid}
         return out
 
@@ -143,12 +146,12 @@ def register(mcp: Any, safe_tool: Callable, get_context: Callable[[], AppContext
 
     @local
     async def list_findings(target: str | None = None, severity: str | None = None,
-                            run_id: str | None = None) -> dict:
-        """List recorded findings (optionally filtered by target or severity),
-        severity-ranked, with a summary count. Reads the session findings store.
+                            run_id: str | None = None, project: str = "") -> dict:
+        """List saved findings and counts for exactly the selected target, severity and run.
+        Pass project to include its flags on each record. Project scopes flag metadata only.
         """
 
-        return get_context().findings.as_dict(target=target, severity=severity, run_id=run_id)
+        return get_context().finding_view(target, severity, run_id=run_id, project=project)
 
     @local
     async def clear_findings(target: str | None = None) -> dict:
@@ -162,12 +165,12 @@ def register(mcp: Any, safe_tool: Callable, get_context: Callable[[], AppContext
         """**Deduplicate and prioritise** the session findings — the triage step before
         you write a report.
 
-        Collapses exact-duplicate findings (same type + target + title), ranks the
+        Collapses exact-duplicate findings (same run, type, target and title), ranks the
         unique ones by severity then frequency, and surfaces **systemic** issues (the
         same finding across multiple targets — usually the highest-value report). Returns
         a triage view without changing anything; pass `apply=true` to actually collapse
         the duplicates in the store (evidence/sources are merged into the survivor).
-        Feed the result to `report` / `export_findings` / `export_obsidian`.
+        Use export_findings or export_obsidian to export saved records.
         """
 
         ctx = get_context()
@@ -195,7 +198,8 @@ def register(mcp: Any, safe_tool: Callable, get_context: Callable[[], AppContext
     @local
     async def export_obsidian(out_dir: str | None = None, include_kb: bool = True,
                               canvas: bool = True, engagement: str = "engagement",
-                              dedupe: bool = True) -> dict:
+                              dedupe: bool = True, run_id: str | None = None,
+                              project: str = "") -> dict:
         """Export the session into an **Obsidian vault** as a navigable knowledge
         graph: a Home MOC, one note per asset and finding (cross-linked, tagged by
         severity), and — with `include_kb` — the knowledge bases as a linked web
@@ -203,7 +207,7 @@ def register(mcp: Any, safe_tool: Callable, get_context: Callable[[], AppContext
         **Canvas** (`.canvas`) graph. Also emits a Graphify-style `graph.json`
         (NetworkX node-link, provenance-tagged edges) and a `GRAPH_REPORT.md`
         ("god nodes"). By default `dedupe` collapses duplicate findings first so the
-        graph stays clean. Open the folder as a vault and use the graph view. Writes to
+        graph stays clean. Filter by run_id and pass project to include its flags. Writes to
         `out_dir` (or MOONMCP_VAULT_DIR, else ./moonmcp-vault); pure files, no network.
         """
 
@@ -211,12 +215,10 @@ def register(mcp: Any, safe_tool: Callable, get_context: Callable[[], AppContext
 
         ctx = get_context()
         root = out_dir or os.environ.get("MOONMCP_VAULT_DIR") or os.path.join(os.getcwd(), "moonmcp-vault")
-        src = ctx.findings.unique() if dedupe else ctx.findings.list()
-        findings = [
-            {"id": f.id, "target": f.target, "severity": f.severity, "title": f.title,
-             "type": f.type, "detail": f.detail, "evidence": f.evidence, "created_at": f.created_at}
-            for f in src
-        ]
+        rows = ctx.findings.list(run_id=run_id)
+        src = ctx.findings.unique(rows) if dedupe else rows
+        findings = [asdict(f) for f in src]
+        ctx.flags.annotate(project, "finding", findings, run_id=run_id or "")
         inj: list[dict] | None = None
         vulns: list[dict] | None = None
         rc: list[dict] | None = None
@@ -232,7 +234,7 @@ def register(mcp: Any, safe_tool: Callable, get_context: Callable[[], AppContext
             root_causes=rc, techniques=tech, want_canvas=canvas,
         )
         if dedupe:
-            manifest["duplicates_folded"] = len(ctx.findings.list()) - len(src)
+            manifest["duplicates_folded"] = len(rows) - len(src)
         ctx.audit.record("export_obsidian", tool="export_obsidian", target=root, decision="write")
         return manifest
 
@@ -262,29 +264,23 @@ def register(mcp: Any, safe_tool: Callable, get_context: Callable[[], AppContext
     @local
     async def export_findings(format: str = "sarif", target: str | None = None,
                               severity: str | None = None,
-                              enhanced: bool = True) -> dict:
-        """Export the recorded findings in a machine-readable format for CI / triage.
+                              enhanced: bool = True, run_id: str | None = None,
+                              project: str = "") -> dict:
+        """Export saved findings offline as json, csv or sarif (enhanced by default).
 
-        `format`: `sarif` (SARIF 2.1.0 — GitHub code-scanning / most DAST pipelines)
-        or `json` (the raw findings + summary). Optionally filter by `target` /
-        `severity`. Returns the document inline; no network.
-
-        `enhanced=True` (default) uses the Strix-derived SARIF format with DAST
-        support (CWE-based rules, logicalLocations for endpoints, fixes array,
-        security-severity for GitHub code-scanning ranking). Set `enhanced=False`
-        for the basic SARIF format.
+        Same selection and verdicts as list_findings. Filter by target, severity
+        or run_id. Set project to include its flag references on the selected rows.
         """
 
         ctx = get_context()
         fmt = format.strip().lower()
-        findings = [
-            {"id": f.id, "target": f.target, "severity": f.severity, "title": f.title,
-             "type": f.type, "detail": f.detail, "evidence": f.evidence,
-             "source": f.source, "created_at": f.created_at}
-            for f in ctx.findings.list(target=target, severity=severity)
-        ]
+        data = ctx.finding_view(target, severity, run_id=run_id, project=project)
+        findings = data["findings"]
         if fmt == "json":
-            return {"format": "json", "summary": ctx.findings.summary(), "findings": findings}
+            return {"format": "json", **data}
+        if fmt == "csv":
+            return {"format": "csv", "count": len(findings),
+                    "csv": sa.render_findings_csv(findings, metadata=True)}
         if fmt == "sarif":
             if enhanced:
                 sarif_doc = sa.format_sarif_enhanced(findings, version=__version__)
