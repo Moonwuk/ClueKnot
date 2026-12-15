@@ -182,6 +182,7 @@ Technical and operating references:
 - [Research harness: positioning, architecture and delivery roadmap](docs/RESEARCH_HARNESS_ROADMAP.md)
 - [Roadmap implementation status (2026-10-21)](docs/ROADMAP_STATUS_2026-10-21.md)
 - [Implementation priorities and discovery-plan index](docs/IMPLEMENTATION_PRIORITIES.md)
+- [Artifact reconnaissance roadmap: OCI layers, GitLab acquisition and Android analysis](docs/ARTIFACT_RECON_ROADMAP.md)
 - [Capability audit and roadmap reconciliation (2026-10-15)](docs/CAPABILITY_AUDIT_2026-10-15.md)
 - [Research and design notes](docs/RESEARCH.md)
 - [Autonomy roadmap](docs/AUTONOMY_ROADMAP.md)

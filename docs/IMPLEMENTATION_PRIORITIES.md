@@ -49,6 +49,7 @@ tests and measured discovery effectiveness are different claims.
 | --- | --- | --- |
 | [Capability audit](CAPABILITY_AUDIT_2026-10-15.md) | Use now as a dated evidence map; recheck code before each change. | It is not a live certification or a completion checklist. |
 | [Research harness](RESEARCH_HARNESS_ROADMAP.md) | Reuse runs/evidence/verification; measure an external agent from initial task to independently reviewed result. | Select continuation, session or interface changes from measured failures. Internal coordination is optional. |
+| [Artifact reconnaissance](ARTIFACT_RECON_ROADMAP.md) | Select bounded offline OCI-layer analysis first; reuse existing analyzers and evidence stores. | Remote registry/GitLab acquisition needs resource selection and bounded transport; Android adapters remain optional and demand-driven. |
 | [Evidence-driven discovery](VULNERABILITY_DISCOVERY_ROADMAP.md) | Select baseline, honest outcomes and the semantic BOLA proof path now. | Expand beyond that path after the independent fixture gate. |
 | [Research environments](RESEARCH_ENVIRONMENT_ROADMAP.md) | Select runner hardening in parallel, then one faithful normal app flow. | More stacks, configuration matrices and upgrades need measured preparation gaps. |
 | [Advanced discovery](ADVANCED_DISCOVERY_ROADMAP.md) | Reuse only the relations/recipe requirements needed by the selected path. | New state-search, source/runtime and method-transfer engines need an evidenced miss and a bounded evaluation. |
@@ -62,11 +63,12 @@ whole milestone done from a similar function name. Keep original task identifier
 and link implementation evidence back to them rather than duplicating their work.
 An agent-created `curated` lesson is not independent evidence for activating a track.
 
-The artifact proposal in [PR #25](https://github.com/Moonwuk/MoonMcp/pull/25)
-remains a separate input-adapter track. Its offline OCI slice can be selected for
-a concrete evidence gap without completing general autonomy or every harness
-package; remote and optional adapters retain their own gates. Its documentation
-does not mark those integrations implemented.
+The [artifact roadmap](ARTIFACT_RECON_ROADMAP.md) from
+[PR #25](https://github.com/Moonwuk/MoonMcp/pull/25) describes a separate set of
+proposed input adapters under RH-05. It builds on the documented limits of
+[verified authorization](VERIFIED_AUTHORIZATION.md) and [research replay](RESEARCH_REPLAY.md).
+The plan adds no runtime integration. Each adapter requires its own acceptance
+evidence.
 
 ## Near-term implementation bundles
 
