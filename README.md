@@ -105,6 +105,9 @@ Save the returned `ref` and `file_sha256` as the evidence locator and content ha
 A changed or missing cited document triggers review. No personal vault is
 discovered automatically. [Local examples and optional Graphify snapshots](docs/NOTE_MEMORY.md)
 cover Hermes, OpenCode, Codebase Memory and Engram.
+For a dedicated editorial notebook, the optional [read-only note card](docs/NOTE_MEMORY.md#карточка-редакционной-заметки)
+combines one marked note, its flags and checked Markdown citations in a separate
+stdio process. Preview it with `python -m moonmcp.note_card --read`.
 
 Use the `subject` returned by a saved row. In `memory_graph`, copy `src_subject`
 or `dst_subject` for bookmarks. The original graph keys use memory row numbers.
