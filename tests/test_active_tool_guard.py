@@ -41,7 +41,7 @@ PASSIVE = {
     "run_task_update", "run_next", "run_coverage_update", "run_usage", "run_finish",
     "run_artifact_add", "run_artifacts",
     # findings / reporting / monitoring
-    "add_finding", "promote_lead", "label_finding", "metrics",
+    "add_finding", "promote_lead", "label_finding", "finding_history", "metrics",
     "list_findings", "clear_findings", "triage_findings", "cvss_score",
     "audit_log",
     "export_obsidian", "surface_diff", "surface_snapshots", "export_findings",
@@ -58,7 +58,7 @@ PASSIVE = {
     # Strix-derived playbooks — pure reference
     "playbook_info",
     # Strix-adapted enhancement tools — pure logic, no traffic
-    "deduplicate_findings", "render_finding_md",
+    "deduplicate_findings", "render_finding_md", "report_reference",
     "proxy_manage", "sandbox_exec", "agent_tree", "export_csv",
     # Fixed local recipe; no caller-selected network targets or commands.
     "research_environment",

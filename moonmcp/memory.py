@@ -372,6 +372,8 @@ class MemoryStore:
     def _items(self, rows: list[sqlite3.Row]) -> list[dict]:
         """Resolve labels from the findings store without rewriting immutable revisions."""
         items = [dict(row) for row in rows]
+        for item in items:
+            item["subject"] = self._subject(item["id"], item["finding_id"])
         if self._findings is not None:
             ids = [item["finding_id"] for item in items if item["finding_id"] is not None]
             outcomes = self._findings.outcomes(ids)
@@ -381,6 +383,10 @@ class MemoryStore:
                     if item["outcome"] is None:
                         item["finding_missing"] = True
         return items
+
+    @staticmethod
+    def _subject(memory_id: int, finding_id: int | None) -> str:
+        return f"finding:{finding_id}" if finding_id is not None else f"memory:{memory_id}"
 
     def get(self, item_id: int) -> dict | None:
         with self._lock:
@@ -531,12 +537,31 @@ class MemoryStore:
         ents = self.entities(target=target, limit=limit)
         where, values = self._filters(target=target)
         with self._lock:
-            rows = self._db.execute(
-                f"SELECT m.* FROM relations m WHERE {where} ORDER BY m.id DESC LIMIT ?",
-                (*values, limit)).fetchall()
-        return {"target": target, "entities": ents,
-                "relations": [{"src": row["src"], "rel": row["rel"], "dst": row["dst"]}
-                              for row in rows]}
+            # Legacy graph keys use memory row IDs. Resolve both ends in one read.
+            rows = self._db.execute(f"""
+                SELECT m.src,m.rel,m.dst,s.id AS src_id,s.finding_id AS src_finding,
+                       d.id AS dst_id,d.finding_id AS dst_finding
+                FROM relations m
+                LEFT JOIN memory s ON s.id=CAST(substr(m.src,9) AS INTEGER)
+                    AND (m.target_key='' OR m.target_key=s.target_key)
+                LEFT JOIN memory d ON d.id=CAST(substr(m.dst,9) AS INTEGER)
+                    AND (m.target_key='' OR m.target_key=d.target_key)
+                WHERE {where} ORDER BY m.id DESC LIMIT ?""", (*values, limit)).fetchall()
+        relations = []
+        for row in rows:
+            edge = {k: row[k] for k in ("src", "rel", "dst")}
+            for end in ("src", "dst"):
+                key = row[end]
+                if key.startswith("finding:"):
+                    mid = row[f"{end}_id"]
+                    edge[f"{end}_subject"] = (
+                        self._subject(mid, row[f"{end}_finding"])
+                        if mid is not None and key == f"finding:{mid}" else None
+                    )
+            relations.append(edge)
+        return {"target": target, "entities": ents, "relations": relations,
+                "subject_hint": "Graph finding:N keys use memory IDs. Only use src_subject or "
+                                "dst_subject for bookmarks. Null means unresolved."}
 
     def brief(self, target: str, *, run_id: str | None = None) -> dict:
         """Bounded host summary, with exact counts and cross-target lessons.
@@ -570,7 +595,7 @@ class MemoryStore:
              for item in self.search("", kind=kind, target=host, run_id=run_id, limit=50)],
             key=lambda item: item["id"], reverse=True)[:50]
         lessons = self.search("", kind="lesson", limit=20)
-        metadata = ("finding_id", "run_id", "outcome", "finding_missing")
+        metadata = ("subject", "finding_id", "run_id", "outcome", "finding_missing")
         return {
             "target": target,
             "entities": {k: sorted(set(v)) for k, v in by_kind.items()},

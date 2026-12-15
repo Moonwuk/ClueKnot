@@ -111,8 +111,10 @@ def register(mcp: Any, safe_tool: Callable, get_context: Callable[[], AppContext
                            limit: int = 200) -> dict:
         """Read the **knowledge graph** — typed entities (host / endpoint / param /
         technology / service / cve / credential / asset) and the relations between them
-        (and to findings). Pass a `target` host to scope it to one asset, or `kind` to
-        list only entities of one type. This is the structured view of what's been learned
+        (and to findings). Legacy src/dst keys use memory IDs. For bookmarks use only
+        src_subject/dst_subject. A null subject is unresolved. Pass a `target` host
+        to filter the graph or `kind` to list only entities of one type.
+        This is the structured view of what's been learned
         about a target; pair with `memory_brief` for a prose rollup. Offline; local store.
         """
 

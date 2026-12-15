@@ -92,6 +92,40 @@ def test_pagination_filters_status_target_and_unicode_before_limit():
     assert store.query("assessment", target="api.example.com", status="reviewed")["total"] == 1
 
 
+def test_flag_pages_detect_interleaved_writes_filter_changes_and_expiry(tmp_path, monkeypatch):
+    from moonmcp import flags
+
+    path = str(tmp_path / "flags.db")
+    one, two = FlagStore(path), FlagStore(path)
+    now = "2026-01-01T12:00:00+00:00"
+    monkeypatch.setattr(flags, "_now", lambda: now)
+    try:
+        for i in range(12):
+            record(one, f"Note {i}", expires_at="2026-01-02T12:00:00Z")
+        page = one.query("assessment", limit=10)
+        assert page["page_status"] == "first" and page["next_offset"] == 10
+        args = dict(offset=page["next_offset"], snapshot=page["snapshot"])
+        two.record("other", "example.test", "Foreign", [source()])
+        last = one.query("assessment", **args)
+        assert last["page_status"] == "verified"
+        assert len({f["id"] for f in page["flags"] + last["flags"]}) == 12
+        assert one.query("assessment", query="changed", **args)["error"] == "stale_snapshot"
+        assert one.query("other", **args)["error"] == "stale_snapshot"
+        record(two, "Extra")
+        assert one.query("assessment", **args)["error"] == "stale_snapshot"
+        assert one.query("assessment", offset=10)["page_status"] == "unchecked"
+        fresh = one.query("assessment")
+        assert len({f["id"] for f in fresh["flags"]}) == fresh["total"] == 13
+        two.update("assessment", fresh["flags"][0]["id"], "stale", "Draft changed")
+        assert one.query("assessment", snapshot=fresh["snapshot"])["error"] == "stale_snapshot"
+        token = one.query("assessment", status="new")["snapshot"]
+        now = "2026-01-03T12:00:00+00:00"
+        assert one.query("assessment", status="new", snapshot=token)["error"] == "stale_snapshot"
+    finally:
+        one.close()
+        two.close()
+
+
 def test_expiration_is_not_refutation_and_original_fact_is_immutable():
     store = FlagStore()
     flag = record(store, observed_at="2020-01-01T00:00:00Z", expires_at="2021-01-01T00:00:00Z")

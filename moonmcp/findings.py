@@ -7,6 +7,7 @@ import sqlite3
 import threading
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 
 _LOG = logging.getLogger(__name__)
@@ -68,6 +69,7 @@ class FindingsStore:
         self._lock = threading.RLock()
         self._db = sqlite3.connect(self.db_path, check_same_thread=False)
         self._db.row_factory = sqlite3.Row
+        self._db.execute("PRAGMA foreign_keys=ON")
         self._db.execute("""CREATE TABLE IF NOT EXISTS findings (
             id INTEGER PRIMARY KEY AUTOINCREMENT, target TEXT NOT NULL,
             severity TEXT NOT NULL, title TEXT NOT NULL, type TEXT NOT NULL,
@@ -81,6 +83,13 @@ class FindingsStore:
             if "run_id" not in columns:
                 self._db.execute("ALTER TABLE findings ADD COLUMN run_id TEXT NOT NULL DEFAULT ''")
             self._db.execute("CREATE INDEX IF NOT EXISTS idx_findings_run ON findings(run_id,id)")
+            self._db.execute("""CREATE TABLE IF NOT EXISTS finding_decisions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                finding_id INTEGER NOT NULL REFERENCES findings(id) ON DELETE CASCADE,
+                previous TEXT NOT NULL, outcome TEXT NOT NULL, changed_at TEXT NOT NULL,
+                actor TEXT, reason TEXT)""")
+            self._db.execute("""CREATE INDEX IF NOT EXISTS idx_finding_decisions
+                ON finding_decisions(finding_id,id)""")
 
     @classmethod
     def from_env(cls, state_dir: str | None, *,
@@ -129,15 +138,48 @@ class FindingsStore:
                 _LOG.warning("Finding observer failed: %s", exc.__class__.__name__)
         return finding
 
-    def set_outcome(self, finding_id: int, outcome: str) -> Finding | None:
-        """Label a persisted finding's real-world outcome for precision metrics."""
+    def set_outcome(self, finding_id: int, outcome: str, *, actor: str = "",
+                    reason: str = "") -> Finding | None:
+        """Record a transition atomically. An identical retry is a no-op."""
         oc = str(outcome).strip().lower()
         if oc not in OUTCOMES:
             oc = "unknown"
+        actor, reason = actor.strip(), reason.strip()
+        if len(actor) > 200 or len(reason) > 4000:
+            raise ValueError("actor and reason accept at most 200 and 4000 characters respectively")
         with self._lock, self._db:
+            self._db.execute("BEGIN IMMEDIATE")
+            finding = self.get(finding_id)
+            if finding is None or finding.outcome == oc:
+                return finding
+            self._db.execute("""INSERT INTO finding_decisions
+                (finding_id,previous,outcome,changed_at,actor,reason) VALUES(?,?,?,?,?,?)""",
+                (finding_id, finding.outcome, oc, datetime.now(timezone.utc).isoformat(),
+                 actor or None, reason or None))
             self._db.execute("UPDATE findings SET outcome=? WHERE id=?", (oc, finding_id))
-            row = self._db.execute("SELECT * FROM findings WHERE id=?", (finding_id,)).fetchone()
-        return Finding(**dict(row)) if row is not None else None
+            finding.outcome = oc
+            return finding
+
+    def history(self, finding_id: int, *, before_id: int | None = None,
+                limit: int = 20) -> dict:
+        """Read one verdict timeline. Never infer earlier decisions from flag reviews."""
+        if not 1 <= limit <= 100 or (before_id is not None and not 0 < before_id < 2**63):
+            raise ValueError("use limit 1..100 and a positive decision ID")
+        with self._lock, self._db:
+            self._db.execute("BEGIN")
+            finding = self.get(finding_id)
+            if finding is None:
+                return {"error": "not_found", "finding_id": finding_id}
+            rows = self._db.execute("""SELECT id,previous,outcome,changed_at,actor,reason
+                FROM finding_decisions WHERE finding_id=? AND id<?
+                ORDER BY id DESC LIMIT ?""", (finding_id, before_id or 2**63 - 1, limit + 1)).fetchall()
+            first = self._db.execute("""SELECT previous FROM finding_decisions
+                WHERE finding_id=? ORDER BY id LIMIT 1""", (finding_id,)).fetchone()
+        return {"finding_id": finding_id, "subject": f"finding:{finding_id}",
+                "run_id": finding.run_id, "outcome": finding.outcome,
+                "earlier_history_unknown": bool(first[0] if first else finding.outcome),
+                "decisions": [dict(row) for row in rows[:limit]],
+                "next_before_id": rows[limit - 1]["id"] if len(rows) > limit else None}
 
     def get(self, finding_id: int) -> Finding | None:
         with self._lock:
@@ -277,7 +319,8 @@ class FindingsStore:
     def as_dict(self, target: str | None = None, severity: str | None = None, *,
                 run_id: str | None = None) -> dict:
         items = self.list(target, severity, run_id=run_id)
-        return {"summary": self._summary(items), "findings": [asdict(f) for f in items]}
+        return {"summary": self._summary(items),
+                "findings": [{**asdict(f), "subject": f"finding:{f.id}"} for f in items]}
 
     def close(self) -> None:
         with self._lock:

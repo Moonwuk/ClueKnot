@@ -191,6 +191,10 @@ def test_legacy_database_migration_keeps_ids_content_and_graph(tmp_path):
     graph = m.graph("xn--bcher-kva.example")
     assert graph["entities"][0]["id"] == 9
     assert len(graph["relations"]) == 1
+    assert graph["relations"][0]["src_subject"] == "memory:42"
+    m.add_relation("finding:999", "related_to", "finding:42", target="BÜCHER.example")
+    edge = m.graph("bücher.example")["relations"][0]
+    assert edge["src_subject"] is None and edge["dst_subject"] == "memory:42"
     assert m.entity_revisions(9)[0]["content"]["attrs"] == "vetted attrs"
     m.close()
     m = MemoryStore(path)

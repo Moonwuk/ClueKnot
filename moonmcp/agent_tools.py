@@ -76,16 +76,18 @@ def register(mcp: Any, safe_tool: Callable, active_tool: Callable, get_context: 
     @local
     async def flag_search(project: str, target: str = "", query: str = "", status: str = "",
                           run_id: str = "", limit: int = 20, offset: int = 0,
-                          subject: str = "", exact_target: bool = False) -> dict:
+                          subject: str = "", exact_target: bool = False, snapshot: str = "") -> dict:
         """Find bookmarks by host, text, status, run or saved subject (e.g. finding:12).
         Set exact_target=true to match the full stored target, including path and query.
+        For consistent pages pass snapshot and next_offset as offset with unchanged filters.
+        On stale_snapshot discard prior pages and restart at offset 0 without snapshot.
         """
         ctx = get_context()
         if subject:
             subject = ctx.flag_subject(subject)
         return ctx.flags.query(project, target=target, query=query, status=status,
                                run_id=run_id, limit=limit, offset=offset, subject=subject,
-                               exact_target=exact_target)
+                               exact_target=exact_target, snapshot=snapshot)
 
     @local
     async def flag_update(project: str, flag_id: str, status: str, reason: str,
@@ -163,14 +165,20 @@ def register(mcp: Any, safe_tool: Callable, active_tool: Callable, get_context: 
 
     @local
     async def run_brief(run_id: str, project: str = "") -> dict:
-        """Resume with persistent tasks, budget, evidence, findings and optional project flags."""
+        """Read a saved session. Pass project to include its flags and hypotheses."""
         ctx = get_context()
         out = ctx.runs.brief(run_id)
         out["findings"] = ctx.finding_view(run_id=run_id, project=project)
         out["memory"] = ctx.memory_brief(out["run"]["target"], project=project, run_id=run_id)
+        out["flag_context"] = {"status": "project_required"}
         if project:
             ctx.flags.annotate(project, "artifact", out["artifacts"], run_id=run_id)
             out["analysis"] = ctx.flags.brief(project, run_id=run_id)
+            page = out["analysis"]["flags"]
+            out["flag_context"] = {
+                "project": project.strip(),
+                "status": "partial" if page["next_offset"] is not None else "complete",
+            }
         out["auth_context"] = ctx.auth.redacted()
         return out
 

@@ -95,11 +95,51 @@ def test_existing_findings_database_migrates_run_association(tmp_path):
         legacy = store.list(run_id="")[0]
         assert legacy.id == 17
         assert legacy.outcome == "true_positive"
+        assert store.history(17)["decisions"] == []
+        assert store.history(17)["earlier_history_unknown"]
+        store.set_outcome(17, "duplicate")
+        timeline = store.history(17)
+        assert timeline["earlier_history_unknown"]
+        assert timeline["decisions"][0]["previous"] == "true_positive"
+        assert timeline["decisions"][0]["actor"] is None
         assert store.add(target="example.test", severity="low", title="Associated",
                          run_id="run-a").id > 17
         assert store.list(run_id="run-a")[0].title == "Associated"
     finally:
         store.close()
+
+
+def test_decision_is_atomic_and_uses_the_previous_committed_value(tmp_path):
+    import sqlite3
+
+    import pytest
+
+    path = str(tmp_path / "decisions.db")
+    one, two = FindingsStore(db_path=path), FindingsStore(db_path=path)
+    try:
+        fid = one.add(target="example.test", severity="info", title="Draft").id
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            updates = [pool.submit(store.set_outcome, fid, value) for store, value in
+                       ((one, "duplicate"), (two, "false_positive"))]
+            for update in updates:
+                update.result()
+        timeline = one.history(fid)
+        latest, earlier = timeline["decisions"]
+        assert earlier["previous"] == ""
+        assert latest["previous"] == earlier["outcome"]
+        assert latest["outcome"] == timeline["outcome"]
+        assert not timeline["earlier_history_unknown"]
+        one._db.execute("""CREATE TRIGGER reject_update BEFORE UPDATE OF outcome ON findings
+                         BEGIN SELECT RAISE(ABORT, 'fixture'); END""")
+        with pytest.raises(sqlite3.IntegrityError, match="fixture"):
+            one.set_outcome(fid, "unknown")
+        assert two.history(fid) == timeline
+        assert one.clear() == 1
+        assert two.history(fid)["error"] == "not_found"
+        assert not two._db.execute("SELECT id FROM finding_decisions").fetchall()
+    finally:
+        one.close()
+        two.close()
 
 
 def test_callbacks_infer_run_at_write_time_and_explicit_run_takes_precedence(tmp_path):
