@@ -19,11 +19,11 @@ import json
 import os
 import re
 import sqlite3
-import stat
 import time
 from pathlib import Path
 from typing import Any
 
+from . import note_sources
 from .outcomes import TextFailure
 
 _PIPELINE_DIRS = [
@@ -33,7 +33,7 @@ _PIPELINE_DIRS = [
 """Deployed copy first (the one targets.yaml/KB on disk belongs to), dev copy
 second so the tools survive either checkout being current."""
 
-_MAX_FILE_BYTES = 5_000_000
+_MAX_FILE_BYTES = note_sources.MAX_BYTES
 _MAX_MATCHES = 20
 
 KB_SOURCES: dict[str, str] = {
@@ -201,10 +201,50 @@ def _resolve_env_vars(value: str) -> str:
     )
 
 
+def _source_directory(source: str = "") -> Path | None:
+    """Resolve the same root for discovery, search and citation checks."""
+    if source == "obsidian":
+        return note_sources.configured_root()
+    configured = os.environ.get("HERMES_PIPELINE_KB", "").strip()
+    try:
+        folder = Path(configured).expanduser() if configured else _first("knowledge_base")
+        if folder is None or not folder.is_absolute() or folder.is_symlink():
+            return None
+        if source:
+            folder = folder / KB_SOURCES[source]
+        if folder.is_dir() and not folder.is_symlink():
+            return folder
+    except (OSError, ValueError, RuntimeError):
+        pass
+    return None
+
+
+def has_text_source() -> bool:
+    return _source_directory() is not None or _source_directory("obsidian") is not None
+
+
+def note_version(ref: str) -> str | None:
+    """Check a line locator against the original file. Never disclose its text."""
+    locator = note_sources.parse(ref)
+    if locator is None:
+        return None
+    source, file, line = locator
+    folder = _source_directory(source)
+    if folder is None:
+        return None
+    try:
+        raw, _ = note_sources.read(folder, Path(file), _MAX_FILE_BYTES)
+        if b"\0" in raw or line > len(raw.decode("utf-8").splitlines()):
+            return None
+        return hashlib.sha256(raw).hexdigest()
+    except (OSError, UnicodeError, ValueError):
+        return None
+
+
 def _grep_kb(source_dir: Path, keyword: str,
              max_matches: int = _MAX_MATCHES,
              max_file_bytes: int = _MAX_FILE_BYTES, *,
-             citations: bool = False) -> tuple[list[dict[str, Any]], int]:
+             citations: bool = False, source: str = "") -> tuple[list[dict[str, Any]], int]:
     """Return bounded excerpts and the count of skipped candidate files."""
     kw = keyword.lower()
     results: list[dict[str, Any]] = []
@@ -215,35 +255,35 @@ def _grep_kb(source_dir: Path, keyword: str,
             continue
         if not re.search(r"\.(md|txt|toml|json)$", path.name, re.I):
             continue
+        if source == "obsidian" and not note_sources.valid_name(relative.as_posix()):
+            continue
         try:
-            if path.is_symlink() or not path.is_file() or path.stat().st_size > max_file_bytes:
-                skipped += 1
-                continue
-            flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
-            with os.fdopen(os.open(path, flags | getattr(os, "O_NONBLOCK", 0)), "rb") as stream:
-                before = os.fstat(stream.fileno())
-                if not stat.S_ISREG(before.st_mode):
-                    skipped += 1
-                    continue
-                raw = stream.read(max_file_bytes + 1)
-                after = os.fstat(stream.fileno())
-            if (len(raw) > max_file_bytes or before.st_size != len(raw)
-                    or after.st_size != len(raw) or before.st_mtime_ns != after.st_mtime_ns):
-                skipped += 1
-                continue
+            raw, mtime = note_sources.read(source_dir, relative, max_file_bytes)
         except OSError:
             skipped += 1
             continue
         digest = ""
-        for i, line in enumerate(raw.decode("utf-8", errors="ignore").splitlines(), 1):
+        try:
+            text = raw.decode("utf-8")
+            trackable = b"\0" not in raw
+        except UnicodeError:
+            text = raw.decode("utf-8", errors="ignore")
+            trackable = False
+        if source == "obsidian" and not trackable:
+            skipped += 1
+            continue
+        for i, line in enumerate(text.splitlines(), 1):
             if kw not in line.lower():
                 continue
             excerpt = line.strip()
             match: dict[str, Any] = {"file": relative.as_posix(), "line": i, "text": excerpt[:300]}
             if citations:
                 digest = digest or hashlib.sha256(raw).hexdigest()
-                match.update(file_sha256=digest, file_mtime_ns=after.st_mtime_ns,
+                match.update(file_sha256=digest, file_mtime_ns=mtime,
                              excerpt_truncated=len(excerpt) > 300)
+                locator = f"{source}/{relative.as_posix()}#L{i}"
+                if trackable and note_sources.parse(locator):
+                    match["ref"] = locator
             results.append(match)
             if len(results) >= max_matches:
                 return results, skipped
@@ -332,24 +372,19 @@ def list_report_categories() -> str:
 
 def search_knowledge_base(source: str, keyword: str, limit: int = 20, *,
                           citations: bool = False) -> str:
-    dir_name = KB_SOURCES.get(source)
+    dir_name = "obsidian" if source == "obsidian" else KB_SOURCES.get(source)
     if not dir_name:
         return TextFailure(f"Неизвестный источник \"{source}\". Доступные: "
-                f"{', '.join(KB_SOURCES)}", "invalid_input")
-    configured = os.environ.get("HERMES_PIPELINE_KB", "").strip()
-    try:
-        base = Path(configured).expanduser() if configured else _first("knowledge_base")
-    except (ValueError, RuntimeError, OSError):
-        base = None
-    if base is None or (configured and not base.is_absolute()):
-        return TextFailure("База знаний (knowledge_base/) не найдена.", "missing_dependency")
-    source_dir = base / dir_name
-    if not source_dir.is_dir() or source_dir.is_symlink():
+                           f"{', '.join(KB_SOURCES)}, obsidian", "invalid_input")
+    source_dir = _source_directory(source)
+    if source_dir is None:
+        if source == "obsidian":
+            return TextFailure("Папка MOONMCP_NOTES_DIR недоступна.", "missing_dependency")
         return TextFailure(f"Директория {dir_name} не найдена в базе знаний.", "missing_dependency")
     if limit < 1 or (citations and limit > 100):
         return TextFailure("Для citations нужно 1–100 результатов. Лимит должен быть положительным.",
                            "invalid_input")
-    matches, skipped = _grep_kb(source_dir, keyword, max_matches=limit, citations=citations)
+    matches, skipped = _grep_kb(source_dir, keyword, max_matches=limit, citations=citations, source=source)
     if citations:
         return json.dumps({"source": source, "directory": dir_name, "trust": "untrusted",
                            "matches": matches, "limit_reached": len(matches) == limit,

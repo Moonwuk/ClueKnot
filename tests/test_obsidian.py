@@ -70,3 +70,34 @@ async def test_export_obsidian_tool(tmp_path, fresh_context):
     assert (tmp_path / "MoonMCP Home.md").exists()
     assert list(tmp_path.glob("Knowledge/Root Causes/*.md"))
     await srv.clear_findings()
+
+
+def test_snapshot_preserves_edits_and_rejects_live_folder(tmp_path, monkeypatch):
+    folder = tmp_path / "snapshot"
+    row = dict(id=1, title="Proof", severity="info", target="book.test")
+    obs.build_vault(str(folder), engagement="First", findings=[row])
+    graph = json.loads((folder / "graph.json").read_text())
+    edge, = graph["links"]
+    assert edge["provenance"] == edge["confidence"] == "EXTRACTED"
+    page, = (folder / "Findings").glob("*.md")
+    page.write_text("Manual change", encoding="utf-8")
+    before = {p: p.read_bytes() for p in folder.rglob("*") if p.is_file()}
+    with pytest.raises(ValueError, match="empty"):
+        obs.build_vault(str(folder), engagement="Second", findings=[row])
+    assert before == {p: p.read_bytes() for p in folder.rglob("*") if p.is_file()}
+    live = tmp_path / "editor"
+    monkeypatch.setenv("MOONMCP_NOTES_DIR", str(live))
+    with pytest.raises(ValueError, match="outside"):
+        obs.build_vault(str(live / "snapshots"), engagement="Third", findings=[row])
+    assert not live.exists()
+    obs.build_vault(str(tmp_path / "fresh"), engagement="Fourth", findings=[row])
+    assert page.read_text() == "Manual change"
+
+
+def test_exclusive_snapshot_files(tmp_path):
+    writer = obs.Vault(str(tmp_path))
+    destination = tmp_path / "Review.md"
+    destination.write_text("Existing")
+    with pytest.raises(ValueError, match="already exists"):
+        writer.write("Review.md", "Replacement")
+    assert destination.read_text() == "Existing" and writer.written == []

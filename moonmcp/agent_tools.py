@@ -219,7 +219,7 @@ def register(mcp: Any, safe_tool: Callable, active_tool: Callable, get_context: 
         summary_only omits record text and returns counts and first-page IDs.
         Check flag_context.pages for each snapshot and next_offset. Use changes.cursor
         as since to compare run activity, finding verdicts and project-scoped analysis.
-        Hashed report_reference locators are rechecked when permitted. Other KB
+        Hashed report references and Markdown citations are rechecked when permitted. Other KB
         files, memory and auth are excluded. Separate stores are sampled independently.
         """
         ctx = get_context()

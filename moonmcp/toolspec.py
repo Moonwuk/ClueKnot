@@ -96,8 +96,11 @@ def capabilities(settings: Settings | None = None) -> dict[str, Any]:
         "browser": _browser_capability(),
         "report_references": inventory(),
         "external_cli": {name: shutil.which(name) is not None for name in sorted(KNOWN_TOOLS)},
-        "knowledge": {name: pipeline._first(*parts) is not None
-                      for name, parts in sorted(_KB_REQUIREMENTS.items())},
+        "knowledge": {
+            name: (pipeline.has_text_source() if name == "search_knowledge_base"
+                   else pipeline._first(*parts) is not None)
+            for name, parts in sorted(_KB_REQUIREMENTS.items())
+        },
         "configuration": {
             "intrusive_allowed": configured.allow_intrusive,
             "external_tools_allowed": configured.allow_external_tools,

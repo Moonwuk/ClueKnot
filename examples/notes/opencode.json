@@ -1,0 +1,68 @@
+{
+  "mcp": {
+    "notebook": {
+      "type": "local",
+      "command": [
+        "/absolute/bin/moonmcp"
+      ],
+      "environment": {
+        "MOONMCP_NOTES_DIR": "/absolute/Atlas",
+        "HERMES_PIPELINE_KB": "/absolute/editorial-kb",
+        "MOONMCP_EXPOSE_TOOLS": "search_knowledge_base,report_reference"
+      },
+      "timeout": 30000
+    },
+    "links": {
+      "type": "local",
+      "command": [
+        "/absolute/bin/graphify-mcp",
+        "--graph",
+        "/absolute/snapshots/graph.json"
+      ],
+      "environment": {
+        "GRAPHIFY_QUERY_LOG_DISABLE": "1"
+      },
+      "timeout": 30000
+    },
+    "pages": {
+      "type": "local",
+      "command": [
+        "/absolute/bin/codebase-memory-mcp",
+        "--ui=false"
+      ],
+      "environment": {
+        "CBM_CACHE_DIR": "/absolute/editorial-index"
+      },
+      "timeout": 30000
+    },
+    "decisions": {
+      "type": "local",
+      "command": [
+        "/absolute/bin/engram",
+        "mcp",
+        "--project",
+        "atlas",
+        "--tools=mem_search,mem_get_observation"
+      ],
+      "environment": {
+        "ENGRAM_DATA_DIR": "/absolute/editorial-decisions"
+      },
+      "timeout": 30000
+    }
+  },
+  "permission": {
+    "notebook_*": "deny",
+    "notebook_search_knowledge_base": "allow",
+    "notebook_report_reference": "allow",
+    "links_*": "deny",
+    "links_graph_stats": "allow",
+    "links_get_neighbors": "allow",
+    "links_shortest_path": "allow",
+    "pages_*": "deny",
+    "pages_search_code": "allow",
+    "pages_get_file_outline": "allow",
+    "decisions_*": "deny",
+    "decisions_mem_search": "allow",
+    "decisions_mem_get_observation": "allow"
+  }
+}

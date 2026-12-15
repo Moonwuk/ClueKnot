@@ -224,6 +224,7 @@ class FlagStore:
         self._db.execute("PRAGMA foreign_keys=ON")
         self._lock = threading.RLock()
         self.references_enabled: Callable[[], bool] = lambda: True
+        self.notes_enabled: Callable[[], bool] = lambda: True
         self._checks: SourceChecks | None = None
         self._source_version: str | None = None
         self._db.executescript(_SCHEMA)
@@ -296,6 +297,9 @@ class FlagStore:
                     (project, *page)):
                 self._prefetched[row["id"]] = self._decode(dict(row), now, self._checks,
                                                              marks.get(row["id"], {}))
+
+    def _new_checks(self) -> SourceChecks:
+        return SourceChecks(self.references_enabled(), notes_enabled=self.notes_enabled())
 
     def _source_checks(self, object_id: str, refs: list[dict], checks: SourceChecks) -> dict:
         return self._combine_checks(checks.review(refs), self._reviews.get(object_id))
@@ -416,7 +420,7 @@ class FlagStore:
         with self._page_read():
             result = self._row("observation_flags", project, flag_id)
             # A focused read has its own budget. No unrelated reference is reopened.
-            checks = SourceChecks(self.references_enabled())
+            checks = self._new_checks()
             original = checks.review(result["evidence"])
             event = self._db.execute("""SELECT id,detail FROM analysis_events
                 WHERE project=? AND object_id=? AND kind='review' ORDER BY id DESC LIMIT 1""",
@@ -462,11 +466,12 @@ class FlagStore:
                 yield
                 return
             project = _text(project, "project", 300)
-            checks = SourceChecks(self.references_enabled())
+            checks = self._new_checks()
             rows = self._db.execute("""
                 SELECT id,evidence FROM observation_flags WHERE project=?
                 AND id IN (SELECT flag_id FROM flag_context_terms WHERE project=?
-                           AND (term GLOB 'r:prompts/*' OR term GLOB 'r:nuclei_index.sqlite3#*'))
+                           AND (term GLOB 'r:prompts/*' OR term GLOB 'r:nuclei_index.sqlite3#*'
+                                OR term GLOB 'r:writeups/*' OR term GLOB 'r:obsidian/*'))
                 AND (?='' OR run_id=? OR id IN (
                     SELECT l.flag_id FROM hypothesis_flags l JOIN analysis_hypotheses h
                     ON h.id=l.hypothesis_id WHERE h.project=? AND h.run_id=? AND l.active=1))
@@ -843,7 +848,7 @@ class FlagStore:
             self._prefetch_flags(project, [r["flag_id"] for r in linked], _at)
             refs: list[dict] = []
             stale_support, contradictions = [], []
-            checks = self._checks or SourceChecks(self.references_enabled())
+            checks = self._checks or self._new_checks()
             for row in linked:
                 flag = self._row("observation_flags", project, row["flag_id"], now=_at,
                                  checks=checks if row["active"] else None)

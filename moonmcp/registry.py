@@ -486,6 +486,7 @@ _DECLARATIONS = (
     ToolPolicy(
         "search_knowledge_base",
         "pipeline",
+        aliases="obsidian markdown notes заметки цитаты",
         read_only=True,
         knowledge_paths=("knowledge_base",),
         selected_resource=True,

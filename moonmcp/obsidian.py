@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import os
 import re
+from pathlib import Path
 
 from .report.privacy import export_copy, redact
 from .reporting import TOOL_NAME
@@ -74,14 +75,26 @@ class Vault:
     """Writes notes under a root directory and tracks what was written."""
 
     def __init__(self, root: str) -> None:
+        destination = Path(root)
+        # Repeated exports must never replace a user's Markdown edits or mix
+        # records from two runs. Check before writing the first document.
+        notes = os.environ.get("MOONMCP_NOTES_DIR", "").strip()
+        if notes and destination.resolve().is_relative_to(Path(notes).expanduser().resolve()):
+            raise ValueError("Keep Obsidian snapshots outside MOONMCP_NOTES_DIR")
+        if destination.is_symlink() or (destination.exists() and (
+                not destination.is_dir() or any(destination.iterdir()))):
+            raise ValueError("Choose a new, empty Obsidian snapshot directory")
         self.root = root
         self.written: list[str] = []
 
     def write(self, rel_path: str, content: str) -> None:
         full = os.path.join(self.root, rel_path)
         os.makedirs(os.path.dirname(full), exist_ok=True)
-        with open(full, "w", encoding="utf-8") as fh:
-            fh.write(content.rstrip() + "\n")
+        try:
+            with open(full, "x", encoding="utf-8") as fh:
+                fh.write(content.rstrip() + "\n")
+        except FileExistsError as exc:
+            raise ValueError("Obsidian snapshot file already exists") from exc
         self.written.append(rel_path)
 
 
@@ -101,7 +114,7 @@ def _build_graph(findings, injections, vulns, root_causes, techniques):
     def link(src, dst, relation, provenance):
         if src in nodes and dst in nodes:
             links.append({"source": src, "target": dst, "relation": relation,
-                          "provenance": provenance})
+                          "provenance": provenance, "confidence": provenance})
 
     inj_ids = {i["id"] for i in (injections or [])}
     vuln_ids = {v["id"] for v in (vulns or [])}

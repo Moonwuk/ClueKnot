@@ -242,7 +242,7 @@ class Reference(Record):
 
 class Comparison(Record):
     status: Literal["matches", "changed"]
-    scope: Literal["prompt_bytes", "cve_id_severity"]
+    scope: Literal["prompt_bytes", "cve_id_severity", "note_bytes"]
 
 
 class Catalog(Record):
