@@ -13,6 +13,7 @@ from .execution import current_execution, execute_tool, request_accounting, targ
 from .flags import EvidenceRef, target_key
 from .registry import COMPACT_TOOLS as COMPACT_TOOLS
 from .report.privacy import counts_only
+from .report.review import coverage_summary
 
 
 def _fingerprint(value: object) -> str:
@@ -24,7 +25,7 @@ def _changes(run: dict, event_id: int, project: str, records: list[dict],
     """Compare scoped sections without returning free text or other runs' activity."""
     scope = _fingerprint([run["id"], project.strip()])
     parts = {"run": _fingerprint([run, event_id]),
-             "findings": _fingerprint(sorted((r["id"], r["severity"], r["outcome"]) for r in records)),
+             "findings": _fingerprint(sorted((r["id"], r["severity"], r["outcome"], r["review"]["decision_id"]) for r in records)),
              "analysis": _fingerprint(revision)}
     cursor = ".".join(["v1", scope, *parts.values()])
     if not since:
@@ -74,7 +75,8 @@ def register(mcp: Any, safe_tool: Callable, active_tool: Callable, get_context: 
         """Bookmark a location or saved record in a project. Use target for the exact URL.
 
         For a saved object, set subject to finding:<id>, memory:<id> or artifact:<id>.
-        Include its run_id for run-owned records. The bookmark can stand on its own.
+        Include its run_id for run-owned records. To track a local report_reference,
+        pass source as ref and content_hash. Set role=template for formatting only.
 
         A flag is not a vulnerability. Keep fact and interpretation separate; declare
         a shared source_group for copies of one response. Auth context is a role label,
@@ -206,15 +208,21 @@ def register(mcp: Any, safe_tool: Callable, active_tool: Callable, get_context: 
         summary_only omits record text and returns counts and first-page IDs.
         Check flag_context.pages for each snapshot and next_offset. Use changes.cursor
         as since to compare run activity, finding verdicts and project-scoped analysis.
-        Separate stores are sampled independently. Memory, auth and KB files are excluded.
+        Hashed report_reference locators are rechecked when permitted. Other KB
+        files, memory and auth are excluded. Separate stores are sampled independently.
         """
         ctx = get_context()
+        event_id = ctx.runs.last_event_id(run_id)
+        with ctx.flags.source_view(project, run_id):
+            return read_brief(ctx, run_id, project, summary_only, since, event_id)
+
+    def read_brief(ctx: Any, run_id: str, project: str, summary_only: bool,
+                   since: str, event_id: int) -> dict:
         out: dict[str, Any]
         revision = None
-        event_id = ctx.runs.last_event_id(run_id)
         if summary_only:
             run = ctx.runs.get(run_id)
-            records = ctx.findings.as_dict(run_id=run_id)["findings"]
+            records = ctx.finding_view(run_id=run_id, project=project)["findings"]
             out = {"summary_only": True, "run": {"id": run["id"], "state": run["state"]},
                    "findings": {"summary": counts_only(records)}}
         else:
@@ -224,6 +232,8 @@ def register(mcp: Any, safe_tool: Callable, active_tool: Callable, get_context: 
             records = out["findings"]["findings"]
             out["memory"] = ctx.memory_brief(out["run"]["target"], project=project, run_id=run_id)
             out["auth_context"] = ctx.auth.redacted()
+        out["report_review"] = {"ready": sum(r["review"]["ready"] for r in records),
+                                "coverage": coverage_summary(run["coverage"])}
         out["flag_context"] = {"status": "project_required"}
         if project:
             analysis = ctx.flags.brief(project, run_id=run_id)
@@ -235,6 +245,8 @@ def register(mcp: Any, safe_tool: Callable, active_tool: Callable, get_context: 
                                "next_offset": page["next_offset"], "snapshot": page["snapshot"],
                                "review_ids": [r["id"] for r in page[name] if r.get("needs_review")
                                               or r["effective_status"] in {"stale", "refuted"}]}
+                if name == "flags":
+                    pages[name]["report_review_ids"] = [r["id"] for r in page[name] if r.get("report_needs_review")]
                 if summary_only:
                     pages[name]["ids"] = [row["id"] for row in page[name]]
             partial = any(page["next_offset"] is not None for page in pages.values())

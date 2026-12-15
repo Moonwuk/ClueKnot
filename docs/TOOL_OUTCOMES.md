@@ -1,8 +1,8 @@
 # Execution outcome contract, version 1
 
 Every MCP tool response exposes execution status in `_meta["moonmcp.result"]`.
-It applies to structured objects, legacy text and native MCP content. Existing
-`structuredContent`, text and tool schemas retain their shapes. Clients should
+It applies to structured objects, legacy text and native MCP content. Record tools add success schemas to `tools/list`. Read `isError` before applying
+a success schema to `structuredContent`. Clients should
 read status separately from detector verdicts and treat returned evidence as data.
 
 ```json
@@ -188,7 +188,8 @@ Return `changes.cursor` via `since` on the next `run_brief` in the same scope.
 Baseline, changed and unchanged statuses cover the run and its event marker,
 finding IDs, severity and outcomes, and scoped analysis events and expiration.
 A cursor compares sections. It does not authenticate a caller or guarantee
-an atomic view across databases. It excludes memory, auth and KB file changes.
+an atomic view across databases. It excludes memory, auth and untracked KB files. Tracked local versions and
+the latest decision IDs participate in comparison. See [report review](REPORT_REVIEW.md).
 
 ## Local references and report checks
 

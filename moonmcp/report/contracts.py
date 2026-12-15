@@ -1,0 +1,235 @@
+"""Portable, additive wire contracts for local records and report handoff."""
+
+from __future__ import annotations
+
+from functools import cache
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, TypeAdapter
+
+
+class Record(BaseModel):
+    # Validate only the public contract. Preserve all existing fields on the wire.
+    model_config = ConfigDict(strict=True, extra="allow")
+
+
+class SourceCheck(Record):
+    index: int
+    role: Literal["fact", "template"]
+    status: Literal["matches", "changed", "unknown"]
+    current_hash: str | None
+
+
+class Mark(Record):
+    id: str
+    effective_status: str
+    needs_review: bool = False
+    report_needs_review: bool = False
+    source_checks: list[SourceCheck] = []
+
+
+class Flag(Mark):
+    status: str
+    subjects: list[str]
+    evidence: list[dict]
+
+
+class FlagResult(Record):
+    flag: Flag
+    related: list[dict]
+
+
+class Hypothesis(Record):
+    id: str
+    status: str
+    effective_status: str
+    needs_review: bool
+    invalid_support: list[str]
+    contradicting_flags: list[str]
+
+
+class Page(Record):
+    total: int
+    offset: int
+    next_offset: int | None
+    snapshot: str
+    page_status: Literal["first", "verified", "unchecked"]
+
+
+class Flags(Page):
+    flags: list[Flag]
+
+
+class Hypotheses(Page):
+    hypotheses: list[Hypothesis]
+
+
+class Analysis(Record):
+    flags: Flags
+    hypotheses: Hypotheses
+    revision: str | None
+
+
+class Coverage(Record):
+    status: Literal["unknown", "partial", "complete"]
+    open: int
+    in_progress: int
+    blocked: int
+
+
+class Review(Record):
+    decision_id: int | None
+    has_evidence: bool
+    has_actor: bool
+    has_reason: bool
+    needs_review: bool
+    report_needs_review: bool
+    ready: bool
+    blockers: list[str]
+
+
+class Row(Record):
+    id: int
+    review: Review | None = None
+    flags: list[Mark] | None = None
+
+
+class Finding(Row):
+    outcome: str
+    review: Review
+
+
+class Counts(Record):
+    total: int
+    by_severity: dict[str, int]
+
+
+class Findings(Record):
+    summary: Counts
+    findings: list[Finding]
+
+
+class Selection(Record):
+    selected: int
+    withheld: int
+    coverage: Coverage
+    revision: str | None = None
+    changed_source_flags: int | None = None
+    status: Literal["baseline", "changed", "unchanged"] | None = None
+
+
+class Export(Record):
+    selection: Selection | None = None
+
+
+class Journal(Export):
+    format: Literal["json"]
+    findings: list[Row]
+
+
+class Summary(Export):
+    format: Literal["summary"]
+    summary: Counts
+
+
+class Csv(Export):
+    format: Literal["csv"]
+    count: int
+    csv: str
+
+
+class Sarif(Export):
+    format: Literal["sarif"]
+    enhanced: bool
+    sarif: dict
+
+
+class Cursor(Record):
+    status: Literal["baseline", "unchanged", "changed"]
+    cursor: str
+    sections: list[Literal["run", "findings", "analysis"]]
+
+
+class Window(Record):
+    total: int
+    returned: int
+    next_offset: int | None
+    snapshot: str
+    review_ids: list[str]
+    report_review_ids: list[str] = []
+    ids: list[str] | None = None
+
+
+class Pages(Record):
+    flags: Window
+    hypotheses: Window
+
+
+class Scoped(Record):
+    status: Literal["partial", "complete"]
+    pages: Pages
+
+
+class Unscoped(Record):
+    status: Literal["project_required"]
+
+
+class ReportReview(Record):
+    ready: int
+    coverage: Coverage
+
+
+class Run(Record):
+    id: str
+    state: str
+
+
+class Brief(Record):
+    run: Run
+    changes: Cursor
+    report_review: ReportReview
+    flag_context: Scoped | Unscoped
+
+
+class Reference(Record):
+    source: str
+    content_hash: str
+    trust: Literal["untrusted"]
+
+
+class Comparison(Record):
+    status: Literal["matches", "changed"]
+    scope: Literal["prompt_bytes", "cve_id_severity"]
+
+
+class Catalog(Record):
+    report_prompts: list[str]
+    truncated: bool
+
+
+class Diagnostics(Record):
+    checked: int
+    readable: int
+    truncated: bool
+    prompts: str
+    index: str
+
+
+_MODELS: dict[str, Any] = {
+    "flag_get": FlagResult, "flag_update": Flag, "flag_record": FlagResult, "flag_search": Flags,
+    "hypothesis_get": Hypothesis | Hypotheses, "hypothesis_record": Hypothesis,
+    "hypothesis_update": Hypothesis, "analysis_brief": Analysis, "run_brief": Brief,
+    "list_findings": Findings, "export_findings": Journal | Summary | Csv | Sarif,
+    "report_reference": Reference | Comparison | Catalog | Diagnostics,
+}
+
+
+@cache
+def adapter(name: str) -> TypeAdapter | None:
+    return TypeAdapter(_MODELS[name]) if name in _MODELS else None
+
+
+@cache
+def schema(name: str) -> dict | None:
+    model = adapter(name)
+    return {"type": "object", **model.json_schema()} if model else None

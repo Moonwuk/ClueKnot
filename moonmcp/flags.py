@@ -14,12 +14,15 @@ import re
 import sqlite3
 import threading
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import datetime, timezone
+from typing import Literal
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, Field
+
+from .report.references import SourceChecks, selector
 
 FLAG_STATES = {"new", "reviewed", "refuted", "stale"}
 HYPOTHESIS_STATES = {"proposed", "testing", "supported", "refuted", "inconclusive", "stale"}
@@ -33,6 +36,7 @@ class EvidenceRef(BaseModel):
     source_group: str = Field(min_length=1, max_length=300)
     description: str = Field(default="", max_length=2000)
     content_hash: str = Field(default="", max_length=64)
+    role: Literal["fact", "template"] = "fact"
 
 
 def _text(value: str, name: str, limit: int = 4000, *, required: bool = True) -> str:
@@ -126,6 +130,10 @@ def _evidence(values: list[EvidenceRef | dict], *, required: bool = True) -> lis
         if digest and (len(digest) != 64 or any(c not in "0123456789abcdefABCDEF" for c in digest)):
             raise ValueError("content_hash must be a SHA-256 hex digest")
         data["content_hash"] = digest.lower()
+        if ref.role == "fact":
+            data.pop("role")  # Keep pre-role fingerprints stable across upgrades.
+        elif not digest or "prompt" not in (selector(data["ref"]) or {}):
+            raise ValueError("A template needs a report_reference prompt and content_hash")
         if data not in result:
             result.append(data)
     return result
@@ -187,6 +195,10 @@ CREATE TABLE IF NOT EXISTS hypothesis_flags (
     relation TEXT NOT NULL, reason TEXT NOT NULL, created_at TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1,
     PRIMARY KEY(hypothesis_id,flag_id,relation)
 );
+CREATE TABLE IF NOT EXISTS report_reviews (
+    project TEXT NOT NULL, scope TEXT NOT NULL, revision TEXT NOT NULL,
+    checks TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY(project,scope)
+);
 CREATE TABLE IF NOT EXISTS analysis_events (
     id INTEGER PRIMARY KEY AUTOINCREMENT, project TEXT NOT NULL,
     object_id TEXT NOT NULL, kind TEXT NOT NULL, detail TEXT NOT NULL, created_at TEXT NOT NULL
@@ -206,6 +218,9 @@ class FlagStore:
         self._db.row_factory = sqlite3.Row
         self._db.execute("PRAGMA foreign_keys=ON")
         self._lock = threading.RLock()
+        self.references_enabled: Callable[[], bool] = lambda: True
+        self._checks: SourceChecks | None = None
+        self._source_version: str | None = None
         self._db.executescript(_SCHEMA)
         self._db.commit()
 
@@ -218,7 +233,8 @@ class FlagStore:
             (project, object_id, kind, _json(detail), _now()),
         )
 
-    def _row(self, table: str, project: str, object_id: str, *, now: str = "") -> dict:
+    def _row(self, table: str, project: str, object_id: str, *, now: str = "",
+             checks: SourceChecks | None = None) -> dict:
         if table not in {"observation_flags", "analysis_hypotheses"}:
             raise ValueError("unknown object type")
         row = self._db.execute(f"SELECT * FROM {table} WHERE project=? AND id=?",  # noqa: S608
@@ -237,6 +253,9 @@ class FlagStore:
                 "SELECT subject FROM flag_marks WHERE flag_id=? AND active=1 ORDER BY subject",
                 (object_id,))]
             result["trust"] = "untrusted"
+            checks = self._checks or checks
+            if checks:
+                result.update(checks.review(result["evidence"]))
         return result
 
     def record(self, project: str, target: str, observation: str,
@@ -278,7 +297,7 @@ class FlagStore:
                 (project, fingerprint),
             ).fetchone()
             if existing:
-                return {"flag": self._row("observation_flags", project, existing["id"]),
+                return {"flag": self.get(project, existing["id"]),
                         "created": False, "related": self.related(project, existing["id"])}
             self._db.execute(
                 "INSERT INTO observation_flags VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -300,7 +319,8 @@ class FlagStore:
     def get(self, project: str, flag_id: str, *, include_history: bool = False) -> dict:
         project = _text(project, "project", 300)
         with self._lock:
-            result = self._row("observation_flags", project, flag_id)
+            result = self._row("observation_flags", project, flag_id,
+                               checks=SourceChecks(self.references_enabled()))
             result["links"] = [dict(r) for r in self._db.execute(
                 "SELECT src,dst,relation,reason,active FROM flag_relations WHERE src=? OR dst=?",
                 (flag_id, flag_id))]
@@ -328,6 +348,54 @@ class FlagStore:
                     self._db.execute("BEGIN")
                     yield
 
+    @contextmanager
+    def source_view(self, project: str, run_id: str = "") -> Iterator[None]:
+        """Sample tracked versions once, including support outside the first page."""
+        with self._page_read():
+            if self._checks is not None or not project:
+                yield
+                return
+            project = _text(project, "project", 300)
+            checks = SourceChecks(self.references_enabled())
+            rows = self._db.execute("""
+                SELECT id,evidence FROM observation_flags WHERE project=?
+                AND id IN (SELECT flag_id FROM flag_context_terms WHERE project=?
+                           AND (term GLOB 'r:prompts/*' OR term GLOB 'r:nuclei_index.sqlite3#*'))
+                AND (?='' OR run_id=? OR id IN (
+                    SELECT l.flag_id FROM hypothesis_flags l JOIN analysis_hypotheses h
+                    ON h.id=l.hypothesis_id WHERE h.project=? AND h.run_id=? AND l.active=1))
+                ORDER BY id""", (project, project, run_id, run_id, project, run_id))
+            digest = hashlib.sha256()
+            tracked = False
+            for row in rows:
+                review = checks.review(json.loads(row["evidence"]))
+                if review:
+                    tracked = True
+                    digest.update(_json([row["id"], review]).encode())
+            self._source_version = digest.hexdigest() if tracked else None
+            self._checks = checks
+            try:
+                yield
+            finally:
+                self._source_version = self._checks = None
+
+    def save_report_review(self, project: str, scope: str, revision: str, checks: dict) -> dict:
+        """Remember the last successful selection. No report text or source paths."""
+        with self._lock, self._db:
+            self._db.execute("BEGIN IMMEDIATE")
+            previous = self._db.execute(
+                "SELECT revision,checks FROM report_reviews WHERE project=? AND scope=?",
+                (project, scope)).fetchone()
+            if not previous or previous[0] != revision:
+                self._db.execute("INSERT OR REPLACE INTO report_reviews VALUES(?,?,?,?,?)",
+                                 (project, scope, revision, _json(checks), _now()))
+            if not previous:
+                return {"revision": revision, "status": "baseline", "changed_source_flags": 0}
+            prior = json.loads(previous[1])
+            changed = sum(prior.get(key) != checks.get(key) for key in prior.keys() | checks.keys())
+            return {"revision": revision, "status": "unchanged" if previous[0] == revision else "changed",
+                    "changed_source_flags": changed}
+
     def _snapshot(self, project: str, now: str, filters: list) -> str:
         latest = self._db.execute(
             "SELECT id,object_id FROM analysis_events WHERE project=? ORDER BY id DESC LIMIT 1",
@@ -336,6 +404,8 @@ class FlagStore:
             "SELECT MAX(expires_at) FROM observation_flags WHERE project=? AND expires_at<=?",
             (project, now)).fetchone()[0]
         version = [project, *filters, list(latest) if latest else None, expired]
+        if self._source_version:
+            version.append(self._source_version)
         return hashlib.sha256(_json(version).encode()).hexdigest()
 
     @staticmethod
@@ -357,7 +427,7 @@ class FlagStore:
                    (SELECT MAX(expires_at) FROM observation_flags
                     WHERE id IN tracked AND expires_at<>'' AND expires_at<=?)
         """, (project, run_id, project, run_id, project, now)).fetchone()
-        return tuple(row)
+        return (*row, self._source_version) if self._source_version else tuple(row)
 
     def query(self, project: str, *, target: str = "", query: str = "", status: str = "",
               run_id: str = "", limit: int = 20, offset: int = 0, subject: str = "",
@@ -397,7 +467,7 @@ class FlagStore:
             conditions.append("search_text LIKE ? ESCAPE '\\'")
             args.append("%" + term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%")
         where = " AND ".join(conditions)
-        with self._page_read():
+        with self.source_view(project, run_id):
             token = self._snapshot(project, now, [target, query, status, run_id, subject, exact_target])
             if snapshot and snapshot != token:
                 return self._stale_snapshot()
@@ -461,12 +531,13 @@ class FlagStore:
             item["flags"] = []
             by_subject[subject] = item
         subjects = list(by_subject)
-        with self._lock:
+        with self.source_view(project, run_id):
+            assert self._checks is not None
             for start in range(0, len(subjects), 500):
                 page = subjects[start:start + 500]
                 slots = ",".join("?" for _ in page)
                 rows = self._db.execute(
-                    "SELECT m.subject,f.id,f.importance,f.status,f.expires_at FROM flag_marks m "
+                    "SELECT m.subject,f.id,f.importance,f.status,f.expires_at,f.evidence FROM flag_marks m "
                     "JOIN observation_flags f ON f.id=m.flag_id "
                     f"WHERE m.active=1 AND m.subject IN ({slots}) AND f.project=? "
                     "AND (?='' OR f.run_id=?) ORDER BY f.created_at DESC,f.id",
@@ -475,6 +546,7 @@ class FlagStore:
                     by_subject[row["subject"]]["flags"].append({
                         "id": row["id"], "importance": row["importance"],
                         "effective_status": _effective_status(row["status"], row["expires_at"]),
+                        **self._checks.review(json.loads(row["evidence"])),
                     })
 
     def link(self, project: str, src: str, dst: str, relation: str, reason: str,
@@ -615,17 +687,22 @@ class FlagStore:
             linked = [dict(r) for r in self._db.execute(
                 "SELECT flag_id,relation,reason,active FROM hypothesis_flags WHERE hypothesis_id=? ORDER BY flag_id,relation",
                 (hypothesis_id,))]
-            refs, stale_support, contradictions = [], [], []
+            refs: list[dict] = []
+            stale_support, contradictions = [], []
+            checks = self._checks or SourceChecks(self.references_enabled())
             for row in linked:
-                flag = self._row("observation_flags", project, row["flag_id"], now=_at)
+                flag = self._row("observation_flags", project, row["flag_id"], now=_at,
+                                 checks=checks if row["active"] else None)
                 row["effective_status"] = flag["effective_status"]
                 row["observation"] = flag["observation"]
                 row["auth_context"] = flag["auth_context"]
                 if not row["active"]:
                     continue
+                if "source_checks" in flag:
+                    row["source_checks"] = flag["source_checks"]
                 if row["relation"] == "supports":
-                    refs.extend(flag["evidence"])
-                    if flag["effective_status"] in {"stale", "refuted"}:
+                    refs.extend(r for r in flag["evidence"] if r.get("role") != "template")
+                    if flag["effective_status"] in {"stale", "refuted"} or flag.get("needs_review"):
                         stale_support.append(row["flag_id"])
                 elif flag["effective_status"] not in {"refuted", "stale"}:
                     contradictions.append(row["flag_id"])
@@ -635,7 +712,7 @@ class FlagStore:
             item["source_note"] = "Source groups are declared provenance, not proof of independent evidence."
             item["invalid_support"] = stale_support
             item["contradicting_flags"] = contradictions
-            item["missing_support"] = not any(row["active"] and row["relation"] == "supports" for row in linked)
+            item["missing_support"] = not refs
             item["needs_review"] = bool(stale_support or contradictions or item["missing_support"])
             item["effective_status"] = "stale" if item["needs_review"] and item["status"] == "supported" else item["status"]
             item["finding_promoted"] = False
@@ -658,7 +735,7 @@ class FlagStore:
             conditions.append("run_id=?")
             args.append(run_id)
         where = " AND ".join(conditions)
-        with self._page_read():
+        with self.source_view(project, run_id):
             token = self._snapshot(project, now, ["hypotheses", target, run_id])
             if snapshot and snapshot != token:
                 return self._stale_snapshot()
@@ -698,7 +775,7 @@ class FlagStore:
     def brief(self, project: str, *, target: str = "", run_id: str = "", limit: int = 10) -> dict:
         project = _text(project, "project", 300)
         now = _now()
-        with self._page_read():
+        with self.source_view(project, run_id):
             flags = self.query(project, target=target, run_id=run_id, limit=limit, _at=now)
             hypotheses = self.hypotheses(project, target=target, run_id=run_id, limit=limit, _at=now)
             activity = self._activity(project, run_id, now) if run_id else None

@@ -177,3 +177,45 @@ def verify(expected_hash: str, *, prompt: str = "", cve_id: str = "") -> dict:
         return current
     return {"status": "matches" if current["content_hash"] == expected_hash.lower() else "changed",
             "scope": "prompt_bytes" if prompt else "cve_id_severity", "trust": "untrusted"}
+
+
+def selector(ref: str) -> dict[str, str] | None:
+    """Only reopen exact locators issued by lookup. Never treat a free-form ref as a path."""
+    prefix, _, name = ref.partition("/")
+    if prefix == "prompts" and _NAME.fullmatch(name):
+        return {"prompt": name}
+    prefix, _, key = ref.partition("#")
+    if prefix == _INDEX and _CVE.fullmatch(key):
+        return {"cve_id": key}
+    return None
+
+
+class SourceChecks:
+    """Bounded, per-read cache. Retain only digests, including failed lookups."""
+
+    def __init__(self, enabled: bool) -> None:
+        self.enabled = enabled
+        self.digests: dict[str, str | None] = {}
+
+    def review(self, evidence: list[dict]) -> dict:
+        checks = []
+        for i, item in enumerate(evidence):
+            expected = item.get("content_hash")
+            ref = item["ref"]
+            args = selector(ref) if expected else None
+            if not args:
+                continue
+            if self.enabled and ref not in self.digests and len(self.digests) < 32:
+                try:
+                    self.digests[ref] = lookup(**args).get("content_hash")
+                except ValueError:
+                    self.digests[ref] = None
+            digest = self.digests.get(ref)
+            status = "unknown" if not digest else "matches" if digest == expected else "changed"
+            checks.append({"index": i, "role": item.get("role", "fact"),
+                           "status": status, "current_hash": digest})
+        if not checks:
+            return {}
+        pending = {c["role"] for c in checks if c["status"] != "matches"}
+        return {"source_checks": checks, "needs_review": "fact" in pending,
+                "report_needs_review": bool(pending)}

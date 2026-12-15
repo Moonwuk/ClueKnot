@@ -100,6 +100,16 @@ For multiple pages of flags, pass the first page's `snapshot` along with each
 Use `finding_history` for dated verdict changes. `label_finding` accepts optional
 `actor` and `reason` fields. These are separate from bookmark reviews.
 
+### Reviewing saved records
+
+The default export remains a journal. Pass `project` and `run_id` to
+`list_findings` for decision metadata and `review.blockers`. Add
+`ready_only=true` to `export_findings` with that same scope to select
+attributed positive decisions with evidence and current linked references.
+Check `selection.coverage` separately. These checks measure documentation.
+The reviewer still has to verify each claim. See [report review and
+reproducible builds](docs/REPORT_REVIEW.md).
+
 ### Local report references
 
 The `review_saved_report` MCP prompt describes how to review a saved draft offline.

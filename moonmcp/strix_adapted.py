@@ -335,7 +335,7 @@ def render_findings_csv(findings: list[dict], *, metadata: bool = False) -> str:
     buf = io.StringIO()
     fieldnames = ["id", "title", "severity", "timestamp", "target", "endpoint"]
     if metadata:
-        fieldnames.extend(["run_id", "outcome", "flags"])
+        fieldnames.extend(["run_id", "outcome", "flags", "review"])
     writer = csvmod.DictWriter(buf, fieldnames=fieldnames, lineterminator="\n")
     writer.writeheader()
     for f in sorted(findings, key=lambda r: (_SEVERITY_ORDER.get(r.get("severity", "info"), 5), r.get("timestamp", ""))):
@@ -350,7 +350,8 @@ def render_findings_csv(findings: list[dict], *, metadata: bool = False) -> str:
         }
         if metadata:
             row.update(run_id=f["run_id"], outcome=f["outcome"],
-                       flags=json.dumps(f["flags"]) if "flags" in f else "")
+                       flags=json.dumps(f["flags"]) if "flags" in f else "",
+                       review=json.dumps(f["review"]) if "review" in f else "")
         # A quoted CSV cell may still be interpreted as a spreadsheet formula.
         for key, value in row.items():
             if isinstance(value, str):

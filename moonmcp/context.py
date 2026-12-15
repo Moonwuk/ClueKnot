@@ -23,6 +23,7 @@ from .monitor import SnapshotStore
 from .net.http import HttpClient
 from .net.ratelimit import Governor
 from .programs import ProgramStore
+from .report.review import assess
 from .runs import RunStore
 from .scope import ScopeManager
 from .telemetry.collector import TelemetryCollector
@@ -73,8 +74,10 @@ class AppContext:
     def finding_view(self, target: str | None = None, severity: str | None = None, *,
                      run_id: str | None = None, project: str = "") -> dict:
         """One filtered snapshot for the list, summaries and offline exports."""
-        data = self.findings.as_dict(target, severity, run_id=run_id)
+        data = self.findings.review_view(target, severity, run_id)
         self.flags.annotate(project, "finding", data["findings"], run_id=run_id or "")
+        for row in data["findings"]:
+            assess(row, scoped=bool(project.strip() and run_id and run_id.strip()))
         return data
 
     def memory_brief(self, target: str, *, project: str = "", run_id: str | None = None) -> dict:

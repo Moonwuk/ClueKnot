@@ -98,8 +98,8 @@ jobs:
         with:
           python-version: "3.11"
       - uses: astral-sh/setup-uv@v5
-      - name: Build distribution
-        run: uv build
+      - name: Verify two isolated builds of the committed tree
+        run: bash scripts/verify_dist.sh
       - name: Install built wheel with runtime dependencies
         run: uv pip install --system dist/*.whl
       - name: Verify dependency resolution

@@ -182,6 +182,7 @@ def get_context() -> AppContext:
     global _CTX
     if _CTX is None:
         _CTX = build_context()
+        _CTX.flags.references_enabled = lambda: sdk.get_registered(mcp, "report_reference") is not None
     return _CTX
 
 

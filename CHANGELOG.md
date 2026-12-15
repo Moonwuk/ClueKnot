@@ -5,7 +5,15 @@ All notable changes to MoonMCP are documented here. The format loosely follows
 
 ## [Unreleased]
 
+## [0.2.0rc1]
+
 ### Added
+- Separate saved decisions, documentation checks and selected exports. Track
+  local reference versions across restarts without changing prior decisions.
+- Add standard MCP read hints and structured output contracts for local
+  record tools. Verify two isolated builds and the installed package version.
+  See [compatibility notes](docs/REPORT_REVIEW.md).
+
 - `run_brief(since=...)` reports changed sections. Hypothesis pages support
   snapshot checks and saved proposals accept an optional idempotency key.
 - `browser_open` labels empty and clipped reads separately from dialog and
