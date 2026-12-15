@@ -1,7 +1,9 @@
 """Exercise discovery, flags and profile boundaries through a real stdio client."""
 
 import asyncio
+import csv
 import hashlib
+import io
 import json
 import os
 import sys
@@ -60,6 +62,118 @@ async def _inventory(client):
     schemas = [tool.model_dump(mode="json", by_alias=True, exclude_none=True) for tool in listed.tools]
     size = len(json.dumps(schemas, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
     return names, size
+
+
+async def test_bookmark_and_verdict_reach_the_same_record_after_restart(tmp_path):
+    async with _session(tmp_path) as client:
+        run = (await _ok(client, "run_start", target=TARGET))["run"]["id"]
+        other = (await _ok(client, "run_start", target=TARGET))["run"]["id"]
+        common = dict(target=TARGET, title="Shared title", severity="info")
+        # A separate note deliberately makes the memory and finding IDs differ.
+        note = await _ok(client, "memory_add", kind="note", title="Draft", target=TARGET)
+        first = await _ok(client, "add_finding", run_id=run, **common)
+        second = await _ok(client, "add_finding", run_id=other, **common)
+        assert first["memory_id"] != second["memory_id"]
+        await _ok(client, "add_finding", run_id=run, target=TARGET, title="Footer", severity="low")
+        finding_id = first["recorded"]["id"]
+        subject = first["subject"]
+        assert subject == f"finding:{finding_id}"
+        mirrored = f"memory:{first['memory_id']}"
+        assert finding_id != first["memory_id"]
+        arguments = _observation(observation="Review this wording", subject=mirrored, run_id=run)
+        recorded = await _ok(client, "flag_record", **arguments)
+        flag_id = recorded["flag"]["id"]
+        assert recorded["flag"]["subjects"] == [subject]
+        assert not (await _ok(client, "flag_record", **arguments))["created"]
+        await _ok(client, "flag_link", project=PROJECT, src=flag_id, dst=note["subject"],
+                  relation="marks", reason="Shared draft")
+        await _ok(client, "label_finding", finding_id=finding_id, outcome="false_positive")
+
+    async with _session(tmp_path) as client:
+        selection = dict(project=PROJECT, run_id=run, severity="info")
+        listed = await _ok(client, "list_findings", **selection)
+        exported = await _ok(client, "export_findings", format="json", **selection)
+        assert exported == {"format": "json", **listed}
+        assert listed["summary"] == {"total": 1, "by_severity": {"info": 1}}
+        row, = listed["findings"]
+        assert row["id"] == finding_id and row["run_id"] == run
+        assert row["outcome"] == "false_positive"
+        assert row["flags"] == [{"id": flag_id, "importance": "unknown", "effective_status": "new"}]
+        assert "Review this wording" not in json.dumps(exported)
+        for enhanced in (True, False):
+            sarif = await _ok(client, "export_findings", enhanced=enhanced, **selection)
+            result, = sarif["sarif"]["runs"][0]["results"]
+            for key in ("run_id", "id", "flags", "outcome"):
+                assert result["properties"]["moonmcp"][key] == row[key]
+        data = await _ok(client, "export_findings", format="csv", **selection)
+        csv_row, = csv.DictReader(io.StringIO(data["csv"]))
+        assert csv_row["run_id"] == run and csv_row["outcome"] == "false_positive"
+        assert json.loads(csv_row["flags"]) == row["flags"]
+        legacy = await _ok(client, "export_csv")
+        assert legacy["csv"].splitlines()[0] == "id,title,severity,timestamp,target,endpoint"
+        markdown = (await _ok(client, "render_finding_md", finding_id=finding_id, project=PROJECT))["markdown"]
+        assert all(value in markdown for value in (flag_id, run, "false_positive"))
+        vault = tmp_path / "notes"
+        await _ok(client, "export_obsidian", out_dir=str(vault), include_kb=False,
+                  run_id=run, project=PROJECT)
+        document = next(vault.glob(f"Findings/Finding {finding_id} -*.md")).read_text()
+        assert all(value in document for value in (flag_id, run, "false_positive"))
+        assert other not in (vault / "graph.json").read_text()
+        summary = await _ok(client, "run_brief", run_id=run, project=PROJECT)
+        assert row in summary["findings"]["findings"]
+        assert summary["memory"]["counts"]["findings"] == 2
+        assert all(m["run_id"] == run for m in summary["memory"]["findings"])
+        hit, = (await _ok(client, "memory_search", query="Shared", run_id=run,
+                          project=PROJECT, limit=1))["results"]
+        assert hit["finding_id"] == finding_id and hit["outcome"] == "false_positive"
+        assert hit["flags"] == row["flags"]
+        for ref in (subject, mirrored, f"memory:{note['id']}"):
+            result = await _ok(client, "flag_search", project=PROJECT, subject=ref)
+            assert [flag["id"] for flag in result["flags"]] == [flag_id]
+        assert (await _ok(client, "memory_get", item_id=note["id"], project=PROJECT))["flags"] == row["flags"]
+        assert (await _ok(client, "memory_get", item_id=second["memory_id"], project=PROJECT))["flags"] == []
+        assert (await _ok(client, "memory_get", item_id=first["memory_id"], project="other"))["flags"] == []
+        assert flag_id not in json.dumps(await _ok(client, "export_findings", format="json"))
+        await _ok(client, "flag_update", project=PROJECT, flag_id=flag_id, status="stale", reason="Old draft")
+        brief = await _ok(client, "memory_brief", target=TARGET, run_id=run, project=PROJECT)
+        mirror = next(m for m in brief["findings"] if m["finding_id"] == finding_id)
+        assert mirror["flags"][0]["effective_status"] == "stale"
+        assert mirror["outcome"] == "false_positive"
+
+
+async def test_bookmark_ownership_and_retirement(tmp_path):
+    async with _session(tmp_path) as client:
+        run = (await _ok(client, "run_start", target=TARGET))["run"]["id"]
+        other = (await _ok(client, "run_start", target=TARGET))["run"]["id"]
+        saved = await _ok(client, "run_artifact_add", run_id=run, kind="note", name="v1", content="Draft")
+        artifact_id = saved["artifact"]["id"]
+        ref = saved["subject"]
+        assert ref == f"artifact:{artifact_id}"
+        finding = await _ok(client, "add_finding", target=TARGET, title="Separate", severity="info", run_id=other)
+        note = await _ok(client, "memory_add", target="different.test", title="Other", kind="note")
+        for wrong_subject, wrong_run in ((ref, other), (ref, ""), ("memory:0", run),
+                                         (f"memory:{note['id']}", run), ("finding:999", run),
+                                         (f"finding:{finding['recorded']['id']}", run)):
+            await _error(client, "flag_record", "invalid_input",
+                         **_observation(run_id=wrong_run, subject=wrong_subject))
+        assert (await _ok(client, "flag_search", project=PROJECT))["total"] == 0
+        flag = (await _ok(client, "flag_record", **_observation(run_id=run)))["flag"]
+        link = dict(src=flag["id"], dst=ref, relation="marks", reason="Save this draft")
+        await _error(client, "flag_link", "invalid_input", project="other", **link)
+        for _ in range(2):
+            await _ok(client, "flag_link", project=PROJECT, **link)
+        brief = await _ok(client, "run_brief", project=PROJECT, run_id=run)
+        item = await _ok(client, "run_artifact_read", project=PROJECT, run_id=run, artifact_id=artifact_id)
+        assert item["flags"] == brief["artifacts"][0]["flags"]
+        assert item["flags"][0]["id"] == flag["id"]
+        assert item["content"] == "Draft" and item["sha256"] == saved["artifact"]["sha256"]
+        await _ok(client, "flag_link", project=PROJECT, **link, active=False)
+        assert (await _ok(client, "flag_search", project=PROJECT, subject=ref))["total"] == 0
+        records = await _ok(client, "run_artifacts", run_id=run, project=PROJECT)
+        assert records["artifacts"][0]["flags"] == []
+        read = await _ok(client, "flag_get", project=PROJECT, flag_id=flag["id"], include_history=True)
+        assert read["flag"]["subjects"] == []
+        assert [event["kind"] for event in read["flag"]["history"]] == ["recorded", "marked", "unmarked"]
 
 
 async def test_full_and_compact_discovery_flags_and_schema_cost(tmp_path, record_property):

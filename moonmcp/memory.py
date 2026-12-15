@@ -34,6 +34,8 @@ import threading
 from datetime import datetime, timezone
 from urllib.parse import urlsplit, urlunsplit
 
+from .findings import Finding, FindingsStore
+
 TRUST = ("untrusted", "curated")
 PROVENANCE = ("extracted", "inferred", "manual")
 # Entity kinds for the structured knowledge graph (see add_entity / graph).
@@ -152,8 +154,9 @@ def _norm_prov(v: str | None) -> str:
 class MemoryStore:
     """A shared, persistent, searchable memory (SQLite + optional FTS5)."""
 
-    def __init__(self, db_path: str | None = None) -> None:
+    def __init__(self, db_path: str | None = None, *, findings: FindingsStore | None = None) -> None:
         self.db_path = db_path or ":memory:"
+        self._findings = findings
         self._db = sqlite3.connect(self.db_path, check_same_thread=False)
         self._db.row_factory = sqlite3.Row
         self._lock = threading.Lock()
@@ -186,6 +189,17 @@ class MemoryStore:
                 if table != "relations" and "revision" not in columns:
                     self._db.execute(
                         f"ALTER TABLE {table} ADD COLUMN revision INTEGER NOT NULL DEFAULT 1")
+            # A title/URL pair can describe several runs. Only explicit mirrors
+            # have a finding ID. Older notes keep their original, unknown origin.
+            columns = {r[1] for r in self._db.execute("PRAGMA table_info(memory)")}
+            if "finding_id" not in columns:
+                self._db.execute("ALTER TABLE memory ADD COLUMN finding_id INTEGER")
+            if "run_id" not in columns:
+                self._db.execute("ALTER TABLE memory ADD COLUMN run_id TEXT NOT NULL DEFAULT ''")
+            self._db.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS idx_memory_finding ON memory(finding_id)")
+            self._db.execute(
+                "CREATE INDEX IF NOT EXISTS idx_memory_run ON memory(run_id,target_key,kind,id)")
             self._db.execute(
                 "CREATE INDEX IF NOT EXISTS idx_memory_signature "
                 "ON memory(kind,target_identity,lower(title))")
@@ -282,11 +296,11 @@ class MemoryStore:
     @staticmethod
     def _filters(*, target: str | None = None,
                  kind: str | None = None, trust: str | None = None,
-                 alias: str = "m") -> tuple[str, list]:
+                 run_id: str | None = None, alias: str = "m") -> tuple[str, list]:
         clauses = ["1=1"]
         values: list = []
         for field, value in (("target_key", normalize_target(target) if target is not None else None),
-                             ("kind", kind), ("trust", trust)):
+                             ("kind", kind), ("trust", trust), ("run_id", run_id)):
             if value is not None:
                 clauses.append(f"{alias}.{field}=?")
                 values.append(value)
@@ -296,23 +310,30 @@ class MemoryStore:
     def add(self, *, kind: str, title: str, body: str = "", target: str | None = None,
             severity: str | None = None, source: str = "", trust: str = "untrusted",
             provenance: str = "manual", tags: str = "", session: str = "",
-            created_at: str = "") -> int:
+            created_at: str = "", finding: Finding | None = None) -> int:
         """Store a versioned item. Untrusted updates to curated items are archived
         as pending revisions; the vetted active content is never overwritten.
         Dedup retains URL path/query context; retrieval groups exact target hosts.
         """
-        content = dict(kind=str(kind), title=str(title), body=str(body), target=target,
-                       target_key=normalize_target(target), target_identity=_target_identity(target),
-                       severity=severity, source=str(source), trust=_norm_trust(trust),
-                       provenance=_norm_prov(provenance), tags=str(tags), session=str(session),
-                       created_at=str(created_at))
+        content: dict = dict(
+            kind=str(kind), title=str(title), body=str(body), target=target,
+            target_key=normalize_target(target), target_identity=_target_identity(target),
+            severity=severity, source=str(source), trust=_norm_trust(trust),
+            provenance=_norm_prov(provenance), tags=str(tags), session=str(session),
+            created_at=str(created_at),
+        )
+        if finding is not None:
+            content.update(finding_id=finding.id, run_id=finding.run_id)
         with self._lock, self._db:
             self._db.execute("BEGIN IMMEDIATE")
-            existing = self._db.execute(
-                "SELECT * FROM memory WHERE kind=? AND target_identity=? "
-                "AND lower(title)=? ORDER BY id LIMIT 1",
-                (content["kind"], content["target_identity"],
-                 str(title).lower())).fetchone()
+            if finding is not None:
+                existing = self._db.execute(
+                    "SELECT * FROM memory WHERE finding_id=?", (finding.id,)).fetchone()
+            else:
+                existing = self._db.execute(
+                    "SELECT * FROM memory WHERE finding_id IS NULL AND kind=? AND target_identity=? "
+                    "AND lower(title)=? ORDER BY id LIMIT 1",
+                    (content["kind"], content["target_identity"], str(title).lower())).fetchone()
             if existing is not None:
                 item_id = int(existing["id"])
                 accepted = not (existing["trust"] == "curated" and content["trust"] != "curated")
@@ -348,12 +369,25 @@ class MemoryStore:
             return cur.rowcount
 
     # -- querying ----------------------------------------------------------
+    def _items(self, rows: list[sqlite3.Row]) -> list[dict]:
+        """Resolve labels from the findings store without rewriting immutable revisions."""
+        items = [dict(row) for row in rows]
+        if self._findings is not None:
+            ids = [item["finding_id"] for item in items if item["finding_id"] is not None]
+            outcomes = self._findings.outcomes(ids)
+            for item in items:
+                if item["finding_id"] is not None:
+                    item["outcome"] = outcomes.get(item["finding_id"])
+                    if item["outcome"] is None:
+                        item["finding_missing"] = True
+        return items
+
     def get(self, item_id: int) -> dict | None:
         with self._lock:
             row = self._db.execute(
                 f"SELECT {self._select('memory')} FROM memory m WHERE m.id=?",
                 (item_id,)).fetchone()
-        return dict(row) if row else None
+        return self._items([row])[0] if row else None
 
     def revisions(self, item_id: int, *, limit: int = 100) -> list[dict]:
         """Newest versions first, with exact content hashes and applied/current flags."""
@@ -374,7 +408,7 @@ class MemoryStore:
                 for row in rows]
 
     def search(self, query: str, *, kind: str | None = None, trust: str | None = None,
-               target: str | None = None, limit: int = 20) -> list[dict]:
+               target: str | None = None, limit: int = 20, run_id: str | None = None) -> list[dict]:
         """Search active versions with SQL scope/trust filters applied before LIMIT.
 
         A target URL matches its exact normalized host, preserving each result's
@@ -382,14 +416,14 @@ class MemoryStore:
         """
         limit = max(1, min(limit, 200))
         q = (query or "").strip()
-        where, values = self._filters(target=target, kind=kind, trust=trust)
+        where, values = self._filters(target=target, kind=kind, trust=trust, run_id=run_id)
         select = self._select("memory")
         with self._lock:
             if not q:
                 rows = self._db.execute(
                     f"SELECT {select} FROM memory m WHERE {where} ORDER BY m.id DESC LIMIT ?",
                     (*values, limit)).fetchall()
-                return [dict(row) for row in rows]
+                return self._items(rows)
             if self._fts:
                 try:
                     rows = self._db.execute(
@@ -397,7 +431,7 @@ class MemoryStore:
                         f"WHERE memory_fts MATCH ? AND {where} "
                         "ORDER BY bm25(memory_fts),m.id DESC LIMIT ?",
                         (_fts_query(q), *values, limit)).fetchall()
-                    return [dict(row) for row in rows]
+                    return self._items(rows)
                 except sqlite3.Error:
                     pass
             like = f"%{q}%"
@@ -405,7 +439,7 @@ class MemoryStore:
                 f"SELECT {select} FROM memory m WHERE "
                 f"(m.title LIKE ? OR m.body LIKE ? OR m.tags LIKE ?) AND {where} "
                 "ORDER BY m.id DESC LIMIT ?", (like, like, like, *values, limit)).fetchall()
-            return [dict(row) for row in rows]
+            return self._items(rows)
 
     def recent(self, limit: int = 50, kind: str | None = None) -> list[dict]:
         where, values = self._filters(kind=kind)
@@ -413,7 +447,7 @@ class MemoryStore:
             rows = self._db.execute(
                 f"SELECT {self._select('memory')} FROM memory m WHERE {where} "
                 "ORDER BY m.id DESC LIMIT ?", (*values, max(1, min(limit, 500)))).fetchall()
-        return [dict(row) for row in rows]
+        return self._items(rows)
 
     def stats(self) -> dict:
         with self._lock:
@@ -504,7 +538,7 @@ class MemoryStore:
                 "relations": [{"src": row["src"], "rel": row["rel"], "dst": row["dst"]}
                               for row in rows]}
 
-    def brief(self, target: str) -> dict:
+    def brief(self, target: str, *, run_id: str | None = None) -> dict:
         """Bounded host summary, with exact counts and cross-target lessons.
 
         Filters run before LIMIT; unrelated history cannot hide older findings.
@@ -515,10 +549,11 @@ class MemoryStore:
         by_kind: dict[str, list[str]] = {}
         for entity in g["entities"]:
             by_kind.setdefault(entity["kind"], []).append(entity["name"])
+        where, values = self._filters(target=host, run_id=run_id)
         with self._lock:
             rows = self._db.execute(
-                "SELECT kind,COUNT(*) AS n FROM memory WHERE target_key=? "
-                "GROUP BY kind", (host,)).fetchall()
+                f"SELECT kind,COUNT(*) AS n FROM memory m WHERE {where} GROUP BY kind",
+                values).fetchall()
             counts = {r["kind"]: int(r["n"]) for r in rows}
             entity_count = self._db.execute(
                 "SELECT COUNT(*) FROM entities WHERE target_key=?",
@@ -528,22 +563,25 @@ class MemoryStore:
                 (host,)).fetchone()[0]
         findings = sorted(
             [item for kind in ("finding", "vuln")
-             for item in self.search("", kind=kind, target=host, limit=50)],
+             for item in self.search("", kind=kind, target=host, run_id=run_id, limit=50)],
             key=lambda item: item["id"], reverse=True)[:50]
         leads = sorted(
             [item for kind in ("lead", "observation")
-             for item in self.search("", kind=kind, target=host, limit=50)],
+             for item in self.search("", kind=kind, target=host, run_id=run_id, limit=50)],
             key=lambda item: item["id"], reverse=True)[:50]
         lessons = self.search("", kind="lesson", limit=20)
+        metadata = ("finding_id", "run_id", "outcome", "finding_missing")
         return {
             "target": target,
             "entities": {k: sorted(set(v)) for k, v in by_kind.items()},
             "findings": [{key: item[key] for key in
                           ("id", "title", "target", "severity", "trust", "revision",
-                           "revision_count", "pending_revisions")} for item in findings],
+                           "revision_count", "pending_revisions", *metadata) if key in item}
+                         for item in findings],
             "leads": [item["title"] for item in leads],
             "lead_items": [{key: item[key] for key in
-                            ("id", "title", "target", "trust", "revision")} for item in leads],
+                            ("id", "title", "target", "trust", "revision", *metadata) if key in item}
+                           for item in leads],
             "lessons": [{"title": item["title"], "body": item["body"][:200],
                          "trust": item["trust"]} for item in lessons],
             "relation_count": relation_count,

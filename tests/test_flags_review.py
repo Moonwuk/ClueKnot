@@ -189,6 +189,32 @@ def test_invalid_hosts_do_not_create_empty_or_ambiguous_correlation_keys(target)
         target_key(target)
 
 
+def test_location_bookmark_keeps_path_case_and_query_before_pagination(store):
+    target = "https://example.test/Docs?page=First"
+    original = record(store, "Revisit paragraph", target=target)
+    record(store, "Other page", target=target.lower())
+    assert store.query("assessment", target=target)["total"] == 2
+    page = store.query("assessment", target=target, exact_target=True, limit=1)
+    assert page["total"] == 1 and page["flags"][0]["id"] == original["id"]
+    with pytest.raises(ValueError, match="target"):
+        store.query("assessment", exact_target=True)
+
+
+def test_mark_and_history_roll_back_together(store, monkeypatch):
+    original = store._event
+
+    def fail_mark(project, flag_id, kind, detail):
+        if kind == "marked":
+            raise RuntimeError("history unavailable")
+        original(project, flag_id, kind, detail)
+
+    monkeypatch.setattr(store, "_event", fail_mark)
+    with pytest.raises(RuntimeError, match="history unavailable"):
+        record(store, "Bookmark", subject="memory:7")
+    assert store.query("assessment")["total"] == 0
+    assert store.query("assessment", subject="memory:7")["total"] == 0
+
+
 def test_old_exact_context_match_survives_large_unrelated_history_without_linear_reads(store):
     old = record(store, "Original clue", target="older.test", entities=["object:SharedCaseID"])
     for index in range(205):

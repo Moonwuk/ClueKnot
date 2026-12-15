@@ -20,9 +20,8 @@ from .registry import FAMILIES, ORIENTATION_TOOLS, TOOL_FAMILY
 # steps 1-4 stay the same for ad-hoc sessions without a run.
 WORKFLOW: list[str] = [
     "server_status — see config, the active program and which external CLIs are present.",
-    "RECALL — memory_brief(target) / memory_search(target=…) first: build on prior/other-agents' "
-    "work, skip recon already done (recon_target/report also surface a prior_memory block); "
-    "memory_lesson(action=recall) to apply past tradecraft.",
+    "Recall saved data with run_brief(run_id, project) for a run or memory_brief(target, project) "
+    "for shared host history. Pass project to see bookmarks alongside saved records.",
     "Run or ad-hoc — for a structured assessment: run_start(target, budget=…) seeds the "
     "coordinator→mapper→hypothesis→validator→reporter task graph; run_next hands out one "
     "dependency-ordered task at a time; run_usage records actual spend; run_finish refuses "
@@ -40,9 +39,9 @@ WORKFLOW: list[str] = [
     "Confirm — turn a probe's review lead into a proof: promote_lead(kind=…) routes it to "
     "confirm_finding / side-effect re-observation / a Strix PoC brief. Verify each lead "
     "independently before believing it (validator session or oracle), not by re-reading the finder.",
-    "Record & report — add_finding / promote_lead as you go (both mirror to shared memory), "
-    "triage_findings to dedupe, then report / export_findings / export_obsidian. For run-based "
-    "sessions: run_coverage_update, export saved via run_artifact_add, then run_finish.",
+    "Bookmark a location or saved subject with flag_record. Use flag_link with relation=marks "
+    "to attach an existing flag. Review saved records with list_findings and export the same "
+    "selection with export_findings. For run-based sessions, finish with run_finish.",
 ]
 
 # Observation → minimal next step (AGENT_NAVIGATION_PLAN.md navigation table).
