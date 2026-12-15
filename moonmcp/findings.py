@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import sqlite3
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -139,12 +139,26 @@ class FindingsStore:
             row = self._db.execute("SELECT * FROM findings WHERE id=?", (finding_id,)).fetchone()
         return Finding(**dict(row)) if row is not None else None
 
-    def unique(self) -> list[Finding]:
+    def get(self, finding_id: int) -> Finding | None:
+        with self._lock:
+            row = self._db.execute("SELECT * FROM findings WHERE id=?", (finding_id,)).fetchone()
+        return Finding(**dict(row)) if row is not None else None
+
+    def outcomes(self, ids: list[int]) -> dict[int, str]:
+        """Read current verdicts for one page of memory mirrors in a single snapshot."""
+        if not ids:
+            return {}
+        placeholders = ",".join("?" for _ in ids)
+        with self._lock:
+            return dict(self._db.execute(
+                f"SELECT id,outcome FROM findings WHERE id IN ({placeholders})", ids))
+
+    def unique(self, items: Sequence[Finding] | None = None) -> list[Finding]:
         """Deduplicated findings — one representative per type+target+title,
         severity-ranked. Non-mutating (used by the report/graph exporters)."""
 
         seen: dict[tuple[str, str, str, str], Finding] = {}
-        for f in sorted(self._items, key=lambda x: x.id):
+        for f in sorted(self._items if items is None else items, key=lambda x: x.id):
             seen.setdefault(_signature(f), f)
         return sorted(seen.values(), key=lambda f: (_sev_rank(f.severity), f.id))
 
@@ -174,7 +188,10 @@ class FindingsStore:
             return cur.rowcount
 
     def summary(self, *, run_id: str | None = None) -> dict:
-        items = self.list(run_id=run_id)
+        return self._summary(self.list(run_id=run_id))
+
+    @staticmethod
+    def _summary(items: Sequence[Finding]) -> dict:
         counts: dict[str, int] = {}
         for f in items:
             counts[f.severity] = counts.get(f.severity, 0) + 1
@@ -259,8 +276,8 @@ class FindingsStore:
 
     def as_dict(self, target: str | None = None, severity: str | None = None, *,
                 run_id: str | None = None) -> dict:
-        return {"summary": self.summary(run_id=run_id),
-                "findings": [asdict(f) for f in self.list(target, severity, run_id=run_id)]}
+        items = self.list(target, severity, run_id=run_id)
+        return {"summary": self._summary(items), "findings": [asdict(f) for f in items]}
 
     def close(self) -> None:
         with self._lock:

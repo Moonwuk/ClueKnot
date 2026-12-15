@@ -115,16 +115,19 @@ def register(mcp: Any, safe_tool: Callable, get_context: Callable[[], AppContext
     async def run_artifact_add(run_id: str, kind: str, name: str, content: str) -> dict:
         """Store a bounded immutable evidence artifact and return its SHA-256 reference."""
 
-        return {"artifact": get_context().runs.add_artifact(run_id, kind, name, content)}
+        artifact = get_context().runs.add_artifact(run_id, kind, name, content)
+        return {"artifact": artifact, "subject": f"artifact:{artifact['id']}"}
 
     @local
     async def run_artifacts(run_id: str, include_content: bool = False,
-                            limit: int = 100) -> dict:
-        """List a run's evidence artifacts; content is omitted unless explicitly requested."""
+                            limit: int = 100, project: str = "") -> dict:
+        """List saved artifacts. Pass project for flag references and include_content for data."""
 
-        artifacts = get_context().runs.artifacts(
+        ctx = get_context()
+        artifacts = ctx.runs.artifacts(
             run_id, include_content=include_content, limit=limit,
         )
+        ctx.flags.annotate(project, "artifact", artifacts, run_id=run_id)
         return {"artifacts": artifacts, "count": len(artifacts)}
 
     @local

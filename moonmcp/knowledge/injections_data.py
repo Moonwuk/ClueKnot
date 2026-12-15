@@ -14,6 +14,8 @@ authorised testing, not weaponized exploit chains.
 
 from __future__ import annotations
 
+SCHEMA_VERSION = 1
+
 INJECTIONS: list[dict] = [   {   'id': 'sqli',
         'name': 'SQL Injection',
         'aliases': [   'SQLi',
@@ -318,6 +320,21 @@ INJECTIONS: list[dict] = [   {   'id': 'sqli',
                               'value': '\\[SQLITE_ERROR\\]',
                               'meaning': 'SQLite result-code token SQLITE_ERROR (generic error / SQL logic '
                                          'error).'},
+                          {   'technology': 'SQLite',
+                              'type': 'regex',
+                              'value': 'SQLITE_ERROR:',
+                              'meaning': 'Node/better-sqlite3 error title form — live-verified signature '
+                                         '(Juice Shop 2026-10 calibration).'},
+                          {   'technology': 'SQLite',
+                              'type': 'regex',
+                              'value': 'SELECTs to the left and right of UNION',
+                              'meaning': 'SQLite UNION column-count mismatch — definitive proof of an '
+                                         'injected UNION probe reaching the engine.'},
+                          {   'technology': 'SQLite',
+                              'type': 'regex',
+                              'value': 'SQLITE_(?:CONSTRAINT|BUSY|AUTH|LOCKED|CORRUPT)[a-z_]*:',
+                              'meaning': 'Extended result-code prefix (busy/locked/auth/constraint leaks '
+                                         'confirm engine and query path).'},
                           {   'technology': 'SQLite',
                               'type': 'regex',
                               'value': 'SQLite error \\d+:',

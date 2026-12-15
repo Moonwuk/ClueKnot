@@ -35,13 +35,15 @@ def register(mcp: Any, safe_tool: Callable, get_context: Callable[[], AppContext
             severity=severity, trust=trust, provenance="manual", tags=tags, source="memory_add",
         )
         stored = get_context().memory.get(mid)
-        return {"id": mid, "kind": kind, "trust": stored["trust"] if stored else trust,
+        return {"id": mid, "subject": f"memory:{mid}", "kind": kind,
+                "trust": stored["trust"] if stored else trust,
                 "revision": stored.get("revision") if stored else None,
                 "pending_revisions": stored.get("pending_revisions", 0) if stored else 0}
 
     @local
     async def memory_search(query: str = "", kind: str | None = None, trust: str | None = None,
-                            target: str | None = None, limit: int = 20) -> dict:
+                            target: str | None = None, limit: int = 20, project: str = "",
+                            run_id: str | None = None) -> dict:
         """Search the **shared memory hub** (full-text, bm25-ranked via SQLite FTS5,
         with a LIKE fallback). Empty `query` returns the most recent items. Filter by
         `kind`, `target`, or `trust` — pass `trust="curated"` to retrieve ONLY vetted
@@ -50,16 +52,23 @@ def register(mcp: Any, safe_tool: Callable, get_context: Callable[[], AppContext
         reads the local store.
         """
 
-        hits = get_context().memory.search(query, kind=kind, trust=trust, target=target, limit=limit)
+        ctx = get_context()
+        hits = ctx.memory.search(query, kind=kind, trust=trust, target=target, limit=limit,
+                                 run_id=run_id)
+        if project:
+            ctx.flags.annotate(project, "memory", hits, run_id=run_id or "")
         return {"query": query, "count": len(hits), "results": hits}
 
     @local
-    async def memory_get(item_id: int, include_history: bool = False) -> dict:
-        """Fetch a memory item, optionally including vetted and pending content revisions."""
+    async def memory_get(item_id: int, include_history: bool = False, project: str = "") -> dict:
+        """Fetch a memory item with its current verdict and optional project flags or history."""
 
-        item = get_context().memory.get(item_id)
+        ctx = get_context()
+        item = ctx.memory.get(item_id)
+        if item and project:
+            ctx.flags.annotate(project, "memory", [item])
         if item and include_history:
-            item["history"] = get_context().memory.revisions(item_id)
+            item["history"] = ctx.memory.revisions(item_id)
         return item if item else {"error": "not_found", "detail": f"no memory item #{item_id}"}
 
     @local
@@ -115,18 +124,17 @@ def register(mcp: Any, safe_tool: Callable, get_context: Callable[[], AppContext
         return mem.graph(host, limit=limit)
 
     @local
-    async def memory_brief(target: str, project: str = "") -> dict:
-        """**What do we know about TARGET?** — a one-shot rollup for orienting before (or
-        resuming) work on an asset: graph entities grouped by kind, confirmed findings,
-        open leads, applicable cross-target **lessons**, and counts. Call this FIRST when
-        picking up a target so you build on prior recon instead of re-deriving it. `target`
-        is a host (or URL — the host is extracted). Offline; reads the local store.
+    async def memory_brief(target: str, project: str = "", run_id: str | None = None) -> dict:
+        """Host memory and shared lessons. Filter finding mirrors and leads by run_id.
+
+        Project adds flags and hypotheses. Trust describes provenance. Check outcome
+        for the current verdict on a saved finding, including false positives.
         """
 
         ctx = get_context()
-        out = ctx.memory.brief(_host_key(target))
+        out = ctx.memory_brief(_host_key(target), project=project, run_id=run_id)
         if project:
-            out["analysis"] = ctx.flags.brief(project, target=target)
+            out["analysis"] = ctx.flags.brief(project, target=target, run_id=run_id or "")
         return out
 
     @local

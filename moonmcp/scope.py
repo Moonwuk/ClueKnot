@@ -213,6 +213,10 @@ class ScopeManager:
         hostname and blocks it if **any** resolved address is private/reserved —
         closing the "in-scope hostname that points at 127.0.0.1 / cloud-metadata"
         SSRF hole. No-op when ``block_private`` is disabled.
+
+        This legacy diagnostic retains its unresolvable-name behavior. HTTP
+        connections use :meth:`resolve_pin`, which requires a vetted address
+        before dispatch while the private-address guard is enabled.
         """
 
         if not self.block_private:
@@ -258,9 +262,9 @@ class ScopeManager:
         for the connect.
 
         ``block_reason`` non-``None`` ⇒ do not connect. Otherwise ``pinned_ip`` is
-        the vetted address to dial, or ``None`` when pinning does not apply (private
-        guard disabled, an unresolvable name, or no address to pin) — the caller then
-        falls back to connecting by hostname as before.
+        the vetted address to dial. Only an explicitly disabled private-address
+        guard permits ``(None, None)``. Empty, malformed or failed DNS vetting
+        must not fall back to a second hostname lookup at the transport layer.
         """
 
         if not self.block_private:
@@ -268,7 +272,7 @@ class ScopeManager:
         try:
             host = normalize_target(target)
         except ValueError:
-            return (None, None)
+            return ("invalid target for the SSRF guard — blocked (fail-closed)", None)
         ip = canonical_ip(host)
         if ip is not None:
             if _ip_is_blocked(ip):
@@ -282,15 +286,21 @@ class ScopeManager:
         pin: str | None = None
         for raw in resolved:
             try:
+                if not isinstance(raw, str):
+                    raise ValueError("DNS address must be a string")
                 addr = ipaddress.ip_address(raw)
             except ValueError:
-                continue
+                return (f"{host} returned an invalid address for the SSRF guard — blocked "
+                        "(fail-closed)", None)
             if _ip_is_blocked(addr):
                 return (f"{host} resolves to {addr}, a private/reserved address — blocked by the "
                         "SSRF guard (set MOONMCP_BLOCK_PRIVATE=0 for authorised internal testing)",
                         None)
             if pin is None:
-                pin = raw  # first vetted address becomes the pinned connect target
+                pin = str(addr)  # first vetted address becomes the pinned connect target
+        if pin is None:
+            return (f"{host} has no vetted DNS address for the SSRF guard — blocked "
+                    "(fail-closed; set MOONMCP_BLOCK_PRIVATE=0 for authorised internal testing)", None)
         return (None, pin)
 
     # -- mutation ----------------------------------------------------------
@@ -431,3 +441,65 @@ class ScopeManager:
         if not ok:
             raise ScopeError(reason)
         return normalize_target(target)
+
+
+def persisted_scope_path(state_dir: str | None) -> str | None:
+    """``<state_dir>/scope.json`` — the runtime-added scope survives restarts."""
+    if not state_dir:
+        return None
+    import os
+    return os.path.join(state_dir, "scope.json")
+
+
+def save_persisted_scope(path: str | None, allow: list[str], deny: list[str]) -> bool:
+    """Write the runtime allow/deny lists to *path*; best-effort (safe_tool)."""
+    import json
+    import os
+    from datetime import datetime, timezone
+    if not path:
+        return False
+    try:
+        data = json.dumps(
+            {"allow": allow, "deny": deny, "savedAt": datetime.now(timezone.utc).isoformat()},
+            indent=1,
+        )
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = f"{path}.{os.getpid()}.tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            fh.write(data)
+        os.replace(tmp, path)
+        return True
+    except OSError:
+        return False
+
+
+def load_persisted_scope(path: str | None) -> dict | None:
+    """Load previously-added runtime scope entries. Returns None if absent/broken."""
+    import json
+    import os
+    if not path or not os.path.isfile(path):
+        return None
+    try:
+        with open(path, encoding="utf-8") as fh:
+            data = json.load(fh)
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    allow = [e for e in data.get("allow", []) if isinstance(e, str) and e]
+    deny = [e for e in data.get("deny", []) if isinstance(e, str) and e]
+    return {"allow": allow, "deny": deny}
+
+
+def apply_persisted_scope(scope: ScopeManager, path: str | None) -> bool:
+    """Re-add persisted runtime scope entries to *scope*; fail-safe."""
+    if not path:
+        return False
+    data = load_persisted_scope(path)
+    if not data:
+        return False
+    for entry in data.get("allow", []):
+        scope.add(entry)
+    for entry in data.get("deny", []):
+        scope.exclude(entry)
+    return bool(data.get("allow") or data.get("deny"))

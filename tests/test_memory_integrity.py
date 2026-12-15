@@ -5,6 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
+from moonmcp.findings import FindingsStore
 from moonmcp.memory import _SCHEMA, MemoryStore, normalize_target
 
 
@@ -219,6 +220,37 @@ def test_reopen_does_not_rebuild_fts_and_index_stays_current(tmp_path, monkeypat
     assert m.search("newbody")[0]["id"] == item_id
     assert m.clear() == 1
     assert not m.search("newbody") and not m.revisions(item_id)
+
+
+def test_legacy_note_and_finding_mirror_keep_distinct_identities(tmp_path):
+    path = str(tmp_path / "memory.db")
+    db = sqlite3.connect(path)
+    db.executescript(_SCHEMA)
+    db.execute("INSERT INTO memory(id,kind,title,target) VALUES(1,'finding','Same','example.test')")
+    db.commit()
+    db.close()
+    store = FindingsStore()
+    memory = MemoryStore(path, findings=store)
+    try:
+        finding = store.add(target="example.test", severity="info", title="Same", run_id="a")
+        assert finding.id == 1
+        mirror = memory.add(kind="finding", title="Same", target="example.test", finding=finding)
+        assert mirror != 1
+        store.set_outcome(finding.id, "false_positive")
+        assert memory.get(1)["finding_id"] is None
+        assert memory.get(mirror)["outcome"] == "false_positive"
+        assert memory.brief("example.test", run_id="a")["counts"]["findings"] == 1
+        assert memory.brief("example.test")["counts"]["findings"] == 2
+        history = memory.revisions(mirror)
+        store.clear()
+        replacement = store.add(target="example.test", severity="info", title="Same", run_id="b")
+        store.set_outcome(replacement.id, "true_positive")
+        assert memory.get(mirror)["finding_missing"] is True
+        assert memory.get(mirror)["outcome"] is None
+        assert memory.revisions(mirror) == history
+    finally:
+        memory.close()
+        store.close()
 
 
 def test_clear_url_does_not_expand_to_other_paths():

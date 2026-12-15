@@ -40,8 +40,27 @@ def _text(value: str, name: str, limit: int = 4000, *, required: bool = True) ->
     return value
 
 
+def parse_subject(subject: str) -> tuple[str, int]:
+    """Local record references have a namespace and a positive SQLite primary key."""
+    match = re.fullmatch(r"(finding|memory|artifact):([1-9][0-9]{0,18})", subject)
+    if not match or int(match[2]) > 2**63 - 1:
+        raise ValueError("use finding:<id>, memory:<id> or artifact:<id>")
+    return match[1], int(match[2])
+
+
+def _effective_status(status: str, expires_at: str) -> str:
+    if expires_at and expires_at <= _now() and status != "refuted":
+        return "stale"
+    return status
+
+
 def target_key(target: str) -> str:
-    """Exact host identity; paths and role context remain on the observation."""
+    """Exact host identity; paths and role context remain on the observation.
+
+    An **explicit non-default port** is part of the host identity: two services
+    on one box (e.g. ``:8080`` auth surface and ``:8443`` API) are different
+    observation scopes and must not share a ``target_key`` bucket in the
+    memory store (default ports 80/443 stay host-only)."""
     target = _text(target, "target", 2000)
     try:
         return ipaddress.ip_address(target.strip("[]")).compressed
@@ -53,19 +72,25 @@ def target_key(target: str) -> str:
     if parsed.scheme and parsed.scheme not in {"http", "https"}:
         raise ValueError("target URL must use http or https")
     host = parsed.hostname.rstrip(".")
+    port = parsed.port  # None unless explicitly written in the URL
     try:
-        return ipaddress.ip_address(host).compressed
+        canonical_host = ipaddress.ip_address(host).compressed
     except ValueError:
         try:
-            canonical = host.encode("idna").decode("ascii").casefold()
+            canonical_host = host.encode("idna").decode("ascii").casefold()
         except UnicodeError as exc:
             raise ValueError("invalid target hostname") from exc
-        if len(canonical) > 253 or not all(
+        if len(canonical_host) > 253 or not all(
             re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label)
-            for label in canonical.split(".")
+            for label in canonical_host.split(".")
         ):
             raise ValueError("invalid target hostname") from None
-        return canonical
+    if port is not None:
+        scheme = parsed.scheme or ("https" if port == 443 else "http")
+        default_port = {"http": 80, "https": 443}.get(scheme)
+        if default_port is None or port != default_port:
+            return f"{canonical_host}:{port}"
+    return canonical_host
 
 
 def _now() -> str:
@@ -130,6 +155,12 @@ CREATE TABLE IF NOT EXISTS flag_context_terms (
     term TEXT NOT NULL, PRIMARY KEY(flag_id,term)
 );
 CREATE INDEX IF NOT EXISTS flag_context_lookup ON flag_context_terms(project,term);
+CREATE TABLE IF NOT EXISTS flag_marks (
+    flag_id TEXT NOT NULL REFERENCES observation_flags(id),
+    subject TEXT NOT NULL, reason TEXT NOT NULL, active INTEGER NOT NULL,
+    PRIMARY KEY(flag_id,subject)
+);
+CREATE INDEX IF NOT EXISTS marks_subject ON flag_marks(subject,active,flag_id);
 CREATE TABLE IF NOT EXISTS flag_relations (
     src TEXT NOT NULL REFERENCES observation_flags(id),
     dst TEXT NOT NULL REFERENCES observation_flags(id),
@@ -190,9 +221,10 @@ class FlagStore:
         result.pop("search_text", None)
         result.pop("fingerprint", None)
         if table == "observation_flags":
-            result["effective_status"] = (
-                "stale" if result["expires_at"] and result["expires_at"] <= _now()
-                and result["status"] not in {"refuted", "stale"} else result["status"])
+            result["effective_status"] = _effective_status(result["status"], result["expires_at"])
+            result["subjects"] = [r[0] for r in self._db.execute(
+                "SELECT subject FROM flag_marks WHERE flag_id=? AND active=1 ORDER BY subject",
+                (object_id,))]
             result["trust"] = "untrusted"
         return result
 
@@ -201,7 +233,7 @@ class FlagStore:
                importance: str = "unknown", auth_context: str = "",
                entities: list[str] | None = None, tags: list[str] | None = None,
                run_id: str = "", next_check: str = "", observed_at: str = "",
-               expires_at: str = "") -> dict:
+               expires_at: str = "", subject: str = "") -> dict:
         project = _text(project, "project", 300)
         target = _text(target, "target", 2000)
         observation = _text(observation, "observation")
@@ -223,6 +255,9 @@ class FlagStore:
         # creates a new flag, preserving repeated observations over time.
         signature = [target, observation, refs, observation_kind, auth_context,
                      entity_list, tag_list, run_id, observed if observed_at else "", expires]
+        if subject:
+            parse_subject(subject)
+            signature.append(subject)
         fingerprint = hashlib.sha256(_json(signature).encode()).hexdigest()
         now, flag_id = _now(), "flag_" + uuid.uuid4().hex
         with self._lock, self._db:
@@ -242,6 +277,8 @@ class FlagStore:
                  " ".join([observation, *entity_list, *tag_list, next_check]).casefold()),
             )
             self._event(project, flag_id, "recorded", {"evidence": refs})
+            if subject:
+                self._mark(project, flag_id, subject, observation, True)
             self._db.executemany("INSERT INTO flag_context_terms VALUES(?,?,?)",
                                  [(flag_id, project, term) for term in self._terms(
                                      {"target_key": host, "entities": entity_list,
@@ -270,14 +307,22 @@ class FlagStore:
                 (project, object_id))]
 
     def query(self, project: str, *, target: str = "", query: str = "", status: str = "",
-              run_id: str = "", limit: int = 20, offset: int = 0) -> dict:
+              run_id: str = "", limit: int = 20, offset: int = 0, subject: str = "",
+              exact_target: bool = False) -> dict:
         project = _text(project, "project", 300)
         if status and status not in FLAG_STATES:
             raise ValueError("invalid flag status")
         if not 1 <= limit <= 100 or not 0 <= offset <= 100000:
             raise ValueError("limit must be 1..100; offset must be 0..100000")
         conditions, args = ["project=?"], [project]
-        if target:
+        if subject:
+            parse_subject(subject)
+            conditions.append("id IN (SELECT flag_id FROM flag_marks WHERE subject=? AND active=1)")
+            args.append(subject)
+        if exact_target:
+            conditions.append("target=?")
+            args.append(_text(target, "target", 2000))
+        elif target:
             conditions.append("target_key=?")
             args.append(target_key(target))
         if run_id:
@@ -323,6 +368,54 @@ class FlagStore:
                                                      "reason": reason, "evidence": refs})
         return self.get(project, flag_id, include_history=True)
 
+    def _mark(self, project: str, flag_id: str, subject: str, reason: str, active: bool) -> None:
+        """Mutate a bookmark and its audit history in the caller's transaction."""
+        previous = self._db.execute(
+            "SELECT reason,active FROM flag_marks WHERE flag_id=? AND subject=?",
+            (flag_id, subject)).fetchone()
+        if not active and previous is None:
+            raise ValueError("cannot retire a mark that does not exist")
+        if previous and previous["reason"] == reason and bool(previous["active"]) == active:
+            return
+        self._db.execute(
+            "INSERT INTO flag_marks(flag_id,subject,reason,active) VALUES(?,?,?,?) "
+            "ON CONFLICT(flag_id,subject) DO UPDATE SET reason=excluded.reason,active=excluded.active",
+            (flag_id, subject, reason, int(active)))
+        self._event(project, flag_id, "marked" if active else "unmarked",
+                    {"subject": subject, "reason": reason})
+
+    def annotate(self, project: str, kind: str, items: list[dict], *, run_id: str = "") -> None:
+        """Attach current project-local bookmark metadata, never raw evidence."""
+        if not project or not items:
+            return
+        project = _text(project, "project", 300)
+        by_subject = {}
+        for item in items:
+            # A memory mirror and its finding represent the same saved object.
+            if kind == "memory" and item.get("finding_id"):
+                subject = f"finding:{item['finding_id']}"
+            else:
+                subject = f"{kind}:{item['id']}"
+            item["subject"] = subject
+            item["flags"] = []
+            by_subject[subject] = item
+        subjects = list(by_subject)
+        with self._lock:
+            for start in range(0, len(subjects), 500):
+                page = subjects[start:start + 500]
+                slots = ",".join("?" for _ in page)
+                rows = self._db.execute(
+                    "SELECT m.subject,f.id,f.importance,f.status,f.expires_at FROM flag_marks m "
+                    "JOIN observation_flags f ON f.id=m.flag_id "
+                    f"WHERE m.active=1 AND m.subject IN ({slots}) AND f.project=? "
+                    "AND (?='' OR f.run_id=?) ORDER BY f.created_at DESC,f.id",
+                    (*page, project, run_id, run_id))
+                for row in rows:
+                    by_subject[row["subject"]]["flags"].append({
+                        "id": row["id"], "importance": row["importance"],
+                        "effective_status": _effective_status(row["status"], row["expires_at"]),
+                    })
+
     def link(self, project: str, src: str, dst: str, relation: str, reason: str,
              *, active: bool = True) -> dict:
         project = _text(project, "project", 300)
@@ -330,7 +423,12 @@ class FlagStore:
         if src == dst:
             raise ValueError("cannot link a flag to itself")
         with self._lock, self._db:
+            self._db.execute("BEGIN IMMEDIATE")
             self._row("observation_flags", project, src)
+            if relation == "marks":
+                parse_subject(dst)
+                self._mark(project, src, dst, reason, active)
+                return {"src": src, "dst": dst, "relation": relation, "reason": reason, "active": active}
             if dst.startswith("hyp_"):
                 self._row("analysis_hypotheses", project, dst)
                 if relation not in {"supports", "contradicts"}:

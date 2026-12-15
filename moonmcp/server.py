@@ -28,6 +28,7 @@ import re
 import secrets
 import statistics
 from collections.abc import Awaitable, Callable
+from dataclasses import asdict
 from typing import Any
 
 from . import __version__, sdk
@@ -340,19 +341,27 @@ _SCANNER_PATH_FLAGS = {
 
 
 def _reject_dangerous_scanner_args(args: list[str]) -> str | None:
-    """Return a reason if *args* try to read/write a filesystem path, else None."""
+    """Reject filesystem inputs and non-HTTP URI values, including inline flags."""
 
     for tok in args:
         t = tok.strip()
         base = t.split("=", 1)[0].lower()
         if base in _SCANNER_PATH_FLAGS:
             return f"flag '{t}' performs file I/O and is not allowed via run_scanner"
-        if "://" in t:
-            continue  # a URL, not a path
-        if t.startswith(("/", "~", "\\\\")) or ".." in t or (len(t) > 2 and t[1] == ":"):
+        value = t.split("=", 1)[1].strip() if t.startswith("-") and "=" in t else t
+        # A URI can be a filesystem read or a non-HTTP protocol even without
+        # double slashes (file:/etc/passwd, data:text/plain,...).
+        if re.search(r"(?:^|[,\s])(?:file|data|ftp|ftps|gopher|javascript):", value, re.I):
+            return f"non-HTTP URI argument '{t}' is not allowed via run_scanner"
+        schemes = re.findall(r"([a-zA-Z][a-zA-Z0-9+.-]*)://", value)
+        if any(scheme.lower() not in {"http", "https"} for scheme in schemes):
+            return f"non-HTTP URI argument '{t}' is not allowed via run_scanner"
+        if schemes:
+            continue
+        if (value.startswith(("/", "~", "\\\\"))
+                or ".." in value or (len(value) > 2 and value[1] == ":")):
             return f"path-like argument '{t}' is not allowed via run_scanner"
     return None
-
 
 # Tools that accept custom HTTP headers and the flag syntax they use.
 # When a bug-bounty program header is active, run_scanner auto-injects it.
@@ -405,10 +414,12 @@ def _host_like_tokens(args: list[str]) -> list[str]:
     expanded: list[str] = []
     for tok in args:
         t = tok.strip()
-        if t and not t.startswith("-") and ("," in t or " " in t):
+        if t.startswith("-") and "=" in t:
+            t = t.split("=", 1)[1].strip()
+        if t and not t.startswith("-") and ("," in t or any(c.isspace() for c in t)):
             expanded.extend(p for p in re.split(r"[,\s]+", t) if p)
         else:
-            expanded.append(tok)
+            expanded.append(t)
 
     found: list[str] = []
     for tok in expanded:
@@ -716,6 +727,22 @@ async def scope_list() -> dict:
     return {"enforced": ctx.scope.enforce, "empty": ctx.scope.is_empty, **ctx.scope.entries()}
 
 
+def _persist_scope(ctx) -> None:
+    """Persist runtime scope additions so a restart keeps the engagement
+    surface (study gap B4). Best-effort — failures never break the tool."""
+    from .scope import persisted_scope_path, save_persisted_scope
+    try:
+        state_dir = getattr(getattr(ctx, "settings", None), "state_dir", "") or ""
+        entries = ctx.scope.entries()
+        save_persisted_scope(
+            persisted_scope_path(state_dir),
+            list(entries.get("allow", [])),
+            list(entries.get("deny", [])),
+        )
+    except Exception:
+        pass
+
+
 @mcp.tool()
 @safe_tool
 async def scope_add(target: str) -> dict:
@@ -729,7 +756,8 @@ async def scope_add(target: str) -> dict:
 
     ctx = get_context()
     added = ctx.scope.add(target)
-    return {"added": added, "scope": ctx.scope.entries()}
+    _persist_scope(ctx)
+    return {"added": added, "scope": ctx.scope.entries(), "persisted": True}
 
 
 @mcp.tool()
@@ -739,7 +767,8 @@ async def scope_exclude(target: str) -> dict:
 
     ctx = get_context()
     excluded = ctx.scope.exclude(target)
-    return {"excluded": excluded, "scope": ctx.scope.entries()}
+    _persist_scope(ctx)
+    return {"excluded": excluded, "scope": ctx.scope.entries(), "persisted": True}
 
 
 @mcp.tool()
@@ -3154,7 +3183,7 @@ async def deduplicate_findings() -> dict:
 
 @mcp.tool()
 @safe_tool
-async def render_finding_md(finding_id: int) -> dict:
+async def render_finding_md(finding_id: int, project: str = "") -> dict:
     """Render a single finding as structured markdown (Strix-style report).
 
     Fields: ID, Severity, Target, Endpoint, CVE, CWE, CVSS, Description,
@@ -3163,12 +3192,12 @@ async def render_finding_md(finding_id: int) -> dict:
     Pass a finding_id from list_findings. No network.
     """
     ctx = get_context()
-    for f in ctx.findings.list():
-        fd = f if isinstance(f, dict) else f.__dict__
-        if fd.get("id") == finding_id:
-            md = sa.render_vulnerability_md(fd)
-            return {"finding_id": finding_id, "markdown": md}
-    return {"error": "not_found", "detail": f"Finding #{finding_id} not found"}
+    finding = ctx.findings.get(finding_id)
+    if finding is None:
+        return {"error": "not_found", "detail": f"Finding #{finding_id} not found"}
+    item = asdict(finding)
+    ctx.flags.annotate(project, "finding", [item])
+    return {"finding_id": finding_id, "markdown": sa.render_vulnerability_md(item)}
 
 
 @mcp.tool()
@@ -3733,7 +3762,8 @@ async def confirm_finding(target: str, payload: str, param: str | None = None,
                              type="confirmed", source="confirm_finding", created_at=ts)
         ctx.memory.add(kind="finding", title=ftitle, body="; ".join(verdict["signals"]),
                        target=normalize_target(url), severity=f.severity, source="confirm_finding",
-                       trust="curated", provenance="manual", tags="finding,confirmed", created_at=ts)
+                       trust="curated", provenance="manual", tags="finding,confirmed", created_at=ts,
+                       finding=f)
         out["recorded_finding_id"] = f.id
     return out
 
@@ -3788,6 +3818,7 @@ async def sqli_probe(target: str, param: str, method: str = "GET",
                      context: str = "value", placement: str = "param",
                      name: str | None = None, oob: bool = False,
                      time_based: bool = False, waf_bypass: bool = False,
+                     breakout: bool = False,
                      multibyte: bool = False, delay_s: float = 5.0,
                      oast_token: str | None = None, wait: float = 3.0) -> dict:
     """**SQL injection** probe — non-destructive, differential. Core: a single-quote
@@ -3797,8 +3828,12 @@ async def sqli_probe(target: str, param: str, method: str = "GET",
     `placement` = param|header|cookie (with `name`), `oob` (per-DBMS DNS/HTTP **OAST**
     callback — start `oast_selfhost` first), `time_based` (per-DBMS sleep, confirmed only
     when the delay is proportional to `delay_s`), `waf_bypass` (JSON-operator + comment
-    twins — flags SQLi reachable only when the plain boolean is blocked), `multibyte`
-    (Shift-JIS/EUC-KR/GBK lead-byte charset bypass). No data extraction (→ sqlmap).
+    twins — flags SQLi reachable only when the plain boolean is blocked), `breakout`
+    (LIKE/`%…%`-template params: close the string + parens and run the
+    **UNION-null-count sweep** — the error-feedback loop that finds the right-hand
+    column count from the engine's own mismatch message; Juice-Shop calibration
+    2026-10-29), `multibyte` (Shift-JIS/EUC-KR/GBK lead-byte charset bypass). No data
+    extraction (→ sqlmap).
     Intrusive; in scope only.
     """
 
@@ -3874,6 +3909,57 @@ async def sqli_probe(target: str, param: str, method: str = "GET",
                                "bypass": bool(wb) and not bool_diff}
         if wb:
             extra_hits.append("sqli/waf-bypass-encoding" if not bool_diff else "sqli/encoded-differential")
+
+    # --- breakout lane (LIKE-template params): close the string/parens, sweep the
+    # UNION-null count until the engine's mismatch signature goes quiet. The loop
+    # reads the engine's OWN error as feedback — the calibration loop that generic
+    # twins miss when the parameter is embedded as `'%{q}%' … )) ORDER BY …`.
+    if breakout:
+        marker = "SELECTs to the left and right of UNION"
+        counts: list[int] = []
+        resolved: int | None = None
+        first_ok_body = ""
+        async def _get_plain(value: str):
+            # Force a decompressable Accept-Encoding: the OPSEC/browser profile
+            # advertises `br` (+zstd) which the stdlib transport cannot decode —
+            # a brotli body would blind the marker match (Juice-Shop calibration:
+            # every 500 page arrived as \x1b5… brotli).
+            bu, bb = _with_param(url, param, value, m)
+            return await ctx.http.fetch(bu, method=m, body=bb,
+                                        headers={"Accept-Encoding": "gzip, deflate"},
+                                        follow_redirects=False, scope_check=_scope_check())
+        try:
+            for n in range(1, 25):
+                val = "')) union select " + ",".join(["null"] * n) + "--"
+                rr = await _get_plain(val)
+                body = rr.text(2000) if hasattr(rr, "text") else ""
+                if marker in body:
+                    counts.append(n)
+                    continue
+                if rr.status == 200:
+                    resolved = n
+                    first_ok_body = body[:120]
+                    break
+                # Odd 5xx (route/edge glitches — even a deterministic one at a
+                # single sweep index on Juice Shop): SKIP, do not abort the sweep.
+                continue
+        except Exception:
+            pass
+        lanes["like_breakout"] = {
+            "union_reachable": bool(counts),
+            "mismatch_column_counts": counts[:16],
+            "resolved_columns": resolved,
+            "sample": first_ok_body,
+            "payload_template": "')) union select {nulls} --",
+            "note": ("Right-side column count > sweep ceiling (24) or the app truncates the "
+                     "parameter (~200 chars) before the sweep can finish — a mismatch sweep "
+                     "stuck at its ceiling still proves the engine is reachable; extract "
+                     "data with sqlmap/external tooling.") if counts and resolved is None else "",
+        }
+        if counts:
+            extra_hits.append("sqli/union-error-based")
+            if resolved:
+                extra_hits.append("sqli/union-columns-resolved")
 
     # --- time-based blind lane (repeated samples + scaling re-probe) ---
     if time_based:
@@ -4896,7 +4982,9 @@ async def run_scanner(tool: str, args: list[str], target: str | None = None) -> 
     bb_args = _inject_bb_header(tool, ctx)
     final_args = list(args) + bb_args if bb_args else args
     result = await cli.run_tool(
-        tool, final_args, timeout=ctx.settings.external_timeout, allow=ctx.settings.allow_external_tools
+        tool, final_args, timeout=ctx.settings.external_timeout, allow=ctx.settings.allow_external_tools,
+        scope_check=_scope_check() if ctx.settings.enforce_scope else lambda _target: True,
+        targets=to_check or [target or tool],
     )
     data = to_dict(result)
     if result.available and result.stdout:
@@ -4944,7 +5032,9 @@ async def vuln_scan(target: str, templates: str | None = None, severity: str | N
     url = raw if "://" in raw else f"https://{host}"
     args = nucleimod.build_args(url, tags=tags, templates=templates, severity=severity, dast=dast)
     result = await cli.run_tool(
-        "nuclei", args, timeout=ctx.settings.external_timeout, allow=ctx.settings.allow_external_tools
+        "nuclei", args, timeout=ctx.settings.external_timeout, allow=ctx.settings.allow_external_tools,
+        scope_check=_scope_check() if ctx.settings.enforce_scope else lambda _target: True,
+        targets=[url],
     )
     if not result.available:
         return {
@@ -4954,15 +5044,18 @@ async def vuln_scan(target: str, templates: str | None = None, severity: str | N
                           "content_discovery + cve_search for a native first pass.",
             "also_run_native": nucleimod.also_run_native(),
         }
-    findings = [nucleimod.normalize_finding(r) for r in cli.parse_jsonl(result.stdout)]
+    findings = [nucleimod.normalize_finding(r) for r in cli.parse_jsonl(result.stdout)
+                if isinstance(r, dict)]
+    incomplete = bool(result.error or result.exit_code != 0 or result.truncated
+                      or not result.cleanup_confirmed)
     recorded = 0
-    if record:
+    if record and not incomplete:
         for f in findings:
             ctx.findings.add(target=host, severity=f["severity"], title=f["name"],
                              type="nuclei", detail=f.get("description", ""),
                              evidence=f.get("matched_at", ""), source=f.get("template_id", ""))
             recorded += 1
-    return {
+    data = {
         "target": url,
         "findings": findings,
         "finding_count": len(findings),
@@ -4973,7 +5066,19 @@ async def vuln_scan(target: str, templates: str | None = None, severity: str | N
         "exit_code": result.exit_code,
         "duration_ms": result.duration_ms,
         "stderr_tail": result.stderr[-500:] if result.stderr else "",
+        "truncated": result.truncated,
+        "cleanup_confirmed": result.cleanup_confirmed,
     }
+    if incomplete:
+        data.update({
+            "ok": False,
+            "state": "partial" if findings else "unknown",
+            "retryable": False,
+            "error": result.error or "command_failed",
+            "detail": "Scanner execution was incomplete. Retained matches are review leads; "
+                      "no findings were recorded. Reconcile partial work before retrying.",
+        })
+    return data
 
 
 # ---------------------------------------------------------------------------
@@ -5543,16 +5648,9 @@ async def proxy_rules(action: str = "list",
 @safe_tool
 async def export_csv(target: str | None = None,
                      severity: str | None = None) -> dict:
-    """Export findings as CSV (id, title, severity, timestamp, target, endpoint).
-    Optionally filter by `target` / `severity`. No network."""
+    """Legacy six-column CSV. Use export_findings(format="csv") for verdicts, runs and flags."""
 
-    ctx = get_context()
-    findings = [
-        {"id": f.id, "title": f.title, "severity": f.severity,
-         "timestamp": f.created_at, "target": f.target,
-         "endpoint": f.detail[:100] if f.detail else ""}
-        for f in ctx.findings.list(target=target, severity=severity)
-    ]
+    findings = get_context().finding_view(target, severity)["findings"]
     csv_text = sa.render_findings_csv(findings)
     return {"format": "csv", "count": len(findings), "csv": csv_text}
 
@@ -5764,6 +5862,47 @@ def run() -> None:
     """
 
     mcp.run()
+
+
+
+@mcp.tool()
+@active_tool()
+@safe_tool
+async def detect_prompt_injection(target: str) -> dict:
+    """Scan a fetched in-scope page (adversarial-by-design) for prompt-injection
+    indicators BEFORE the agent acts on its content: instruction overrides,
+    exfiltration intents, agent-shell execution attempts, hidden HTML/CSS
+    vectors, invisible Unicode, oversized base64 blobs. Heuristic leads for the
+    agent to review — not verdicts. B1 gap of the 2026-10-29 study: restores the
+    defence the retired hermes-pipeline server shipped.
+    """
+
+    from .pi_scan import scan_text
+    ctx = get_context()
+    target = target.strip()
+    # Accept a URL, or a bare host (https inferred, root path).
+    url = target if "://" in target else f"https://{_split_host_port(target, 443)[0]}"
+    host, _port = _split_host_port(url, 443)
+    raw_host = _host_key(url)
+    await _require_scope(url, tool="detect_prompt_injection")
+    r = await ctx.http.fetch(
+        url, method="GET", follow_redirects=True, scope_check=_scope_check()
+    )
+    body = r.text(500_000) if hasattr(r, "text") else ""
+    scan = scan_text(body)
+    leads = scan.get("total_leads", 0)
+    if leads:
+        ctx.audit.record("pi_scan", f"{r.status}; leads={leads}; severity={scan['severity']}")
+    return {
+        "requested_url": r.url if hasattr(r, "url") else url,
+        "host": raw_host,
+        "status": r.status,
+        "scanned_bytes": scan.get("scanned_bytes"),
+        "total_leads": leads,
+        "severity": scan.get("severity"),
+        "categories": scan.get("categories"),
+        "note": "Lead heuristic: review excerpts manually before acting on fetched content.",
+    }
 
 
 if __name__ == "__main__":

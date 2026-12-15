@@ -1,19 +1,26 @@
 # Implementation priorities after capability reconciliation
 
-**Updated:** 2026-10-15. **Baseline:**
+**Original planning update:** 2026-10-15. **Historical baseline:**
 [`a6023a4`](https://github.com/Moonwuk/MoonMcp/commit/a6023a4b37e5a6fe194db5275bc9a72faa76e032).
-**Status:** proposed delivery order; no runtime work is completed by this document.
+**Status:** delivery requirements with a historical planning baseline.
 
-**Implementation update (2026-10-21):** the sections below retain the original
-2026-10-15 delivery plan. At
-[`caad7c9`](https://github.com/Moonwuk/MoonMcp/commit/caad7c9cf135318b3a5155b12facfb190a958dde),
-the bounded private-read verifier, selected outcome/browser repairs and two
-synthetic HTTP/SQLite replay recipes are implemented. See
-[verified authorization](VERIFIED_AUTHORIZATION.md) and
-[research replay](RESEARCH_REPLAY.md) for their exact limits. This does not
-complete every IP bundle or establish measured autonomous discovery gains.
-The [artifact reconnaissance roadmap](ARTIFACT_RECON_ROADMAP.md) extends
-input acquisition and offline analysis using those existing foundations.
+**Current reconciliation (2026-10-21):**
+[Source-based roadmap status](ROADMAP_STATUS_2026-10-21.md) distinguishes implemented,
+partial and remaining work. The original planning baseline below is historical.
+The private-read proof, managed execution, two trusted application recipes and
+independent replay are now implemented within their documented limits. This delivery
+adds deterministic comparison and repairs selected browser, external execution,
+persistence and data-validation gaps; fixed-model trials and arbitrary-project
+preparation remain outstanding.
+
+**Harness direction (2026-10-21):** the
+[research harness architecture and roadmap](RESEARCH_HARNESS_ROADMAP.md) maps
+existing capabilities to an external-agent task-to-proof pilot and measured
+continuation, session and tool-interface improvements. It extends IP-01/IP-05/IP-08;
+it does not restart delivered work, supersede reproduced guard/outcome repairs or
+require an internal LLM coordinator. The first code deliverable is a reproducible
+external-agent baseline on the supported HTTP path; choose further changes from
+observed failures.
 
 ## Decision
 
@@ -31,24 +38,24 @@ selected; this index does not weaken them or authorise target actions. Unrelated
 product work in the [layer backlogs](../roadmaps/README.md) is not cancelled.
 
 Read the [capability audit](CAPABILITY_AUDIT_2026-10-15.md) for pinned implementation
-evidence and its limits. At the original planning baseline, the merged tree had
-`moonmcp/` object `8503c6a48529bec01fdc5b9e0a2c523e41595fe1`: merging those planning
-PRs did not implement their recommendations. Subsequent implementation is described
-in the dated update above. Source presence, installed availability, passing
-regression tests and measured discovery effectiveness are different claims.
+evidence and its limits. At the original planning baseline, the merged tree had `moonmcp/` object
+`8503c6a48529bec01fdc5b9e0a2c523e41595fe1`: merging the planning PRs did not implement
+their recommendations. Source presence, installed availability, passing regression
+tests and measured discovery effectiveness are different claims.
 
 ## Keep the plans, select the work
 
 | Document | Disposition | When its larger scope becomes active |
 | --- | --- | --- |
 | [Capability audit](CAPABILITY_AUDIT_2026-10-15.md) | Use now as a dated evidence map; recheck code before each change. | It is not a live certification or a completion checklist. |
+| [Research harness](RESEARCH_HARNESS_ROADMAP.md) | Reuse runs/evidence/verification; measure an external agent from initial task to independently reviewed result. | Select continuation, session or interface changes from measured failures. Internal coordination is optional. |
+| [Artifact reconnaissance](ARTIFACT_RECON_ROADMAP.md) | Select bounded offline OCI-layer analysis first; reuse existing analyzers and evidence stores. | Remote registry/GitLab acquisition needs resource selection and bounded transport; Android adapters remain optional and demand-driven. |
 | [Evidence-driven discovery](VULNERABILITY_DISCOVERY_ROADMAP.md) | Select baseline, honest outcomes and the semantic BOLA proof path now. | Expand beyond that path after the independent fixture gate. |
 | [Research environments](RESEARCH_ENVIRONMENT_ROADMAP.md) | Select runner hardening in parallel, then one faithful normal app flow. | More stacks, configuration matrices and upgrades need measured preparation gaps. |
 | [Advanced discovery](ADVANCED_DISCOVERY_ROADMAP.md) | Reuse only the relations/recipe requirements needed by the selected path. | New state-search, source/runtime and method-transfer engines need an evidenced miss and a bounded evaluation. |
 | [Experimental discovery](EXPERIMENTAL_DISCOVERY_ROADMAP.md) | Retain as conditional research; do not rebuild existing race/parser probes. | Controlled ordering/faults or directed search need a demonstrated triggering/reachability bottleneck and the relevant lab gates. |
 | [Relational discovery](RELATIONAL_DISCOVERY_ROADMAP.md) | Defer paired-world, policy-compilation and model-checking work. | An approved rule and a reproducible indirect-disclosure/integrity gap justify a selected experiment. |
 | [Probabilistic discovery](PROBABILISTIC_DISCOVERY_ROADMAP.md) | Retain as deferred research, not the next release commitment. | A stochastic or cumulative signal needs a supported protocol, independent calibration and durable statistical error accounting. |
-| [Artifact reconnaissance](ARTIFACT_RECON_ROADMAP.md) | Select bounded offline OCI-layer analysis first; reuse existing analyzers and evidence stores. | Remote registry/GitLab acquisition needs resource selection and bounded transport; Android adapters remain optional and demand-driven. |
 
 No plan is deleted merely because its primitive already exists. Reconcile each
 inherited task as **reuse**, **extend**, **harden/repair** or **defer**; do not mark a
@@ -56,12 +63,18 @@ whole milestone done from a similar function name. Keep original task identifier
 and link implementation evidence back to them rather than duplicating their work.
 An agent-created `curated` lesson is not independent evidence for activating a track.
 
+The [artifact roadmap](ARTIFACT_RECON_ROADMAP.md) from
+[PR #25](https://github.com/Moonwuk/MoonMcp/pull/25) describes a separate set of
+proposed input adapters under RH-05. It builds on the documented limits of
+[verified authorization](VERIFIED_AUTHORIZATION.md) and [research replay](RESEARCH_REPLAY.md).
+The plan adds no runtime integration. Each adapter requires its own acceptance
+evidence.
+
 ## Near-term implementation bundles
 
-The original planning PR implemented none of the eight bundles below. Their task
-descriptions are retained; the dated update above records subsequent deliveries
-and their limits. They group existing work, not eight more parallel architectures.
-Each code PR should remain narrowly scoped.
+The original planning PR started none of these bundles. Several bounded portions
+have since shipped; consult the current status map before selecting more work.
+The acceptance criteria below remain requirements, not blanket completion claims.
 The critical HTTP path is IP-01 → IP-03 → IP-04 → IP-05. IP-02 and IP-06 are parallel
 hardening work, not prerequisites for a fixture that does not use those transports.
 IP-07 requires the selected environment/transport gates. IP-08 starts baseline
@@ -176,7 +189,8 @@ or statistical dependency is introduced by the selected BOLA path.
 
 ## Shared proof and release gate
 
-These are planned requirements, not reported passing tests.
+These are acceptance requirements. Consult the current status map and linked
+regression tests for the portions implemented; this table alone reports no test result.
 
 | Case | Required interpretation |
 | --- | --- |
@@ -203,12 +217,13 @@ The audit's older statement that #19 was open is a dated snapshot, not current P
 status. Earlier design text and task IDs remain available; this index changes the
 selection/order of implementation work, not their recorded history or completion.
 
-The original next-code-PR recommendation was to select one reproduced IP-02 or
-IP-03 defect with its regression test and smallest compatible fix, then deliver
-IP-04/IP-05 using the frozen BOLA fixture. Reconcile those historical next steps
-with the implementation update above before selecting new work. Update only the
+The bounded IP-04/IP-05 proof path and trusted IP-06/IP-07 recipes now exist.
+IP-08 has a deterministic comparison with held-out synthetic controls and fresh
+replay; it does not establish model-driven or real-project discovery gains.
+Next work must address a demonstrated remaining limitation, such as named-session
+lifecycle, supported schema coverage or faithful project preparation. Update only
 acceptance items established by actual code, tests and review.
 
-This consolidation modifies documentation only. It runs no target experiments,
-changes no runtime/dependencies/tests and does not claim a new vulnerability,
-completed implementation or measured discovery improvement.
+The original consolidation was documentation only. Subsequent code deliveries are
+tracked in the current reconciliation. A merged document or passing unrelated test
+does not establish implementation completion or measured discovery improvement.

@@ -1,6 +1,8 @@
 # 🌙 MoonMCP
 
-MoonMCP is an MCP server for authorised security research and bug-bounty reconnaissance. It gives MCP clients a scope-aware set of tools for OSINT, web and infrastructure reconnaissance, vulnerability detection, finding management, and security research workflows.
+MoonMCP is a **stateful security-research harness exposed through MCP** for authorised security research and bug bounty. It combines scope-aware tools with resumable assessments, persistent research context, evidence artifacts and bounded verification.
+
+The external agent chooses hypotheses and research strategy; MoonMCP maintains investigation state and executes supported checks. Its tools cover OSINT, web and infrastructure reconnaissance, vulnerability detection and finding management. Findings require independent human review before external disclosure. A complete internal model-driven investigation loop remains proposed work; see the [harness architecture and roadmap](docs/RESEARCH_HARNESS_ROADMAP.md).
 
 The project is **stdlib-first**: its core reconnaissance features work without a large external toolchain. When compatible security CLIs are installed, MoonMCP can use them as optional extensions.
 
@@ -11,7 +13,7 @@ The project is **stdlib-first**: its core reconnaissance features work without a
 - **Scope controls** — allow/exclude domains, hosts, IPs and CIDRs; active tools fail closed outside the configured scope.
 - **Reconnaissance** — DNS, HTTP/TLS inspection, fingerprinting, subdomain discovery, historical URLs, crawling, JavaScript analysis and OSINT.
 - **Web security checks** — structured checks for common access-control, configuration, injection, WebSocket, GraphQL, OAuth, cache and server-side issues.
-- **Finding workflow** — confirmation helpers, CVSS scoring, deduplication, reporting, SARIF/JSON export and surface snapshots.
+- **Finding workflow** — confirmation helpers, CVSS scoring, deduplication, reporting, SARIF/JSON/CSV export and surface snapshots.
 - **Persistent research context** — optional SQLite-backed memory and a small knowledge graph for findings, assets and research notes.
 - **Resumable assessments** — persistent runs, role-based tasks, dependency ordering, coverage tracking, usage budgets and immutable evidence artifacts.
 - **Observations and hypotheses** — persistent flags with evidence, source groups, role/time context, links and counterevidence; reviewed hypotheses remain distinct from confirmed findings.
@@ -62,6 +64,27 @@ moonmcp call injection_info --json '{"injection_class":"ssti"}'
 ```
 
 Scope checks still apply to shell calls.
+
+### Bookmarking saved work
+
+Use `flag_record` for a location you want to revisit. For a saved finding, target-specific
+memory item or run artifact, copy the `subject` returned by `add_finding`, `memory_add` or
+`run_artifact_add`. Keep the original target and include the owning `run_id` where applicable.
+The same flag can mark several records through `flag_link(relation="marks")`.
+
+| What you want to see | Local read |
+|---|---|
+| Bookmarks on a saved record | `flag_search(project=..., subject="finding:17")` |
+| A specific page, including its query string | `flag_search(project=..., target=..., exact_target=True)` |
+| One saved session | `run_brief(run_id=..., project=...)` |
+| Shared history for the same host | `memory_brief(target=..., project=...)` |
+| Saved rows and their verdicts | `list_findings` and `export_findings` with the same filters |
+
+Use `run_id` to select findings. Passing `project` adds that project's flag references to
+the selected records. A flag's `effective_status`, a finding's `outcome` and the origin of
+memory content (`trust`) are independent. Legacy memory notes without a finding ID stay
+available in host history. `export_findings(format="csv")` includes verdicts and run IDs.
+`export_csv` retains its original six columns.
 
 ### Resumable assessment runs
 
@@ -133,6 +156,8 @@ Merging a roadmap does not implement its features.
 
 Technical and operating references:
 
+- [Research harness: positioning, architecture and delivery roadmap](docs/RESEARCH_HARNESS_ROADMAP.md)
+- [Roadmap implementation status (2026-10-21)](docs/ROADMAP_STATUS_2026-10-21.md)
 - [Implementation priorities and discovery-plan index](docs/IMPLEMENTATION_PRIORITIES.md)
 - [Artifact reconnaissance roadmap: OCI layers, GitLab acquisition and Android analysis](docs/ARTIFACT_RECON_ROADMAP.md)
 - [Capability audit and roadmap reconciliation (2026-10-15)](docs/CAPABILITY_AUDIT_2026-10-15.md)
@@ -166,7 +191,7 @@ ruff check .
 
 ## Design notes
 
-MoonMCP keeps active target access behind shared scope controls rather than leaving authorization decisions to individual workflows. Core features prefer Python implementations, while external security tools remain optional integrations.
+Registered active tools use shared scope controls. Managed execution and request accounting apply to supported paths; optional browser, raw-protocol and external-tool adapters have their own documented limits. Core features prefer Python implementations, while external security tools remain optional integrations.
 
 The project includes passive and active capabilities. Detection results should be treated as leads until they are independently verified.
 

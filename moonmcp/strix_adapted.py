@@ -40,6 +40,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .reporting import finding_metadata
+
 logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
@@ -148,6 +150,7 @@ def format_sarif_enhanced(
             "properties": {
                 "severity": sev,
                 "moonmcp": {
+                    **finding_metadata(f),
                     "target": target,
                     "endpoint": str(endpoint)[:200] if endpoint else "",
                     "source": f.get("source", ""),
@@ -274,10 +277,14 @@ def render_vulnerability_md(report: dict) -> str:
         f"# {report.get('title', 'Untitled Vulnerability')}\n",
         f"**ID:** {report.get('id', 'unknown')}",
         f"**Severity:** {report.get('severity', 'unknown').upper()}",
-        f"**Found:** {report.get('timestamp', 'unknown')}",
+        f"**Found:** {report.get('timestamp') or report.get('created_at') or 'unknown'}",
     ]
 
     metadata: list[tuple[str, Any]] = [
+        ("Run", report.get("run_id")),
+        ("Outcome", report.get("outcome")),
+        ("Flags", ", ".join(f"{flag['id']} ({flag['effective_status']})"
+                            for flag in report.get("flags", []))),
         ("Target", report.get("target")),
         ("Endpoint", report.get("endpoint")),
         ("Method", report.get("method")),
@@ -291,7 +298,8 @@ def render_vulnerability_md(report: dict) -> str:
         if value:
             lines.append(f"**{label}:** {value}")
 
-    lines += ["", "## Description\n", report.get("description") or "No description provided.", ""]
+    lines += ["", "## Description\n", report.get("description") or report.get("detail")
+              or "No description provided.", ""]
 
     if report.get("impact"):
         lines += ["## Impact\n", str(report["impact"]), ""]
@@ -317,23 +325,30 @@ def render_vulnerability_md(report: dict) -> str:
     return "\n".join(lines)
 
 
-def render_findings_csv(findings: list[dict]) -> str:
-    """Render findings as CSV (id, title, severity, timestamp, target, endpoint)."""
+def render_findings_csv(findings: list[dict], *, metadata: bool = False) -> str:
+    """Keep the original six columns for existing CSV consumers."""
     import csv as csvmod
     import io
+    import json
     buf = io.StringIO()
     fieldnames = ["id", "title", "severity", "timestamp", "target", "endpoint"]
+    if metadata:
+        fieldnames.extend(["run_id", "outcome", "flags"])
     writer = csvmod.DictWriter(buf, fieldnames=fieldnames, lineterminator="\n")
     writer.writeheader()
     for f in sorted(findings, key=lambda r: (_SEVERITY_ORDER.get(r.get("severity", "info"), 5), r.get("timestamp", ""))):
-        writer.writerow({
+        row = {
             "id": f.get("id", ""),
             "title": f.get("title", ""),
             "severity": f.get("severity", "info").upper(),
             "timestamp": f.get("created_at", f.get("timestamp", "")),
             "target": f.get("target", ""),
             "endpoint": f.get("endpoint", f.get("detail", ""))[:100],
-        })
+        }
+        if metadata:
+            row.update(run_id=f["run_id"], outcome=f["outcome"],
+                       flags=json.dumps(f["flags"]) if "flags" in f else "")
+        writer.writerow(row)
     return buf.getvalue()
 
 

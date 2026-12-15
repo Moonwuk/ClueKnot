@@ -14,7 +14,7 @@ from .audit import AuditLog, setup_logging
 from .auth import AuthContext
 from .config import Settings, load_settings
 from .findings import FindingsStore
-from .flags import FlagStore
+from .flags import FlagStore, parse_subject, target_key
 from .intel.oast import OastStore
 from .intel.oast_server import CallbackServer
 from .intercept import HistoryStore
@@ -47,6 +47,42 @@ class AppContext:
     oast_server: CallbackServer | None = None
     flags: FlagStore = field(default_factory=FlagStore)
 
+    def flag_subject(self, subject: str, *, target: str = "", run_id: str = "") -> str:
+        """Resolve mirror aliases. For writes, verify the saved object and its owner."""
+        kind, record_id = parse_subject(subject)
+        if kind == "memory":
+            item = self.memory.get(record_id)
+            if item and item["finding_id"] is not None:
+                record_id = item["finding_id"]
+                kind = "finding"
+                subject = f"finding:{record_id}"
+            elif target and (not item or not item["target"]
+                             or target_key(item["target"]) != target_key(target)):
+                raise ValueError("memory item must exist and match the flag target")
+        if target and kind == "finding":
+            finding = self.findings.get(record_id)
+            if (not finding or finding.run_id != run_id
+                    or target_key(finding.target) != target_key(target)):
+                raise ValueError("finding must exist and match the flag target and run")
+        if target and kind == "artifact":
+            if not run_id:
+                raise ValueError("an artifact mark requires its run_id")
+            self.runs.get_artifact(run_id, record_id)
+        return subject
+
+    def finding_view(self, target: str | None = None, severity: str | None = None, *,
+                     run_id: str | None = None, project: str = "") -> dict:
+        """One filtered snapshot for the list, summaries and offline exports."""
+        data = self.findings.as_dict(target, severity, run_id=run_id)
+        self.flags.annotate(project, "finding", data["findings"], run_id=run_id or "")
+        return data
+
+    def memory_brief(self, target: str, *, project: str = "", run_id: str | None = None) -> dict:
+        data = self.memory.brief(target, run_id=run_id)
+        self.flags.annotate(project, "memory", data["findings"] + data["lead_items"],
+                            run_id=run_id or "")
+        return data
+
 
 def build_context(settings: Settings | None = None) -> AppContext:
     settings = settings or load_settings()
@@ -67,6 +103,11 @@ def build_context(settings: Settings | None = None) -> AppContext:
             scope.add(entry)
         for entry in active.scope_exclude:
             scope.exclude(entry)
+    # Runtime scope additions (scope_add/scope_exclude) persist across restarts
+    # in <state_dir>/scope.json so an engagement resumed mid-flight keeps its
+    # authorization surface (gap B4 of the 2026-10-29 MoonMCP study).
+    from .scope import apply_persisted_scope, persisted_scope_path  # local import: no cycle
+    apply_persisted_scope(scope, persisted_scope_path(settings.state_dir or None))
 
     def _request_headers() -> dict[str, str]:
         # The active program's bug-bounty header + User-Agent, with engagement
@@ -96,7 +137,9 @@ def build_context(settings: Settings | None = None) -> AppContext:
     state_dir = Path(settings.state_dir) if settings.state_dir else None
     if state_dir is not None:
         state_dir.mkdir(parents=True, exist_ok=True)
-    memory = MemoryStore(str(state_dir / "memory.db") if state_dir is not None else None)
+    findings = FindingsStore.from_env(settings.state_dir or None)
+    memory = MemoryStore(str(state_dir / "memory.db") if state_dir is not None else None,
+                         findings=findings)
     http = HttpClient(
         governor,
         user_agent=settings.user_agent,
@@ -108,7 +151,7 @@ def build_context(settings: Settings | None = None) -> AppContext:
         telemetry=telemetry,
     )
     ctx = AppContext(settings=settings, scope=scope, governor=governor, http=http,
-                      findings=FindingsStore.from_env(settings.state_dir or None), auth=auth, oast=OastStore.from_env(),
+                      findings=findings, auth=auth, oast=OastStore.from_env(),
                       snapshots=SnapshotStore(state_dir=settings.state_dir or None),
                       audit=AuditLog.from_env(), programs=programs, history=HistoryStore(),
                       memory=memory, telemetry=telemetry,
