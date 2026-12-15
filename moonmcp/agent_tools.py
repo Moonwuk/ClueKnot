@@ -10,7 +10,7 @@ from typing import Any
 
 from . import sdk, toolspec
 from .execution import current_execution, execute_tool, request_accounting, target_in_run
-from .flags import EvidenceRef, target_key
+from .flags import EvidenceRef, MarkPurpose, target_key
 from .registry import COMPACT_TOOLS as COMPACT_TOOLS
 from .report.privacy import counts_only
 from .report.review import coverage_summary
@@ -26,7 +26,8 @@ def _changes(run: dict, event_id: int, project: str, records: list[dict],
     scope = _fingerprint([run["id"], project.strip()])
     parts = {"run": _fingerprint([run, event_id]),
              "findings": _fingerprint(sorted((r["id"], r["severity"], r["outcome"], r["review"]["decision_id"]) for r in records)),
-             "analysis": _fingerprint(revision)}
+             "analysis": _fingerprint([revision, sorted(
+                 r["id"] for r in records if r["review"].get("other_project_dependency"))])}
     cursor = ".".join(["v1", scope, *parts.values()])
     if not since:
         return {"cursor": cursor, "status": "baseline", "sections": []}
@@ -62,7 +63,7 @@ def register(mcp: Any, safe_tool: Callable, active_tool: Callable, get_context: 
     @local
     async def tool_describe(name: str) -> dict:
         """Load one allowed tool's full schema, dependencies and execution constraints."""
-        result = toolspec.describe(name, settings=get_context().settings)
+        result = toolspec.describe(name, settings=get_context().settings, server=mcp)
         result["request_accounting"] = request_accounting(name)
         return result
 
@@ -71,10 +72,13 @@ def register(mcp: Any, safe_tool: Callable, active_tool: Callable, get_context: 
                           observation_kind: str = "direct", importance: str = "unknown",
                           auth_context: str = "", entities: list[str] | None = None,
                           tags: list[str] | None = None, run_id: str = "", next_check: str = "",
-                          observed_at: str = "", expires_at: str = "", subject: str = "") -> dict:
+                          observed_at: str = "", expires_at: str = "", subject: str = "",
+                          purpose: MarkPurpose = "legacy") -> dict:
         """Bookmark a location or saved record in a project. Use target for the exact URL.
 
         For a saved object, set subject to finding:<id>, memory:<id> or artifact:<id>.
+        Set purpose=bookmark for reminders, evidence for dependencies or contradiction
+        for unresolved objections. Legacy marks retain conservative review rules.
         Include its run_id for run-owned records. To track a local report_reference,
         pass source as ref and content_hash. Set role=template for formatting only.
 
@@ -90,14 +94,18 @@ def register(mcp: Any, safe_tool: Callable, active_tool: Callable, get_context: 
                                 observation_kind=observation_kind, importance=importance,
                                 auth_context=auth_context, entities=entities, tags=tags,
                                 run_id=run_id, next_check=next_check, observed_at=observed_at,
-                                expires_at=expires_at, subject=subject)
+                                expires_at=expires_at, subject=subject, purpose=purpose)
 
     @local
-    async def flag_get(project: str, flag_id: str, include_history: bool = False) -> dict:
-        """Read one project's flag, evidence, explicit links and optional review history."""
+    async def flag_get(project: str, flag_id: str, include_history: bool = False, run_id: str = "") -> dict:
+        """Read one flag and its links. A focused read has its own 32-reference budget.
+        A successful recheck does not promote an incomplete batch report.
+        """
         ctx = get_context()
-        return {"flag": ctx.flags.get(project, flag_id, include_history=include_history),
-                "related": ctx.flags.related(project, flag_id)}
+        item = ctx.flags.get(project, flag_id, include_history=include_history)
+        if run_id and item["run_id"] != run_id:
+            raise ValueError("flag must belong to this run")
+        return {"flag": item, "related": ctx.flags.related(project, flag_id, run_id=run_id)}
 
     @local
     async def flag_search(project: str, target: str = "", query: str = "", status: str = "",
@@ -127,10 +135,11 @@ def register(mcp: Any, safe_tool: Callable, active_tool: Callable, get_context: 
 
     @local
     async def flag_link(project: str, src: str, dst: str, relation: str, reason: str,
-                        active: bool = True) -> dict:
+                        active: bool = True, purpose: MarkPurpose | None = None) -> dict:
         """Attach an existing flag to a saved record, another flag or a hypothesis.
 
         Use relation=marks with dst=finding:<id>, memory:<id> or artifact:<id>.
+        Set purpose explicitly to reclassify a mark. Omission preserves its purpose.
         Use supports/contradicts for hypotheses or flags, related/derived_from for flags.
         Set active=false with a
         reason to retire a stale evidence link; its history remains inspectable.
@@ -143,7 +152,7 @@ def register(mcp: Any, safe_tool: Callable, active_tool: Callable, get_context: 
             if run_id != flag["run_id"]:
                 raise ValueError("the flag must belong to the executing run")
             dst = ctx.flag_subject(dst, target=flag["target"] if active else "", run_id=run_id)
-        return ctx.flags.link(project, src, dst, relation, reason, active=active)
+        return ctx.flags.link(project, src, dst, relation, reason, active=active, purpose=purpose)
 
     @local
     async def hypothesis_record(project: str, target: str, claim: str, flag_ids: list[str],
@@ -202,9 +211,11 @@ def register(mcp: Any, safe_tool: Callable, active_tool: Callable, get_context: 
 
     @local
     async def run_brief(run_id: str, project: str = "", summary_only: bool = False,
-                        since: str = "") -> dict:
+                        since: str = "", artifact_offset: int = 0, invocation_offset: int = 0) -> dict:
         """Read a saved session. Pass project for flags and hypotheses.
 
+        Both modes recover expired leases. Follow artifact_page and invocation_page
+        next_offset in full mode. Restart paging when the run cursor changes.
         summary_only omits record text and returns counts and first-page IDs.
         Check flag_context.pages for each snapshot and next_offset. Use changes.cursor
         as since to compare run activity, finding verdicts and project-scoped analysis.
@@ -212,27 +223,30 @@ def register(mcp: Any, safe_tool: Callable, active_tool: Callable, get_context: 
         files, memory and auth are excluded. Separate stores are sampled independently.
         """
         ctx = get_context()
-        event_id = ctx.runs.last_event_id(run_id)
+        packet, event_id = ctx.runs.continuation(
+            run_id, summary_only=summary_only, artifact_offset=artifact_offset,
+            invocation_offset=invocation_offset)
         with ctx.flags.source_view(project, run_id):
-            return read_brief(ctx, run_id, project, summary_only, since, event_id)
+            return read_brief(ctx, run_id, project, summary_only, since, event_id, packet)
 
     def read_brief(ctx: Any, run_id: str, project: str, summary_only: bool,
-                   since: str, event_id: int) -> dict:
+                   since: str, event_id: int, packet: dict) -> dict:
         out: dict[str, Any]
         revision = None
         if summary_only:
-            run = ctx.runs.get(run_id)
+            run = packet["run"]
             records = ctx.finding_view(run_id=run_id, project=project)["findings"]
             out = {"summary_only": True, "run": {"id": run["id"], "state": run["state"]},
                    "findings": {"summary": counts_only(records)}}
         else:
-            out = ctx.runs.brief(run_id)
+            out = packet
             run = out["run"]
             out["findings"] = ctx.finding_view(run_id=run_id, project=project)
             records = out["findings"]["findings"]
             out["memory"] = ctx.memory_brief(out["run"]["target"], project=project, run_id=run_id)
             out["auth_context"] = ctx.auth.redacted()
-        out["report_review"] = {"ready": sum(r["review"]["ready"] for r in records),
+        out["report_review"] = {"project_scope": ctx.flags.project_scope(run_id, project),
+                                "ready": sum(r["review"]["ready"] for r in records),
                                 "coverage": coverage_summary(run["coverage"])}
         out["flag_context"] = {"status": "project_required"}
         if project:
@@ -319,7 +333,7 @@ def register(mcp: Any, safe_tool: Callable, active_tool: Callable, get_context: 
         """
         ctx = get_context()
         registry = {tool.name: tool for tool in sdk.list_registered(mcp)}
-        availability = {tool_name: toolspec.tool_availability(tool_name, ctx)} if tool_name in registry else {}
+        availability = {tool_name: toolspec.tool_availability(tool_name, ctx, server=mcp)} if tool_name in registry else {}
         return await execute_tool(ctx, registry, run_id, tool_name, arguments, task_id=task_id,
                                   idempotency_key=idempotency_key, owner=owner, claim_token=claim_token,
                                   timeout_seconds=timeout_seconds, result_mode=result_mode,

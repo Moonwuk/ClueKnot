@@ -14,6 +14,7 @@ class Record(BaseModel):
 
 
 class SourceCheck(Record):
+    reason: Literal["budget_exhausted", "disabled", "unavailable"] | None = None
     index: int
     role: Literal["fact", "template"]
     status: Literal["matches", "changed", "unknown"]
@@ -21,6 +22,9 @@ class SourceCheck(Record):
 
 
 class Mark(Record):
+    purpose: Literal["legacy", "evidence", "bookmark", "contradiction"] = "legacy"
+    review_id: int | None = None
+    review_source_checks: list[SourceCheck] = []
     id: str
     effective_status: str
     needs_review: bool = False
@@ -29,6 +33,7 @@ class Mark(Record):
 
 
 class Flag(Mark):
+    check_scope: Literal["batch", "flag"] | None = None
     status: str
     subjects: list[str]
     evidence: list[dict]
@@ -40,6 +45,8 @@ class FlagResult(Record):
 
 
 class Hypothesis(Record):
+    review_id: int | None = None
+    review_source_checks: list[SourceCheck] = []
     id: str
     status: str
     effective_status: str
@@ -115,7 +122,8 @@ class Selection(Record):
     coverage: Coverage
     revision: str | None = None
     changed_source_flags: int | None = None
-    status: Literal["baseline", "changed", "unchanged"] | None = None
+    status: Literal["baseline", "changed", "unchanged", "project_mismatch"] | None = None
+    project_scope: str
 
 
 class Export(Record):
@@ -175,6 +183,7 @@ class Unscoped(Record):
 
 
 class ReportReview(Record):
+    project_scope: str
     ready: int
     coverage: Coverage
 
@@ -184,11 +193,45 @@ class Run(Record):
     state: str
 
 
+class BriefFindings(Record):
+    summary: Counts
+    findings: list[Finding] | None = None
+
+
+class RecordPage(Record):
+    total: int
+    returned: int
+    offset: int
+    next_offset: int | None
+    truncated: bool
+
+
 class Brief(Record):
+    findings: BriefFindings
+    artifact_page: RecordPage | None = None
+    invocation_page: RecordPage | None = None
     run: Run
     changes: Cursor
     report_review: ReportReview
     flag_context: Scoped | Unscoped
+
+
+class Metrics(Record):
+    run_id: str | None
+    labelled: int
+    total_findings: int
+    precision: float | None
+    recall: float | None
+    recall_status: str
+    unlabelled_fraction: float | None
+
+
+class Recorded(Record):
+    recorded: dict
+    subject: str
+    memory_id: int | None
+    sync: Literal["pending", "complete"]
+    summary: Counts
 
 
 class Reference(Record):
@@ -220,6 +263,7 @@ _MODELS: dict[str, Any] = {
     "hypothesis_get": Hypothesis | Hypotheses, "hypothesis_record": Hypothesis,
     "hypothesis_update": Hypothesis, "analysis_brief": Analysis, "run_brief": Brief,
     "list_findings": Findings, "export_findings": Journal | Summary | Csv | Sarif,
+    "add_finding": Recorded, "metrics": Metrics,
     "report_reference": Reference | Comparison | Catalog | Diagnostics,
 }
 

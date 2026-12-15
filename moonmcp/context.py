@@ -23,6 +23,7 @@ from .monitor import SnapshotStore
 from .net.http import HttpClient
 from .net.ratelimit import Governor
 from .programs import ProgramStore
+from .report.mirror import recover_mirrors
 from .report.review import assess
 from .runs import RunStore
 from .scope import ScopeManager
@@ -58,8 +59,9 @@ class AppContext:
                 kind = "finding"
                 subject = f"finding:{record_id}"
             elif target and (not item or not item["target"]
+                             or (item.get("run_id") and item["run_id"] != run_id)
                              or target_key(item["target"]) != target_key(target)):
-                raise ValueError("memory item must exist and match the flag target")
+                raise ValueError("memory item must exist and match the flag target and owning run")
         if target and kind == "finding":
             finding = self.findings.get(record_id)
             if (not finding or finding.run_id != run_id
@@ -75,9 +77,12 @@ class AppContext:
                      run_id: str | None = None, project: str = "") -> dict:
         """One filtered snapshot for the list, summaries and offline exports."""
         data = self.findings.review_view(target, severity, run_id)
-        self.flags.annotate(project, "finding", data["findings"], run_id=run_id or "")
-        for row in data["findings"]:
-            assess(row, scoped=bool(project.strip() and run_id and run_id.strip()))
+        with self.flags.source_view(project, run_id or ""):
+            scope = self.flags.project_scope(run_id or "", project)
+            self.flags.annotate(project, "finding", data["findings"], run_id=run_id or "")
+            for row in data["findings"]:
+                row["review"]["project_scope"] = scope
+                assess(row, scoped=scope != "required")
         return data
 
     def memory_brief(self, target: str, *, project: str = "", run_id: str | None = None) -> dict:
@@ -143,6 +148,7 @@ def build_context(settings: Settings | None = None) -> AppContext:
     findings = FindingsStore.from_env(settings.state_dir or None)
     memory = MemoryStore(str(state_dir / "memory.db") if state_dir is not None else None,
                          findings=findings)
+    recover_mirrors(findings, memory)
     http = HttpClient(
         governor,
         user_agent=settings.user_agent,

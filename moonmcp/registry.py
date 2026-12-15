@@ -29,6 +29,12 @@ class ToolPolicy:
     selected_resource: bool = False
     external_cli: str = ""
     execution_control: bool = False
+    read_hint: bool = False  # reviewed for the SDK's stronger read-only, closed-world hints
+    inherit_run: bool = False  # local journal selectors only
+
+    @property
+    def direct_only(self) -> bool:
+        return self.execution_control or self.name.startswith("run_")
 
 
 FAMILY_INFO = {
@@ -93,12 +99,12 @@ _DECLARATIONS = (
         compact=True,
         orientation=True,
     ),
-    ToolPolicy("tool_catalog", "setup", read_only=True, accounting="local", orientation=True),
+    ToolPolicy("tool_catalog", "setup", read_only=True, read_hint=True, accounting="local", orientation=True),
     ToolPolicy(
         "tool_search",
         "setup",
         aliases="discover search tools task capabilities",
-        read_only=True,
+        read_only=True, read_hint=True,
         accounting="local",
         compact=True,
         orientation=True,
@@ -107,7 +113,7 @@ _DECLARATIONS = (
         "tool_describe",
         "setup",
         aliases="tool schema arguments prerequisites describe",
-        read_only=True,
+        read_only=True, read_hint=True,
         accounting="local",
         compact=True,
         orientation=True,
@@ -116,7 +122,7 @@ _DECLARATIONS = (
         "scope_list",
         "setup",
         aliases="scope check view list authorized targets boundaries",
-        read_only=True,
+        read_only=True, read_hint=True,
         accounting="local",
         compact=True,
         orientation=True,
@@ -138,7 +144,7 @@ _DECLARATIONS = (
     ),
     ToolPolicy("program_add", "setup", execution_control=True),
     ToolPolicy("program_use", "setup", compact=True, execution_control=True),
-    ToolPolicy("program_list", "setup", read_only=True, accounting="local"),
+    ToolPolicy("program_list", "setup", read_only=True, read_hint=True, accounting="local"),
     ToolPolicy("program_remove", "setup", execution_control=True),
     ToolPolicy("auth_set", "setup", compact=True, execution_control=True),
     ToolPolicy("auth_clear", "setup", compact=True, execution_control=True),
@@ -286,6 +292,7 @@ _DECLARATIONS = (
         "orchestration",
         aliases="run budget remaining usage status progress",
         read_only=True,
+        compact=True,
         execution_control=True,
     ),
     ToolPolicy("run_list", "orchestration", read_only=True, compact=True, execution_control=True),
@@ -319,7 +326,6 @@ _DECLARATIONS = (
         "run_brief",
         "orchestration",
         aliases="run summary continuation resume context",
-        read_only=True,
         compact=True,
         execution_control=True,
     ),
@@ -403,9 +409,9 @@ _DECLARATIONS = (
         "playbook_info", "knowledge", read_only=True, accounting="local", static_reference=True
     ),
     ToolPolicy("deduplicate_findings", "knowledge", read_only=True, accounting="local"),
-    ToolPolicy("render_finding_md", "knowledge", read_only=True, accounting="local"),
+    ToolPolicy("render_finding_md", "knowledge", read_only=True, read_hint=True, accounting="local"),
     ToolPolicy("report_reference", "knowledge", aliases="шаблон отчёта промпт локальная база CVE",
-               read_only=True, accounting="local"),
+               read_only=True, read_hint=True, accounting="local"),
     ToolPolicy("proxy_manage", "knowledge", execution_control=True),
     ToolPolicy("sandbox_exec", "knowledge", execution_control=True),
     ToolPolicy("research_environment", "orchestration", aliases="replay capsule sqlite docker research fixture cleanup",
@@ -419,41 +425,41 @@ _DECLARATIONS = (
     ToolPolicy("promote_lead", "reporting", accounting="local"),
     ToolPolicy("label_finding", "reporting", accounting="local"),
     ToolPolicy("finding_history", "reporting", aliases="история решений вердикт",
-               read_only=True, accounting="local"),
-    ToolPolicy("metrics", "reporting", read_only=True, accounting="local"),
-    ToolPolicy("list_findings", "reporting", read_only=True, accounting="local"),
+               read_only=True, read_hint=True, accounting="local"),
+    ToolPolicy("metrics", "reporting", read_only=True, read_hint=True, accounting="local", inherit_run=True),
+    ToolPolicy("list_findings", "reporting", read_only=True, read_hint=True, accounting="local", inherit_run=True),
     ToolPolicy("clear_findings", "reporting", accounting="local", execution_control=True),
-    ToolPolicy("triage_findings", "reporting", accounting="local"),
+    ToolPolicy("triage_findings", "reporting", accounting="local", inherit_run=True),
     ToolPolicy("cvss_score", "reporting", read_only=True, accounting="local"),
-    ToolPolicy("export_findings", "reporting", accounting="local"),
+    ToolPolicy("export_findings", "reporting", accounting="local", inherit_run=True),
     ToolPolicy("export_obsidian", "reporting"),
     ToolPolicy("surface_diff", "reporting"),
     ToolPolicy("surface_snapshots", "reporting"),
     # memory
     ToolPolicy("memory_add", "memory", accounting="local"),
-    ToolPolicy("memory_search", "memory", read_only=True, accounting="local"),
-    ToolPolicy("memory_get", "memory", read_only=True, accounting="local"),
-    ToolPolicy("memory_stats", "memory", read_only=True, accounting="local"),
+    ToolPolicy("memory_search", "memory", read_only=True, read_hint=True, accounting="local", inherit_run=True),
+    ToolPolicy("memory_get", "memory", read_only=True, read_hint=True, accounting="local", inherit_run=True),
+    ToolPolicy("memory_stats", "memory", read_only=True, read_hint=True, accounting="local"),
     ToolPolicy("memory_link", "memory", accounting="local"),
-    ToolPolicy("memory_graph", "memory", read_only=True, accounting="local"),
+    ToolPolicy("memory_graph", "memory", read_only=True, read_hint=True, accounting="local"),
     ToolPolicy(
         "memory_brief",
         "memory",
         aliases="memory recall target summary prior observations",
-        read_only=True,
-        accounting="local",
+        read_only=True, read_hint=True,
+        accounting="local", inherit_run=True,
     ),
     ToolPolicy("memory_lesson", "memory", accounting="local"),
     ToolPolicy("flag_record", "memory", aliases="bookmark annotate пометка закладка", accounting="local"),
-    ToolPolicy("flag_get", "memory", read_only=True, accounting="local"),
+    ToolPolicy("flag_get", "memory", read_only=True, read_hint=True, accounting="local", inherit_run=True),
     ToolPolicy("flag_search", "memory", aliases="bookmarks пометки закладки отметил отметила",
-               read_only=True, accounting="local"),
+               read_only=True, read_hint=True, accounting="local", inherit_run=True),
     ToolPolicy("flag_update", "memory", accounting="local"),
     ToolPolicy("flag_link", "memory", accounting="local"),
     ToolPolicy("hypothesis_record", "memory", accounting="local"),
-    ToolPolicy("hypothesis_get", "memory", read_only=True, accounting="local"),
+    ToolPolicy("hypothesis_get", "memory", read_only=True, read_hint=True, accounting="local", inherit_run=True),
     ToolPolicy("hypothesis_update", "memory", accounting="local"),
-    ToolPolicy("analysis_brief", "memory", accounting="local"),
+    ToolPolicy("analysis_brief", "memory", accounting="local", inherit_run=True),
     # external
     ToolPolicy("external_tools", "external", read_only=True, accounting="local"),
     ToolPolicy("run_scanner", "external", external_cli="selected", execution_control=True),
@@ -531,6 +537,10 @@ def _build() -> dict[str, ToolPolicy]:
             raise ValueError(f"duplicate tool policy: {item.name}")
         if item.family not in FAMILY_INFO:
             raise ValueError(f"unknown tool family: {item.family}")
+        if item.inherit_run and (item.accounting != "local" or item.direct_only):
+            raise ValueError(f"run selectors must be local and managed: {item.name}")
+        if item.read_hint and (item.accounting != "local" or not item.read_only):
+            raise ValueError(f"SDK read hint requires a local read: {item.name}")
         if item.static_reference and (item.accounting != "local" or not item.read_only):
             raise ValueError(f"static reference must be a local read: {item.name}")
         if item.public_research and item.accounting != "http_client":

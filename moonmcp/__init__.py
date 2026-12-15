@@ -13,5 +13,5 @@ Model Context Protocol.  Its guiding principles:
   authorization scope.  Intrusive scans are opt-in and rate-limited.
 """
 
-__version__ = "0.2.0rc1"
+__version__ = "0.2.0rc2"
 __all__ = ["__version__"]

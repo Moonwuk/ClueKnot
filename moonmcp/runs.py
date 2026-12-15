@@ -435,14 +435,16 @@ class RunStore:
 
     def set_coverage(self, run_id: str, item: str, status: str,
                      *, evidence: str = "") -> dict:
-        self.get(run_id)
         item = item.strip()
         if not item:
             raise ValueError("coverage item is required")
         if status not in {"open", "in_progress", "covered", "not_applicable", "blocked"}:
             raise ValueError(f"invalid coverage status: {status}")
         now = _now()
-        with self._lock:
+        with self._lock, self._db:
+            self._db.execute("BEGIN IMMEDIATE")
+            if self.get(run_id)["state"] in {"completed", "cancelled", "failed"}:
+                raise ValueError("coverage is frozen for a terminal run")
             self._db.execute(
                 """INSERT INTO coverage(run_id,item,status,evidence,updated_at) VALUES(?,?,?,?,?)
                    ON CONFLICT(run_id,item) DO UPDATE SET
@@ -450,7 +452,6 @@ class RunStore:
                 (run_id, item, status, evidence, now),
             )
             self._event(run_id, "coverage", {"item": item, "status": status})
-            self._db.commit()
         return {"run_id": run_id, "item": item, "status": status, "evidence": evidence,
                 "updated_at": now}
 
@@ -732,24 +733,52 @@ class RunStore:
             return {"completed": True, "run": self.get(run_id), "forced": bool(blockers),
                     "blockers": blockers, "limitations": blockers}
 
-    def brief(self, run_id: str) -> dict:
-        """Bounded continuation packet with durable work, evidence and limitations."""
-        self.recover_expired_tasks(run_id)
-        with self._lock:
+    @staticmethod
+    def _page(total: int, offset: int, returned: int) -> dict:
+        end = offset + returned
+        return {"total": total, "offset": offset, "returned": returned,
+                "truncated": total > returned, "next_offset": end if end < total else None}
+
+    def continuation(self, run_id: str, *, summary_only: bool = False,
+                     artifact_offset: int = 0, invocation_offset: int = 0) -> tuple[dict, int]:
+        """Resolve expired leases once, then sample the run and its marker together."""
+        if min(artifact_offset, invocation_offset) < 0:
+            raise ValueError("page offsets must be nonnegative")
+        with self._lock, self._db:
+            self._db.execute("BEGIN IMMEDIATE")
+            self._recover_expired(run_id)
+            run = self.get(run_id)
+            marker = self.last_event_id(run_id)
+            if summary_only:
+                return {"run": run}, marker
             coverage = [dict(row) for row in self._db.execute(
                 "SELECT * FROM coverage WHERE run_id=? ORDER BY item", (run_id,))]
             invocations = [dict(row) for row in self._db.execute(
                 """SELECT id,task_id,tool_name,state,requests_used,updated_at FROM invocations
-                   WHERE run_id=? ORDER BY created_at DESC LIMIT 100""", (run_id,))]
+                   WHERE run_id=? ORDER BY created_at DESC,id DESC LIMIT 100 OFFSET ?""",
+                (run_id, invocation_offset))]
+            total = self._db.execute("SELECT COUNT(*) FROM invocations WHERE run_id=?", (run_id,)).fetchone()[0]
+            resolutions = {}
+            if invocations:
+                slots = ",".join("?" for _ in invocations)
+                for row in self._db.execute(
+                        f"SELECT * FROM invocation_resolutions WHERE invocation_id IN ({slots})",
+                        [entry["id"] for entry in invocations]):
+                    resolutions[row["invocation_id"]] = {**dict(row),
+                        "evidence_artifact_ids": json.loads(row["evidence_artifact_ids"])}
             for invocation in invocations:
-                invocation["resolution"] = self._invocation_resolution(invocation["id"])
+                invocation["resolution"] = resolutions.get(invocation["id"])
             completion = self._db.execute("""SELECT payload FROM run_events WHERE run_id=?
                 AND kind='run_completed' ORDER BY id DESC LIMIT 1""", (run_id,)).fetchone()
-        return {"run": self.get(run_id), "tasks": self.tasks(run_id),
-                "next": self.next_task(run_id), "coverage_items": coverage,
-                "artifacts": self.artifacts(run_id), "invocations": invocations,
-                "limitations": json.loads(completion[0])["limitations"] if completion else [],
-                "recovery": "Unknown invocation outcomes require reconciliation; never auto replay."}
+            artifacts = self._artifact_page(run_id, offset=artifact_offset)
+            return {"run": run, "tasks": self.tasks(run_id), "next": self.next_task(run_id),
+                    "coverage_items": coverage, **artifacts, "invocations": invocations,
+                    "invocation_page": self._page(total, invocation_offset, len(invocations)),
+                    "limitations": json.loads(completion[0])["limitations"] if completion else [],
+                    "recovery": "Unknown invocation outcomes require reconciliation; never auto replay."}, marker
+
+    def brief(self, run_id: str) -> dict:
+        return self.continuation(run_id)[0]
 
     def last_event_id(self, run_id: str) -> int:
         """Return a change marker without loading potentially large event payloads."""
@@ -798,16 +827,28 @@ class RunStore:
                 "sha256": digest, "size": len(encoded), "created_at": now,
                 "uri": f"moonmcp://runs/{run_id}/artifacts/{artifact_id}"}
 
+    def _artifact_page(self, run_id: str, *, include_content: bool = False,
+                       limit: int = 100, offset: int = 0) -> dict:
+        if offset < 0:
+            raise ValueError("offset must be nonnegative")
+        columns = "*" if include_content else "id,run_id,kind,name,sha256,created_at"
+        total = self._db.execute("SELECT COUNT(*) FROM artifacts WHERE run_id=?", (run_id,)).fetchone()[0]
+        rows = self._db.execute(
+            f"SELECT {columns} FROM artifacts WHERE run_id=? ORDER BY id LIMIT ? OFFSET ?",
+            (run_id, max(1, min(int(limit), 500)), offset)).fetchall()
+        return {"artifacts": [dict(row) for row in rows],
+                "artifact_page": self._page(total, offset, len(rows))}
+
+    def artifact_page(self, run_id: str, *, include_content: bool = False,
+                      limit: int = 100, offset: int = 0) -> dict:
+        with self._lock, self._db:
+            self._db.execute("BEGIN")
+            self.get(run_id)
+            return self._artifact_page(run_id, include_content=include_content, limit=limit, offset=offset)
+
     def artifacts(self, run_id: str, *, include_content: bool = False,
                   limit: int = 100) -> list[dict]:
-        self.get(run_id)
-        columns = "*" if include_content else "id,run_id,kind,name,sha256,created_at"
-        with self._lock:
-            rows = self._db.execute(
-                f"SELECT {columns} FROM artifacts WHERE run_id=? ORDER BY id LIMIT ?",  # noqa: S608
-                (run_id, max(1, min(int(limit), 500))),
-            ).fetchall()
-        return [dict(row) for row in rows]
+        return self.artifact_page(run_id, include_content=include_content, limit=limit)["artifacts"]
 
     def get_artifact(self, run_id: str, artifact_id: int) -> dict:
         """Load one run-owned artifact internally (at most the 1 MB write limit).

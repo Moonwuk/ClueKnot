@@ -212,7 +212,9 @@ class SourceChecks:
                     self.digests[ref] = None
             digest = self.digests.get(ref)
             status = "unknown" if not digest else "matches" if digest == expected else "changed"
-            checks.append({"index": i, "role": item.get("role", "fact"),
+            reason = ("disabled" if not self.enabled else
+                      "budget_exhausted" if ref not in self.digests else "unavailable")
+            checks.append({**({"reason": reason} if not digest else {}), "index": i, "role": item.get("role", "fact"),
                            "status": status, "current_hash": digest})
         if not checks:
             return {}

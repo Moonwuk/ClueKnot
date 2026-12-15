@@ -17,7 +17,8 @@ def register(mcp: Any, safe_tool: Callable, get_context: Callable[[], AppContext
 
     @local
     async def run_start(target: str, focus: str = "", max_requests: int = 1000,
-                        max_tool_calls: int = 250, max_intrusive_calls: int = 25) -> dict:
+                        max_tool_calls: int = 250, max_intrusive_calls: int = 25,
+                        project: str = "") -> dict:
         """Start a persistent, resumable assessment and seed its role-based task graph.
 
         This creates no network traffic, but the target must already be authorised in
@@ -26,10 +27,14 @@ def register(mcp: Any, safe_tool: Callable, get_context: Callable[[], AppContext
         """
 
         ctx = get_context()
+        if project and (not project.strip() or len(project.strip()) > 300):
+            raise ValueError("project must be a nonblank name of up to 300 characters")
         normalised = ctx.scope.check(target)
         budget = RunBudget(max_requests=max_requests, max_tool_calls=max_tool_calls,
                            max_intrusive_calls=max_intrusive_calls)
         run = ctx.runs.create(normalised, focus=focus, budget=budget)
+        if project:
+            ctx.flags.project_scope(run["id"], project, bind=True)
         tasks = seed_assessment(ctx.runs, run["id"])
         ctx.audit.record("run_started", tool="run_start", target=normalised,
                          decision="allow", run_id=run["id"])
@@ -120,15 +125,14 @@ def register(mcp: Any, safe_tool: Callable, get_context: Callable[[], AppContext
 
     @local
     async def run_artifacts(run_id: str, include_content: bool = False,
-                            limit: int = 100, project: str = "") -> dict:
+                            limit: int = 100, project: str = "", offset: int = 0) -> dict:
         """List saved artifacts. Pass project for flag references and include_content for data."""
 
         ctx = get_context()
-        artifacts = ctx.runs.artifacts(
-            run_id, include_content=include_content, limit=limit,
-        )
+        page = ctx.runs.artifact_page(run_id, include_content=include_content, limit=limit, offset=offset)
+        artifacts = page["artifacts"]
         ctx.flags.annotate(project, "artifact", artifacts, run_id=run_id)
-        return {"artifacts": artifacts, "count": len(artifacts)}
+        return {**page, "count": len(artifacts)}
 
     @local
     async def run_finish(run_id: str, force: bool = False) -> dict:

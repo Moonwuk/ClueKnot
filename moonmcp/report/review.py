@@ -8,15 +8,19 @@ import json
 
 def assess(row: dict, *, scoped: bool) -> None:
     review = row["review"]
-    flags = row.get("flags", [])
+    flags = [f for f in row.get("flags", []) if f.get("purpose") != "bookmark"]
+    contradiction = any(f.get("purpose") == "contradiction" for f in flags)
     review["has_evidence"] = bool(row["evidence"].strip())
-    review["needs_review"] = any(
+    review["needs_review"] = contradiction or any(
         flag["effective_status"] in {"stale", "refuted"} or flag.get("needs_review")
         for flag in flags)
     review["report_needs_review"] = review["needs_review"] or any(
         flag.get("report_needs_review") for flag in flags)
     criteria = {
         "scope_required": scoped,
+        "project_mismatch": review.get("project_scope") != "mismatch",
+        "other_project_dependency": not review.get("other_project_dependency"),
+        "unresolved_contradiction": not contradiction,
         "decision_required": row["outcome"] == "true_positive" and review["decision_id"] is not None,
         "missing_evidence": review["has_evidence"],
         "missing_actor": review["has_actor"],

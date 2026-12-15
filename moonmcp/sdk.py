@@ -18,14 +18,6 @@ from mcp.types import CallToolResult, TextContent, Tool, ToolAnnotations
 from .registry import policy
 from .report import contracts
 
-# Explicitly reviewed reads. Some other "reads" can recover leases or write audit data.
-_LOCAL_READS = {
-    "tool_catalog", "tool_search", "tool_describe", "scope_list", "program_list",
-    "report_reference", "finding_history", "list_findings", "flag_get", "flag_search",
-    "hypothesis_get", "memory_search", "memory_get", "memory_stats", "memory_brief",
-    "memory_graph", "render_finding_md",
-}
-
 
 def _local(tool: Any) -> bool:
     fn = getattr(tool, "fn", None)
@@ -149,7 +141,7 @@ class MoonMCPFastMCP(FastMCP):
             if _local(registered):
                 updates: dict[str, Any] = {"outputSchema": output_schema(registered)}
                 rule = policy(tool.name)
-                if (tool.annotations is None and tool.name in _LOCAL_READS
+                if (tool.annotations is None and rule.read_hint
                         and rule.read_only and rule.accounting == "local"):
                     updates["annotations"] = ToolAnnotations(
                         readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False)

@@ -313,7 +313,7 @@ async def execute_tool(ctx: Any, registry: Mapping[str, Any], run_id: str,
         raise ExecutionBlocked("recursive_execution", "nested run execution is not supported")
     if result_mode not in {"summary", "full"}:
         raise ValueError("result_mode must be summary or full")
-    if policy(tool_name).execution_control or tool_name.startswith("run_"):
+    if policy(tool_name).direct_only:
         raise ExecutionBlocked("execution_control", "use control tools directly, outside run_execute")
     tool = registry.get(tool_name)
     if tool is None:
@@ -334,11 +334,17 @@ async def execute_tool(ctx: Any, registry: Mapping[str, Any], run_id: str,
         # ValidationError text can contain input credentials; expose field names only.
         fields = sorted({".".join(str(p) for p in e["loc"]) for e in exc.errors()})
         raise ValueError("invalid tool arguments: " + ", ".join(fields)) from None
+    # Third-party or older registrations may lack the optional selector.
+    # Never inject a keyword that the live handler does not declare.
+    if policy(tool_name).inherit_run and "run_id" in validated:
+        if validated.get("run_id") and validated["run_id"] != run_id:
+            raise ExecutionBlocked("run_target_mismatch", "read must belong to the executing run")
+        validated["run_id"] = canonical_arguments["run_id"] = run_id
     if tool_name == "triage_findings" and validated.get("apply"):
         raise ExecutionBlocked("execution_control", "global findings mutation must run outside run_execute")
     if tool_name in {"label_finding", "finding_history"}:
-        owned_ids = {finding.id for finding in ctx.findings.list(run_id=run_id)}
-        if validated.get("finding_id") not in owned_ids:
+        owned = ctx.findings.get(validated["finding_id"])
+        if owned is None or owned.run_id != run_id:
             raise ExecutionBlocked("run_target_mismatch", "finding must belong to the executing run")
     if sdk.requires_context(tool):
         raise ExecutionBlocked("tool_unavailable", "tool requires a direct MCP session context")
