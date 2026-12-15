@@ -17,6 +17,7 @@ from .. import obsidian as obsidianmod
 from .. import strix_adapted as sa
 from ..context import AppContext, to_dict
 from ..report.privacy import counts_only, export_copy
+from ..report.review import coverage_summary, fingerprint
 from ..reporting import format_sarif
 from ..scope import normalize_target
 from . import local_registration
@@ -136,8 +137,8 @@ def register(mcp: Any, safe_tool: Callable, get_context: Callable[[], AppContext
     @local
     async def label_finding(finding_id: int, outcome: str, reason: str = "", actor: str = "") -> dict:
         """Record a verdict (true_positive, false_positive, duplicate, wont_fix or unknown).
-        Optional actor is self-reported. Omit secrets from reasons. Only changes add
-        a decision to finding_history. Flag reviews are independent.
+        Actor is self-reported. Omit secrets from reasons. Supply both fields to
+        complete an unattributed decision once. Identical retries keep the history intact.
         """
 
         f = get_context().findings.set_outcome(finding_id, outcome, reason=reason, actor=actor)
@@ -174,7 +175,8 @@ def register(mcp: Any, safe_tool: Callable, get_context: Callable[[], AppContext
     async def list_findings(target: str | None = None, severity: str | None = None,
                             run_id: str | None = None, project: str = "") -> dict:
         """List saved findings and counts for exactly the selected target, severity and run.
-        Pass project to include its flags on each record. Project scopes flag metadata only.
+        Pass project and run_id for review.ready and blockers. Project scopes flag
+        metadata only. Readiness measures documentation, without verifying the claim.
         """
 
         return get_context().finding_view(target, severity, run_id=run_id, project=project)
@@ -291,21 +293,32 @@ def register(mcp: Any, safe_tool: Callable, get_context: Callable[[], AppContext
     async def export_findings(format: str = "sarif", target: str | None = None,
                               severity: str | None = None,
                               enhanced: bool = True, run_id: str | None = None,
-                              project: str = "") -> dict:
+                              project: str = "", ready_only: bool = False) -> dict:
         """Export counts only (summary), or masked copies as json, csv or sarif.
 
         Use summary to exclude all free text. Masking is best effort. Evidence
         previews are capped at 2000 characters. Filter by target, severity
         or run_id. Set project to include its flag references on the selected rows.
+        ready_only requires a project and run_id. It selects attributed true_positive
+        decisions with evidence and current dependencies. Check selection.coverage
+        separately. Full exports remember the last selected revision for comparison.
         """
 
         ctx = get_context()
         fmt = format.strip().lower()
         if fmt not in {"summary", "json", "csv", "sarif"}:
             return {"error": "invalid_input", "detail": "Expected summary, json, csv or sarif"}
+        if ready_only and not (project.strip() and run_id and run_id.strip()):
+            raise ValueError("ready_only requires a project and run_id")
         result: dict[str, Any]
         data = ctx.finding_view(target, severity, run_id=run_id, project=project)
         findings = data["findings"]
+        if ready_only:
+            assert run_id is not None
+            coverage = ctx.runs.get(run_id)["coverage"]
+            original = findings
+            findings = [row for row in original if row["review"]["ready"]]
+            data = {"summary": counts_only(findings), "findings": findings}
         expected = Counter(str(row["id"]) for row in findings) if fmt != "summary" else None
         if fmt == "summary":
             result = {"format": "summary", "summary": counts_only(findings)}
@@ -330,6 +343,16 @@ def register(mcp: Any, safe_tool: Callable, get_context: Callable[[], AppContext
                         "detail": "Exported record identities could not be verified. Output withheld.",
                         "expected_count": sum(expected.values()), "exported_count": count,
                         "retryable": False}
+        if ready_only:
+            selection: dict[str, Any] = {"selected": len(findings), "withheld": len(original) - len(findings),
+                                         "coverage": coverage_summary(coverage)}
+            if fmt != "summary":
+                scope = fingerprint([run_id, target, severity])
+                revision = fingerprint([project.strip(), scope, original, coverage])
+                checks = {f["id"]: f["source_checks"] for row in original
+                          for f in row["flags"] if "source_checks" in f}
+                selection.update(ctx.flags.save_report_review(project.strip(), scope, revision, checks))
+            result["selection"] = selection
         ctx.audit.record("export_findings", tool="export_findings", format=fmt,
                          decision="export", count=len(findings))
         return result

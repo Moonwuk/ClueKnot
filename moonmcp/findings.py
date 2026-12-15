@@ -150,8 +150,14 @@ class FindingsStore:
         with self._lock, self._db:
             self._db.execute("BEGIN IMMEDIATE")
             finding = self.get(finding_id)
-            if finding is None or finding.outcome == oc:
-                return finding
+            if finding is None:
+                return None
+            if finding.outcome == oc:
+                # A complete attribution can supplement an incomplete verdict once.
+                latest = self._db.execute("""SELECT actor,reason FROM finding_decisions
+                    WHERE finding_id=? ORDER BY id DESC LIMIT 1""", (finding_id,)).fetchone()
+                if not (actor and reason) or (latest and all(latest)):
+                    return finding
             self._db.execute("""INSERT INTO finding_decisions
                 (finding_id,previous,outcome,changed_at,actor,reason) VALUES(?,?,?,?,?,?)""",
                 (finding_id, finding.outcome, oc, datetime.now(timezone.utc).isoformat(),
@@ -321,6 +327,31 @@ class FindingsStore:
         items = self.list(target, severity, run_id=run_id)
         return {"summary": self._summary(items),
                 "findings": [{**asdict(f), "subject": f"finding:{f.id}"} for f in items]}
+
+    def review_view(self, target: str | None, severity: str | None, run_id: str | None) -> dict:
+        """Read rows and latest attribution together without copying decision text."""
+        with self._lock, self._db:
+            self._db.execute("BEGIN")
+            data = self.as_dict(target, severity, run_id=run_id)
+            records = data["findings"]
+            for start in range(0, len(records), 500):
+                batch = records[start:start + 500]
+                params = [row["id"] for row in batch]
+                slots = ",".join("?" for _ in params)
+                rows = self._db.execute(f"""
+                    SELECT id,finding_id,outcome,actor IS NOT NULL,reason IS NOT NULL
+                    FROM finding_decisions WHERE id IN (
+                        SELECT MAX(id) FROM finding_decisions WHERE finding_id IN ({slots})
+                        GROUP BY finding_id)""", params)
+                latest = {(r[1], r[2]): r for r in rows}
+                for record in batch:
+                    decision = latest.get((record["id"], record["outcome"]))
+                    record["review"] = {
+                        "decision_id": decision[0] if decision else None,
+                        "has_actor": bool(decision and decision[3]),
+                        "has_reason": bool(decision and decision[4]),
+                    }
+        return data
 
     def close(self) -> None:
         with self._lock:

@@ -8,6 +8,7 @@ Only local reference/target lookups and deliberately invalid calls are invoked.
 from __future__ import annotations
 
 import asyncio
+import importlib.metadata
 import importlib.util
 import json
 import os
@@ -36,7 +37,13 @@ async def smoke(workdir: Path) -> dict:
     async with stdio_client(params) as (reader, writer):
         async with ClientSession(reader, writer) as session:
             initialized = await session.initialize()
+            assert initialized.serverInfo.version == importlib.metadata.version("moonmcp")
             listed = await session.list_tools()
+            by_name = {tool.name: tool for tool in listed.tools}
+            assert by_name["flag_search"].annotations.readOnlyHint
+            assert "report_review" in by_name["run_brief"].outputSchema["required"]
+            empty = await session.call_tool("export_findings", {"format": "summary"})
+            assert not empty.isError and empty.structuredContent["summary"]["total"] == 0
             names = {tool.name for tool in listed.tools}
             assert {"injection_info", "run_status"} <= names, "required tools missing"
             assert len(names) == len(listed.tools), "duplicate tool names"

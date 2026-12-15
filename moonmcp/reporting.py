@@ -39,7 +39,7 @@ def _slug(text: str) -> str:
 
 def finding_metadata(finding: dict) -> dict:
     """Portable identity, verdict and project-selected bookmark references."""
-    return {key: finding[key] for key in ("id", "run_id", "outcome", "flags") if key in finding}
+    return {key: finding[key] for key in ("id", "run_id", "outcome", "flags", "review") if key in finding}
 
 
 def format_sarif(findings: list[dict], *, version: str = "0.0.0") -> dict:

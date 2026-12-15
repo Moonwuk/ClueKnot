@@ -2,7 +2,7 @@
 
 Application modules use these functions rather than SDK private managers or
 function metadata. Filtering uses the SDK's public remove_tool API. Native
-validation/conversion are retained; no schemas or gate wrappers are recreated.
+validation and conversion take precedence over local record contracts.
 """
 
 from __future__ import annotations
@@ -13,7 +13,23 @@ from typing import Any
 
 from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
-from mcp.types import CallToolResult, TextContent, Tool
+from mcp.types import CallToolResult, TextContent, Tool, ToolAnnotations
+
+from .registry import policy
+from .report import contracts
+
+# Explicitly reviewed reads. Some other "reads" can recover leases or write audit data.
+_LOCAL_READS = {
+    "tool_catalog", "tool_search", "tool_describe", "scope_list", "program_list",
+    "report_reference", "finding_history", "list_findings", "flag_get", "flag_search",
+    "hypothesis_get", "memory_search", "memory_get", "memory_stats", "memory_brief",
+    "memory_graph", "render_finding_md",
+}
+
+
+def _local(tool: Any) -> bool:
+    fn = getattr(tool, "fn", None)
+    return getattr(fn, "__module__", "").startswith("moonmcp.") and getattr(fn, "__name__", "") == tool.name
 
 
 def _manager(server: Any) -> Any:
@@ -79,7 +95,10 @@ def validate_arguments(tool: Any, arguments: dict[str, Any]) -> tuple[dict, dict
 
 
 def output_schema(tool: Any) -> dict[str, Any] | None:
-    return _metadata(tool).output_schema
+    native = _metadata(tool).output_schema
+    if native is None and _local(tool):
+        return contracts.schema(tool.name)
+    return native
 
 
 def convert_result(tool: Any, result: Any) -> Any:
@@ -94,8 +113,15 @@ def checked_result(tool: Any, result: Any) -> Any:
             or output_schema(tool) is None):
         return result
     try:
-        convert_result(tool, result)
+        if _metadata(tool).output_schema is None:
+            model = contracts.adapter(tool.name)
+            assert model is not None
+            model.validate_python(result, strict=True)
+        else:
+            convert_result(tool, result)
     except ValueError as exc:
+        if _metadata(tool).output_schema is None:
+            return {"error": "output_validation_error", "detail": "Record does not match the output schema."}
         return {"error": "output_validation_error", "detail": str(exc)}
     return result
 
@@ -115,9 +141,21 @@ class MoonMCPFastMCP(FastMCP):
 
     async def list_tools(self) -> list[Tool]:
         tools = await super().list_tools()
-        if self.advertised_tools is None:
-            return tools
-        return [tool for tool in tools if tool.name in self.advertised_tools]
+        advertised = []
+        for tool in tools:
+            if self.advertised_tools is not None and tool.name not in self.advertised_tools:
+                continue
+            registered = get_registered(self, tool.name)
+            if _local(registered):
+                updates: dict[str, Any] = {"outputSchema": output_schema(registered)}
+                rule = policy(tool.name)
+                if (tool.annotations is None and tool.name in _LOCAL_READS
+                        and rule.read_only and rule.accounting == "local"):
+                    updates["annotations"] = ToolAnnotations(
+                        readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False)
+                tool = tool.model_copy(update=updates)
+            advertised.append(tool)
+        return advertised
 
     async def call_tool(self, name: str, arguments: dict[str, Any]) -> Any:
         from pydantic import ValidationError

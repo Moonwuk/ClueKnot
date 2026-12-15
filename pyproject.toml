@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "moonmcp"
-version = "0.1.0"
+version = "0.2.0rc1"
 description = "MoonMCP — a scope-aware bug-bounty & reconnaissance MCP server that works out of the box on the Python standard library and augments itself with your favourite CLI tools when present."
 readme = "README.md"
 requires-python = ">=3.10"
