@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import csv
+import io
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import asdict
 from typing import Any
@@ -17,6 +20,25 @@ from ..report.privacy import counts_only, export_copy
 from ..reporting import format_sarif
 from ..scope import normalize_target
 from . import local_registration
+
+
+def _exported_ids(result: dict[str, Any]) -> Counter[str] | None:
+    """Compare identities, including multiplicity, without logging any row data."""
+    try:
+        if result["format"] == "csv":
+            reader = csv.DictReader(io.StringIO(result["csv"], newline=""), strict=True)
+            if not reader.fieldnames or "id" not in reader.fieldnames:
+                return None
+            return Counter(row["id"] for row in reader)
+        if result["format"] == "sarif":
+            runs = result["sarif"]["runs"]
+            if not runs:
+                return None
+            return Counter(str(row["properties"]["moonmcp"]["id"])
+                           for run in runs for row in run["results"])
+        return Counter(str(row["id"]) for row in result["findings"])
+    except (csv.Error, KeyError, TypeError):
+        return None
 
 
 def register(mcp: Any, safe_tool: Callable, get_context: Callable[[], AppContext], _host_key: Callable[[str], str]) -> dict[str, Callable]:
@@ -284,6 +306,7 @@ def register(mcp: Any, safe_tool: Callable, get_context: Callable[[], AppContext
         result: dict[str, Any]
         data = ctx.finding_view(target, severity, run_id=run_id, project=project)
         findings = data["findings"]
+        expected = Counter(str(row["id"]) for row in findings) if fmt != "summary" else None
         if fmt == "summary":
             result = {"format": "summary", "summary": counts_only(findings)}
         elif fmt == "json":
@@ -297,6 +320,16 @@ def register(mcp: Any, safe_tool: Callable, get_context: Callable[[], AppContext
             else:
                 sarif_doc = format_sarif(findings, version=__version__)
             result = {"format": "sarif", "enhanced": enhanced, "sarif": sarif_doc}
+        if expected is not None:
+            actual = _exported_ids(result)
+            if actual != expected:
+                count = sum(actual.values()) if actual is not None else None
+                ctx.audit.record("export_findings", tool="export_findings", format=fmt,
+                                 decision="partial", count=count, expected_count=sum(expected.values()))
+                return {"format": fmt, "ok": False, "state": "partial", "error": "partial_result",
+                        "detail": "Exported record identities could not be verified. Output withheld.",
+                        "expected_count": sum(expected.values()), "exported_count": count,
+                        "retryable": False}
         ctx.audit.record("export_findings", tool="export_findings", format=fmt,
                          decision="export", count=len(findings))
         return result

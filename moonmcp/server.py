@@ -1932,7 +1932,9 @@ async def browser_open(target: str, capture_html: bool = False,
     **console log**, the **network requests** the page made, and any page errors.
     Ideal for JS-heavy SPAs (endpoint/secret discovery) where a raw HTTP fetch
     sees almost nothing. Uses the engagement auth (`auth_set`) so the app is
-    driven authenticated. Optional/self-degrading if Playwright is absent.
+    driven authenticated. Inspect capture for missing or clipped fields. Text
+    can include background controls behind a dialog. Visibility is unverified.
+    Optional/self-degrading if Playwright is absent.
     `wait_until`: load | domcontentloaded | networkidle. In scope only.
     """
 
@@ -1943,7 +1945,26 @@ async def browser_open(target: str, capture_html: bool = False,
         url, capture_html=capture_html, wait_until=wait_until,
         extra_headers=headers, cookies=cookies, scope_ok=_scope_check(),
     )
-    return to_dict(result)
+    out = to_dict(result)
+    capture = out["capture"]
+    fields = ("text", "html") if capture_html else ("text",)
+    states = {capture.setdefault(name, {"status": "unavailable"})["status"] for name in fields}
+    display = capture.setdefault("display", {"status": "unavailable"})
+    capture["status"] = (
+        "unavailable" if not result.available else
+        "failed" if result.error else
+        "partial" if states & {"unavailable", "partial"} else
+        "empty" if capture["text"]["status"] == "empty" else "complete"
+    )
+    capture["readiness"] = (
+        "unknown" if result.error or not result.available else
+        "busy" if display.get("busy") else
+        "no_text" if capture["text"]["status"] == "empty" else "unverified"
+    )
+    if not result.error and "unavailable" in states:
+        out.update(ok=False, state="partial", error="partial_result", retryable=False,
+                   detail="A requested page field could not be read.")
+    return out
 
 
 @mcp.tool()
@@ -2029,6 +2050,9 @@ async def browser_eval(target: str, script: str, wait_until: str = "load") -> di
     # trim the network/text noise — browser_eval is about the script result
     out.pop("html", None)
     out.pop("text", None)
+    if result.eval_error is not None and not result.error:
+        return {"ok": False, "state": "failed", "error": "browser_eval_failed",
+                "retryable": False, "detail": "Browser evaluation failed. See eval_error.", **out}
     return out
 
 
@@ -2040,6 +2064,8 @@ async def browser_interact(target: str, actions: list[dict]) -> dict:
     walk a real user flow (login, multi-step form, SPA navigation). Returns the
     resulting page state (final URL, title, text), per-step results, plus the
     console log, network requests, page errors, **cookies and localStorage**.
+    A partial result lists zero-based failed_steps. Later steps may have run.
+    Check steps and the final page state before repeating any action.
 
     `actions` is a list of dicts, e.g.
     `[{"action":"fill","selector":"#user","value":"a"},
@@ -2058,7 +2084,7 @@ async def browser_interact(target: str, actions: list[dict]) -> dict:
         url, actions or [], extra_headers=headers, cookies=cookies,
         scope_ok=lambda u: get_context().scope.is_in_scope(u),
     )
-    return to_dict(result)
+    return {**result.step_failure(len(actions or [])), **to_dict(result)}
 
 
 @mcp.tool()

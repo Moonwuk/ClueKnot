@@ -8,6 +8,7 @@ tools must self-degrade to a clear note. Tests branch on availability.
 import pytest
 
 from moonmcp import server as srv
+from moonmcp.outcomes import outcome
 from moonmcp.web import browser as browsermod
 
 _HAVE = browsermod.playwright_available()
@@ -39,6 +40,9 @@ async def test_browser_open_live(local_server, fresh_context):
     assert res["title"] == "Local"
     assert "hello" in (res.get("text") or "").lower()
     assert res.get("html")
+    assert res["capture"]["status"] == "complete"
+    assert res["capture"]["readiness"] == "unverified"
+    assert res["capture"]["display"] == {"status": "sampled", "busy": False, "dialog_present": False}
     # the main document request should show up in the captured network traffic
     assert any(n.get("type") == "document" or "127.0.0.1" in n.get("url", "")
                for n in res.get("network", []))
@@ -64,6 +68,7 @@ async def test_browser_eval_error_is_structured(local_server, fresh_context):
     res = await srv.browser_eval(target=base, script="throw new Error('boom-eval')")
     assert res.get("eval_result") is None
     assert "boom-eval" in (res.get("eval_error") or "")
+    assert outcome(res).error.code == "browser_eval_failed"
 
 
 @pytest.mark.asyncio
@@ -83,6 +88,7 @@ async def test_browser_interact_flow(local_server, fresh_context):
         {"action": "eval", "script": "document.getElementById('out').innerText"},
     ])
     assert res["available"] is True
+    assert outcome(res).ok
     assert all(s.get("ok") for s in res["steps"]), res["steps"]
     # the click ran the inline JS → localStorage + console + DOM update
     assert res["local_storage"].get("token") == "t0ken"
@@ -93,3 +99,18 @@ async def test_browser_interact_flow(local_server, fresh_context):
         {"action": "goto", "url": "http://evil.example.test/"},
     ])
     assert res2["steps"][0].get("error") == "out_of_scope"
+    assert outcome(res2).state == "blocked"
+    assert res2["failed_steps"] == [0]
+
+
+@_skip_live
+@pytest.mark.asyncio
+async def test_browser_display_live(local_server, fresh_context):
+    base, _ = local_server
+    reply = await srv.mcp.call_tool("browser_open", {"target": base + "/editorial-display"})
+    assert not reply.isError
+    data = reply.structuredContent
+    assert "Background" in data["text"] and "Draft" in data["text"]
+    assert data["capture"]["status"] == "complete"
+    assert data["capture"]["display"] == {"status": "sampled", "busy": True, "dialog_present": True}
+    assert data["capture"]["readiness"] == "busy"

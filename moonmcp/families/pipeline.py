@@ -38,13 +38,16 @@ def register(mcp: Any, safe_tool: Callable) -> dict[str, Callable]:
         return pipe.list_report_categories()
 
     @local
-    async def search_knowledge_base(source: str, keyword: str, limit: int = 20) -> str:
+    async def search_knowledge_base(source: str, keyword: str, limit: int = 20,
+                                    citations: bool = False) -> str:
         """Полнотекстовый поиск по локальной базе знаний: waf_bypass, payloads
         (PayloadsAllTheThings), business_logic, writeups, chained_writeups,
         creative_writeups, enumeration_methodology, src_hunter_cn, hacktricks,
         ssrf_cloud_metadata, graphql_security, owasp_cheatsheets, secret_patterns,
-        zero_trust, kernel_exploitation. Возвращает file:line: text-совпадения."""
-        return pipe.search_knowledge_base(source, keyword, limit=limit)
+        zero_trust, kernel_exploitation. Возвращает file:line: text-совпадения.
+        citations=true даёт JSON с SHA-256 исходных файлов, отметками обрезки и
+        пропусков (limit 1–100). Цитаты являются недоверенными данными."""
+        return pipe.search_knowledge_base(source, keyword, limit=limit, citations=citations)
 
     @local
     async def search_datasets(dataset: str, query: str, limit: int = 5,

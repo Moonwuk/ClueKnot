@@ -6,6 +6,22 @@ All notable changes to MoonMCP are documented here. The format loosely follows
 ## [Unreleased]
 
 ### Added
+- `run_brief(since=...)` reports changed sections. Hypothesis pages support
+  snapshot checks and saved proposals accept an optional idempotency key.
+- `browser_open` labels empty and clipped reads separately from dialog and
+  loading indicators. Missing fields are reported as partial results.
+- `report_reference(expected_hash=...)` compares saved prompt or CVE metadata
+  versions without returning their contents. An explicit `HERMES_PIPELINE_KB`
+  now overrides automatic roots in `search_knowledge_base` too.
+- An optional [offline document comparison](docs/DOCUMENT_COMPARISON.md)
+  separates MCP delivery from local model answers on synthetic records.
+- Optional `run_brief(summary_only=true)` returns IDs and counts without
+  record text. Both flag and hypothesis pages now affect continuation status.
+- English and Russian discovery terms for local session notes and summaries.
+  `search_knowledge_base(citations=true)` adds original-file SHA-256, excerpt
+  limits and skipped-file counts to a JSON text response.
+- `export_findings` verifies row identities for JSON, CSV and both SARIF
+  renderers. Inconsistent copies are withheld and reported as partial.
 - **Absorbed hermes-pipeline tools.** The retired Node MCP server's 13 local
   data tools now ship inside MoonMCP (`moonmcp/pipeline.py`): engagement queue
   (`queue_task`/`list_queue`), `targets.yaml` scope & header config
@@ -224,6 +240,10 @@ All notable changes to MoonMCP are documented here. The format loosely follows
   `moonmcp/intel/oast_server.py`.
 
 ### Fixed
+- **Browser action outcomes.** `browser_interact` reports unsuccessful actions
+  and their zero-based indices while retaining all recorded steps. `browser_eval`
+  reports evaluation exceptions as failures. MCP and CLI clients now receive
+  the same execution status for these cases.
 - **Clean-install compatibility.** Runtime dependencies now pin the supported
   MCP SDK 1.x API (`mcp<2`) and declare the `defusedxml` parser imported by the
   SAML module, so a fresh wheel installation starts successfully instead of

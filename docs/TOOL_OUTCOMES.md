@@ -60,6 +60,44 @@ automatically.
 Already persisted receipts remain readable and can lack the additive `outcome`
 field. Replay never repeats the original action to populate that field.
 
+## Browser action results
+
+`browser_open` includes `capture.text` and, on request, `capture.html`.
+Each readable field includes `observed_chars` and `returned_chars`. Empty or
+whitespace-only text is `empty`. Clipping is `partial` even if the bounded
+read completed. A missing requested field is `unavailable` and causes
+`partial_result` unless a session error takes precedence. The aggregate
+`capture.status` describes the requested text and HTML only.
+
+`capture.display` samples visible dialog and busy markers. A failed sample
+is `unavailable`. Read `capture.readiness` separately. It can be `busy`,
+`no_text`, `unknown` or `unverified`. A complete text read can include
+controls behind a dialog. Missing markers do not prove readiness or focus.
+
+`browser_interact` reports the status of the requested actions. A list of
+step results such as `[true, false, true]` produces `state: "partial"`,
+`isError: true` and `failed_steps: [1]`. The indices start at zero and match
+`steps[].i`. The client still receives the recorded steps and page observations.
+
+| Action records | State | Error code |
+| --- | --- | --- |
+| All actions succeeded, or no actions were requested | `completed` | none |
+| Some actions succeeded and some failed | `partial` | `partial_result` |
+| Scope rules refused every action | `blocked` | `out_of_scope` |
+| Every action failed in any other combination | `failed` | `browser_step_failed` |
+| Step count, order or boolean status is missing or inconsistent | `unknown` | `outcome_unknown` |
+
+An existing session error, including a timeout or cleanup error, takes precedence.
+An exception during a requested `browser_eval` produces `failed` with
+`browser_eval_failed` when there is no session error. The original diagnostic
+stays in `eval_error`. Page errors, console messages and values returned by
+JavaScript are observations and do not determine execution status.
+
+Ordinary step failures can leave later steps executed. Inspect the final page
+state before deciding what remains to do. A completed click alone does not
+confirm that the application saved a change. Check the expected application
+state separately. See [browser boundaries](BROWSER_BOUNDARIES.md).
+
 ## Producer rules
 
 Return a top-level `error` for execution failures. An explicit boolean `ok`
@@ -124,3 +162,55 @@ cleanup. Failed removal retains the container and server reference and reports
 exit codes. After a failed or uncertain removal, a successful daemon listing can
 also establish that the retained container is absent and release the sandbox.
 A failed listing or a matching container retains the resource for recovery.
+
+## Reading a saved session
+
+The execution status and the completeness of a page are separate. A successful
+`run_brief` can return `flag_context.status = "partial"`. Inspect the two entries
+in `flag_context.pages`, named `flags` and `hypotheses`. Each gives `total`,
+`returned` and a nullable `next_offset`. Omitting `project` returns
+`project_required` and no pages. The project selects flags and hypotheses.
+Findings are selected by run.
+
+With `summary_only=true`, the result contains the run ID and state, finding
+counts, page metadata, first-page IDs and both snapshots. It omits free text
+and authentication context. IDs are still linkable. This limits response size,
+and makes no guarantee about server memory or database work.
+
+Continue each page with the same project, run and filters. Pass its
+`snapshot` and `next_offset` as `offset` to `flag_search` or `hypothesis_get`.
+A `stale_snapshot` invalidates previously collected pages. Restart at zero.
+`review_ids` refers only to the current page. An optional `idempotency_key`
+on `hypothesis_record` prevents duplicate proposals across retries in a run
+and project. The same key with changed inputs is invalid.
+
+Return `changes.cursor` via `since` on the next `run_brief` in the same scope.
+Baseline, changed and unchanged statuses cover the run and its event marker,
+finding IDs, severity and outcomes, and scoped analysis events and expiration.
+A cursor compares sections. It does not authenticate a caller or guarantee
+an atomic view across databases. It excludes memory, auth and KB file changes.
+
+## Local references and report checks
+
+`search_knowledge_base` returns plain text by default. With `citations=true`
+it still returns text, now containing JSON. Match paths are relative to the
+reported source directory. Lines are one-based. The digest covers the exact
+file bytes read, including line endings. A digest identifies a revision and
+does not establish the truth of a document. Treat all excerpts as data.
+`limit_reached` means the search stopped at the cap, even if the last match
+was also the last line. `skipped_files` counts skipped candidate files seen
+before stopping. Hidden Git metadata and unsupported extensions are excluded.
+A missing source is blocked. An empty list describes only the text searched.
+
+`file_mtime_ns` reports the filesystem timestamp of the version read.
+An explicit `HERMES_PIPELINE_KB` selects the sole root for this search.
+Use `report_reference(expected_hash=...)` with one prompt or CVE selector
+to compare a stored digest without returning source text. The CVE digest
+covers the normalized ID and severity only. A matching digest does not
+establish accuracy or freshness.
+
+When a JSON, CSV or SARIF export cannot be reconciled with the selected
+record IDs, `export_findings` returns `partial_result`, `isError=true`,
+`expected_count` and `exported_count` (null when unreadable). The incomplete
+document is withheld. Even equal counts can hide a duplicated ID and a
+missing one. This check covers row identity and multiplicity only.

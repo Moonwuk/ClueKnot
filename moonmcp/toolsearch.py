@@ -50,13 +50,38 @@ _QUERY_ALIASES = {
     "orçamento da execução": "run budget", "रन बजट": "run budget",
     "скриншот": "screenshot", "浏览器截图": "browser screenshot",
     "브라우저 스크린샷": "browser screenshot", "captura de tela": "screenshot",
-    "स्क्रीनशॉट": "screenshot", "сохранить наблюдение": "flag observation add",
+    "स्क्रीनशॉट": "screenshot",
     "гипотеза": "hypothesis", "假设": "hypothesis", "가설": "hypothesis",
     "hipótese": "hypothesis", "परिकल्पना": "hypothesis",
 }
 
 _STOP = {"the", "a", "an", "to", "for", "of", "and", "or", "with", "in", "is", "this", "tool", "tools"}
 _MUTATIONS = {"add", "remove", "exclude", "clear", "set", "configure", "start", "update", "usage", "record", "create", "delete"}
+
+
+# Require both a subject and an intent. Only suggest local record tools.
+# Do not expand individual words like "session", "record" or "report".
+_HANDOFF = {
+    "run_brief": (
+        {"run", "session", "запуск", "запуска", "запуску", "сессия", "сессию", "сессии"},
+        {"resume", "recover", "restore", "previous", "prior", "last", "earlier",
+         "продолжить", "возобновить", "предыдущий", "предыдущую", "предыдущего", "предыдущей",
+         "прошлый", "прошлую", "прошлой", "последний", "последнему", "вернуться"},
+    ),
+    "flag_record": (
+        {"observation", "bookmark", "наблюдение", "пометку", "метку", "закладку", "флаг"},
+        {"save", "record", "create", "add", "сохранить", "сохрани", "записать", "запиши",
+         "оставить", "оставь", "поставить", "поставь", "сделай", "добавить", "добавь"},
+    ),
+    "flag_search": (
+        {"bookmarks", "bookmarked", "закладки", "пометки", "метки", "флаги"},
+        {"find", "show", "search", "look", "list", "найти", "найди", "показать", "покажи", "список"},
+    ),
+    "export_findings": (
+        {"report", "findings", "verdict", "outcome", "отчета", "отчёта", "находок", "находкам"},
+        {"counts", "summary", "total", "сводка", "сводку", "итог", "итоги", "сколько"},
+    ),
+}
 
 
 def _normalize(text: str) -> str:
@@ -84,6 +109,12 @@ def _tokens(text: str) -> set[str]:
 def _query_tokens(query: str) -> set[str]:
     normal = _normalize(query)
     terms = _tokens(normal)
+    # Exact identifiers here do not introduce extra mutation tokens.
+    for name, (subjects, intents) in _HANDOFF.items():
+        if terms & subjects and terms & intents:
+            terms.add(name)
+            if name == "flag_record":
+                terms.add("bookmark")
     for phrase, expanded in _QUERY_ALIASES.items():
         cjk_phrase = any("CJK" in unicodedata.name(char, "") for char in phrase)
         for match in re.finditer(re.escape(phrase), normal):

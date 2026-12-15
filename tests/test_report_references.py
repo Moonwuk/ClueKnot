@@ -170,3 +170,34 @@ async def test_hidden_reference_reader_cannot_be_bypassed_by_prompt(tmp_path):
         await _error(client, "report_reference", prompt="report.md")
         prompt = await client.get_prompt("review_saved_report")
         assert "Private editorial note" not in str(prompt)
+
+
+async def test_status_only_comparison_and_missing_sources(tmp_path):
+    folder = tmp_path / "prompts"
+    folder.mkdir()
+    template = folder / "report-private.md"
+    template.write_bytes(b"Private draft")
+    with sqlite3.connect(tmp_path / "nuclei_index.sqlite3") as db:
+        db.execute("CREATE TABLE templates (id TEXT, severity TEXT, body TEXT)")
+        db.execute("INSERT INTO templates VALUES ('CVE-2099-0001','LOW','secret')")
+    db.close()
+    async with _session(tmp_path / "state", HERMES_PIPELINE_KB=str(tmp_path)) as client:
+        for selector, scope in [({"prompt": template.name}, "prompt_bytes"),
+                                ({"cve_id": "CVE-2099-0001"}, "cve_id_severity")]:
+            original = await _ok(client, "report_reference", **selector)
+            args = dict(**selector, expected_hash=original["content_hash"].upper())
+            assert await _ok(client, "report_reference", **args) == {
+                "status": "matches", "scope": scope, "trust": "untrusted"}
+            if "prompt" in selector:
+                template.write_bytes(b"Private revision")
+            else:
+                with sqlite3.connect(tmp_path / "nuclei_index.sqlite3") as db:
+                    db.execute("UPDATE templates SET severity='high'")
+                db.close()
+            assert await _ok(client, "report_reference", **args) == {
+                "status": "changed", "scope": scope, "trust": "untrusted"}
+            await _error(client, "report_reference", "invalid_input", **args, diagnose=True)
+        template.unlink()
+        await _error(client, "report_reference", "not_found", prompt=template.name, expected_hash="f" * 64)
+        await _error(client, "report_reference", "invalid_input", expected_hash="z" * 64, prompt=template.name)
+        await _error(client, "report_reference", "invalid_input", expected_hash="a" * 64)

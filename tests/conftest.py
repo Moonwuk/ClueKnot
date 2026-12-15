@@ -998,7 +998,11 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             self.send_response(404)
             self.end_headers()
             return
-        body = b"<html><head><title>Local</title></head><body>hello react-root</body></html>"
+        if self.path == "/editorial-display":
+            body = (b'<body><button>Background</button><dialog open>Draft</dialog>'
+                    b'<p aria-busy="true">Loading</p></body>')
+        else:
+            body = b"<html><head><title>Local</title></head><body>hello react-root</body></html>"
         self.send_response(200)
         self.send_header("Server", "nginx/1.25.1")
         self.send_header("X-Powered-By", "Express")

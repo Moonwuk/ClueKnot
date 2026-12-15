@@ -84,6 +84,24 @@ async def _install_scope_guard(context, scope_ok: Callable[[str], bool],
     return failures
 
 
+def _preview(value: str, limit: int) -> tuple[str, dict]:
+    kept = value[:max(0, limit)]
+    status = "partial" if len(kept) < len(value) else "complete" if value.strip() else "empty"
+    return kept, {"status": status, "observed_chars": len(value), "returned_chars": len(kept)}
+
+
+async def _page_indicators(page) -> dict:
+    """Only sample display hints. Neither a DOM node nor network idle proves visibility."""
+    try:
+        dialog = await page.locator(
+            'dialog[open]:visible, [role="dialog"]:visible, [aria-modal="true"]:visible'
+        ).count()
+        busy = await page.locator('[aria-busy="true"]:visible').count()
+    except Exception:
+        return {"status": "unavailable"}
+    return {"status": "sampled", "dialog_present": bool(dialog), "busy": bool(busy)}
+
+
 @dataclass
 class BrowserResult:
     url: str
@@ -96,6 +114,7 @@ class BrowserResult:
     console: list[dict] = field(default_factory=list)
     network: list[dict] = field(default_factory=list)
     page_errors: list[str] = field(default_factory=list)
+    capture: dict = field(default_factory=dict)
     eval_result: object = None
     eval_error: str | None = None
     error: str | None = None
@@ -205,14 +224,16 @@ async def browse(
                 result.eval_error = f"{type(exc).__name__}: {exc}"[:400]
         if capture_text:
             try:
-                result.text = (await page.inner_text("body"))[:max_chars]
+                result.text, result.capture["text"] = _preview(await page.inner_text("body"), max_chars)
             except Exception:
-                pass
+                result.capture["text"] = {"status": "unavailable"}
         if capture_html:
             try:
-                result.html = (await page.content())[:max_chars]
+                result.html, result.capture["html"] = _preview(await page.content(), max_chars)
             except Exception:
-                pass
+                result.capture["html"] = {"status": "unavailable"}
+        if capture_text and not script:
+            result.capture["display"] = await _page_indicators(page)
 
     try:
         await run_session(result, async_playwright, launch_kwargs, _operation, wall_timeout_ms)
@@ -247,6 +268,31 @@ class InteractResult:
     content_safety: dict = field(default_factory=dict)
     cleanup_confirmed: bool | None = None
     cleanup_error: str | None = None
+
+    def step_failure(self, requested: int) -> dict:
+        """Summarize driver-owned step outcomes without interpreting page data."""
+        if self.error:
+            # Keep session, policy and cleanup failures authoritative.
+            return {}
+        if len(self.steps) != requested or any(
+            step.get("i") != i or not isinstance(step.get("ok"), bool)
+            for i, step in enumerate(self.steps)
+        ):
+            return {"ok": False, "state": "unknown", "error": "outcome_unknown",
+                    "retryable": False, "detail": "Incomplete browser step records."}
+
+        failed = [i for i, step in enumerate(self.steps) if not step["ok"]]
+        if not failed:
+            return {}
+        if len(failed) < requested:
+            state, code = "partial", "partial_result"
+        elif all(step.get("error") == "out_of_scope" for step in self.steps):
+            state, code = "blocked", "out_of_scope"
+        else:
+            state, code = "failed", "browser_step_failed"
+        return {"ok": False, "state": state, "error": code, "retryable": False,
+                "failed_steps": failed,
+                "detail": f"{len(failed)} of {requested} browser actions failed at indices {failed}."}
 
 
 async def interact(

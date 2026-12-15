@@ -14,10 +14,12 @@ keep working regardless of which tree is current.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
 import sqlite3
+import stat
 import time
 from pathlib import Path
 from typing import Any
@@ -201,33 +203,51 @@ def _resolve_env_vars(value: str) -> str:
 
 def _grep_kb(source_dir: Path, keyword: str,
              max_matches: int = _MAX_MATCHES,
-             max_file_bytes: int = _MAX_FILE_BYTES) -> list[dict[str, Any]]:
-    """Recursive case-insensitive grep over .md/.txt/.toml/.json, capped."""
+             max_file_bytes: int = _MAX_FILE_BYTES, *,
+             citations: bool = False) -> tuple[list[dict[str, Any]], int]:
+    """Return bounded excerpts and the count of skipped candidate files."""
     kw = keyword.lower()
     results: list[dict[str, Any]] = []
+    skipped = 0
     for path in source_dir.rglob("*"):
-        if len(results) >= max_matches:
-            break
-        if path.name.startswith(".git"):
+        relative = path.relative_to(source_dir)
+        if any(part.startswith(".git") for part in relative.parts):
             continue
-        if not path.is_file() or not re.search(r"\.(md|txt|toml|json)$", path.name, re.I):
+        if not re.search(r"\.(md|txt|toml|json)$", path.name, re.I):
             continue
         try:
-            if path.stat().st_size > max_file_bytes:
+            if path.is_symlink() or not path.is_file() or path.stat().st_size > max_file_bytes:
+                skipped += 1
                 continue
-            content = path.read_text(encoding="utf-8", errors="ignore")
+            flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+            with os.fdopen(os.open(path, flags | getattr(os, "O_NONBLOCK", 0)), "rb") as stream:
+                before = os.fstat(stream.fileno())
+                if not stat.S_ISREG(before.st_mode):
+                    skipped += 1
+                    continue
+                raw = stream.read(max_file_bytes + 1)
+                after = os.fstat(stream.fileno())
+            if (len(raw) > max_file_bytes or before.st_size != len(raw)
+                    or after.st_size != len(raw) or before.st_mtime_ns != after.st_mtime_ns):
+                skipped += 1
+                continue
         except OSError:
+            skipped += 1
             continue
-        for i, line in enumerate(content.splitlines()):
-            if kw in line.lower():
-                results.append({
-                    "file": str(path.relative_to(source_dir)),
-                    "line": i + 1,
-                    "text": line.strip()[:300],
-                })
-                if len(results) >= max_matches:
-                    break
-    return results
+        digest = ""
+        for i, line in enumerate(raw.decode("utf-8", errors="ignore").splitlines(), 1):
+            if kw not in line.lower():
+                continue
+            excerpt = line.strip()
+            match: dict[str, Any] = {"file": relative.as_posix(), "line": i, "text": excerpt[:300]}
+            if citations:
+                digest = digest or hashlib.sha256(raw).hexdigest()
+                match.update(file_sha256=digest, file_mtime_ns=after.st_mtime_ns,
+                             excerpt_truncated=len(excerpt) > 300)
+            results.append(match)
+            if len(results) >= max_matches:
+                return results, skipped
+    return results, skipped
 
 
 def _fmt_report_line(entry: dict[str, Any]) -> str:
@@ -310,18 +330,30 @@ def list_report_categories() -> str:
     return ", ".join(sorted(REPORT_TYPE_MAP))
 
 
-def search_knowledge_base(source: str, keyword: str, limit: int = 20) -> str:
+def search_knowledge_base(source: str, keyword: str, limit: int = 20, *,
+                          citations: bool = False) -> str:
     dir_name = KB_SOURCES.get(source)
     if not dir_name:
         return TextFailure(f"Неизвестный источник \"{source}\". Доступные: "
                 f"{', '.join(KB_SOURCES)}", "invalid_input")
-    base = _first("knowledge_base")
-    if base is None:
+    configured = os.environ.get("HERMES_PIPELINE_KB", "").strip()
+    try:
+        base = Path(configured).expanduser() if configured else _first("knowledge_base")
+    except (ValueError, RuntimeError, OSError):
+        base = None
+    if base is None or (configured and not base.is_absolute()):
         return TextFailure("База знаний (knowledge_base/) не найдена.", "missing_dependency")
     source_dir = base / dir_name
-    if not source_dir.exists():
+    if not source_dir.is_dir() or source_dir.is_symlink():
         return TextFailure(f"Директория {dir_name} не найдена в базе знаний.", "missing_dependency")
-    matches = _grep_kb(source_dir, keyword, max_matches=limit)
+    if limit < 1 or (citations and limit > 100):
+        return TextFailure("Для citations нужно 1–100 результатов. Лимит должен быть положительным.",
+                           "invalid_input")
+    matches, skipped = _grep_kb(source_dir, keyword, max_matches=limit, citations=citations)
+    if citations:
+        return json.dumps({"source": source, "directory": dir_name, "trust": "untrusted",
+                           "matches": matches, "limit_reached": len(matches) == limit,
+                           "skipped_files": skipped}, ensure_ascii=False)
     if not matches:
         return f"Совпадений для \"{keyword}\" в {source} не найдено."
     # Node parity: paths relative to the knowledge_base root (dir_name/…).
