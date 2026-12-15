@@ -1,5 +1,6 @@
 """Curated security knowledge bases MoonMCP can serve to an agent.
 
-Currently: a structured injection knowledge base (patterns, root causes and
-detection signatures) exposed via tools and the ``injections://`` resource.
+The five bundled catalogs cover injections, techniques, vulnerabilities and
+root causes, privilege escalation, and WAFs. See validation.validate_all for
+the versioned contracts. Local editorial references live in report.references.
 """

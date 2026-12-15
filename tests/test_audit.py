@@ -33,6 +33,7 @@ def test_audit_log_records_and_persists(tmp_path):
     # JSONL persisted, one valid object per line
     lines = [json.loads(x) for x in open(path).read().splitlines()]
     assert len(lines) == 7 and all("ts" in ln and "event" in ln for ln in lines)
+    assert a.recent(0) == a.recent(-1) == []
 
 
 @pytest.mark.asyncio

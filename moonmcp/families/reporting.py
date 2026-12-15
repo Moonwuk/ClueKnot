@@ -13,6 +13,7 @@ from .. import metrics as metricsmod
 from .. import obsidian as obsidianmod
 from .. import strix_adapted as sa
 from ..context import AppContext, to_dict
+from ..report.privacy import counts_only, export_copy
 from ..reporting import format_sarif
 from ..scope import normalize_target
 from . import local_registration
@@ -47,15 +48,12 @@ def register(mcp: Any, safe_tool: Callable, get_context: Callable[[], AppContext
         if run_id:
             if not target_in_run(target, ctx.runs.get(run_id)["target"]):
                 raise ValueError("finding target must match its run target")
-        # Audit the recording of a finding — findings carry evidence/PII, and the
-        # evidentiary trail must show what was recorded, when, and at what severity.
-        # (Audit 2026-07-27, SV5: add_finding was the one evidence-bearing op with
-        # no audit trail.)
-        ctx.audit.record("add_finding", tool="add_finding", target=tgt,
-                         decision="record", severity=severity, title=title[:120])
         f = ctx.findings.add(target=tgt, severity=severity, title=title,
                              detail=detail, evidence=evidence, type=type, source="manual",
                              created_at=ts, run_id=run_id or None)
+        # Refer to the durable row without copying free text into a second log.
+        ctx.audit.record("add_finding", tool="add_finding", finding_id=f.id,
+                         decision="record", severity=f.severity)
         # Mirror into the shared persistent memory hub as a CURATED item — a finding
         # is an asserted conclusion, not raw scraped content.
         mid = ctx.memory.add(kind="finding", title=title, body=(detail or evidence or ""),
@@ -241,7 +239,7 @@ def register(mcp: Any, safe_tool: Callable, get_context: Callable[[], AppContext
         )
         if dedupe:
             manifest["duplicates_folded"] = len(rows) - len(src)
-        ctx.audit.record("export_obsidian", tool="export_obsidian", target=root, decision="write")
+        ctx.audit.record("export_obsidian", tool="export_obsidian", count=len(findings), decision="write")
         return manifest
 
     @local
@@ -272,27 +270,35 @@ def register(mcp: Any, safe_tool: Callable, get_context: Callable[[], AppContext
                               severity: str | None = None,
                               enhanced: bool = True, run_id: str | None = None,
                               project: str = "") -> dict:
-        """Export saved findings offline as json, csv or sarif (enhanced by default).
+        """Export counts only (summary), or masked copies as json, csv or sarif.
 
-        Same selection and verdicts as list_findings. Filter by target, severity
+        Use summary to exclude all free text. Masking is best effort. Evidence
+        previews are capped at 2000 characters. Filter by target, severity
         or run_id. Set project to include its flag references on the selected rows.
         """
 
         ctx = get_context()
         fmt = format.strip().lower()
+        if fmt not in {"summary", "json", "csv", "sarif"}:
+            return {"error": "invalid_input", "detail": "Expected summary, json, csv or sarif"}
+        result: dict[str, Any]
         data = ctx.finding_view(target, severity, run_id=run_id, project=project)
         findings = data["findings"]
-        if fmt == "json":
-            return {"format": "json", **data}
-        if fmt == "csv":
-            return {"format": "csv", "count": len(findings),
-                    "csv": sa.render_findings_csv(findings, metadata=True)}
-        if fmt == "sarif":
+        if fmt == "summary":
+            result = {"format": "summary", "summary": counts_only(findings)}
+        elif fmt == "json":
+            result = {"format": "json", **export_copy(data)}
+        elif fmt == "csv":
+            result = {"format": "csv", "count": len(findings),
+                      "csv": sa.render_findings_csv(findings, metadata=True)}
+        else:
             if enhanced:
                 sarif_doc = sa.format_sarif_enhanced(findings, version=__version__)
             else:
                 sarif_doc = format_sarif(findings, version=__version__)
-            return {"format": "sarif", "enhanced": enhanced, "sarif": sarif_doc}
-        return {"error": "invalid_input", "detail": f"unknown format '{format}' (use sarif or json)"}
+            result = {"format": "sarif", "enhanced": enhanced, "sarif": sarif_doc}
+        ctx.audit.record("export_findings", tool="export_findings", format=fmt,
+                         decision="export", count=len(findings))
+        return result
 
     return exported

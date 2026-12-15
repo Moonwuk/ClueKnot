@@ -141,6 +141,7 @@ def main(argv: list[str] | None = None) -> int:
         from .context import build_context
         from .external import cli
         from .net import dns as dnsmod
+        from .report.references import diagnose
 
         ctx = build_context()
         report = {
@@ -149,6 +150,7 @@ def main(argv: list[str] | None = None) -> int:
             "scope_enforced": ctx.settings.enforce_scope,
             "intrusive_allowed": ctx.settings.allow_intrusive,
             "dnspython": dnsmod.dnspython_available(),
+            "report_references": diagnose(),
             "external_tools": {k: v["available"] for k, v in cli.detect_tools().items()},
         }
         print(json.dumps(report, indent=2))

@@ -3,6 +3,8 @@
 import hashlib
 import json
 import sqlite3
+import subprocess
+import sys
 
 import pytest
 
@@ -77,6 +79,48 @@ def test_explicit_report_root_is_exclusive_and_handles_unicode(monkeypatch, loca
     assert references.lookup(cve_id="CVE-2099-0001")["severity"] == "unknown"
 
 
+def test_diagnostics_distinguish_empty_broken_and_incomplete_sources(local_root):
+    assert references.diagnose()["index"] == "absent"
+    folder = local_root / "prompts"
+    folder.mkdir(parents=True)
+    index = local_root / "nuclei_index.sqlite3"
+    index.write_bytes(b"not an index")
+    assert references.diagnose()["index"] == "unavailable"
+    assert references.diagnose()["prompts"] == "no_matches"
+    index.unlink()
+    db = sqlite3.connect(index)
+    db.execute("CREATE TABLE templates(id TEXT)")
+    assert references.diagnose()["index"] == "unavailable"
+    db.execute("ALTER TABLE templates ADD COLUMN severity TEXT")
+    db.close()
+    (folder / "report-private.md").write_bytes(b"\xff")
+    (folder / "report.txt").write_bytes(b" ")
+    assert references.diagnose()["prompts"] == "unavailable"
+    (folder / "отчет.md").write_text("private", encoding="utf-8")
+    assert references.diagnose() == {"index": "empty", "prompts": "partial",
+                                     "checked": 3, "readable": 1, "truncated": False}
+    for number in range(60):
+        (folder / f"report-{number}.md").write_text("valid", encoding="utf-8")
+    results = references.diagnose()
+    assert results["checked"] == 50 and results["truncated"] is True
+    assert "private" not in str(results)
+
+
+def test_check_entry_point_has_no_reference_names_or_content(tmp_path, monkeypatch):
+    root = tmp_path / "private-kb"
+    folder = root / "prompts"
+    folder.mkdir(parents=True)
+    (folder / "report-confidential.md").write_text("private fixture", encoding="utf-8")
+    monkeypatch.setenv("HERMES_PIPELINE_KB", str(root))
+    monkeypatch.setenv("MOONMCP_STATE_DIR", str(tmp_path / "state"))
+    process = subprocess.run([sys.executable, "-m", "moonmcp", "--check"], capture_output=True,
+                             text=True, timeout=30, check=True)
+    assert json.loads(process.stdout)["report_references"] == {
+        "index": "absent", "prompts": "readable", "checked": 1, "readable": 1, "truncated": False}
+    for private in ("private-kb", "report-confidential", "private fixture"):
+        assert private not in process.stdout + process.stderr
+
+
 async def test_mcp_auto_discovers_references_without_injecting_them_into_prompts(tmp_path):
     kb = tmp_path / "hermes_pipeline" / "knowledge_base"
     folder = kb / "prompts"
@@ -96,6 +140,10 @@ async def test_mcp_auto_discovers_references_without_injecting_them_into_prompts
         brief = await _ok(client, "server_status")
         sources = brief["capabilities"]["report_references"]
         assert sources == {"prompt_directory": True, "cve_index": True}
+        assert await _ok(client, "report_reference", diagnose=True) == {
+            "index": "compatible_schema", "prompts": "readable",
+            "checked": 1, "readable": 1, "truncated": False}
+        await _error(client, "report_reference", "invalid_input", diagnose=True, prompt="отчёт.md")
         listing = await _ok(client, "report_reference")
         assert listing["report_prompts"] == ["отчёт.md"]
         assert str(tmp_path) not in json.dumps(listing) and "formatting_only" not in str(listing)

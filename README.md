@@ -86,6 +86,13 @@ memory content (`trust`) are independent. Legacy memory notes without a finding 
 available in host history. `export_findings(format="csv")` includes verdicts and run IDs.
 `export_csv` retains its original six columns.
 
+Use `export_findings(format="summary", run_id=...)` for counts by severity and
+verdict without free text, IDs or locations. For detailed exports MoonMCP masks
+common credentials and email addresses and limits evidence to 2,000 characters
+including a truncation marker. Review the copy before sharing. Local storage,
+`list_findings`, history and memory may still contain the original sensitive data.
+Use a fresh destination for Obsidian exports. Earlier files are left in place.
+
 Use the `subject` returned by a saved row. In `memory_graph`, copy `src_subject`
 or `dst_subject` for bookmarks. The original graph keys use memory row numbers.
 For multiple pages of flags, pass the first page's `snapshot` along with each
@@ -100,6 +107,10 @@ Hosts that only expose tools can use `report_reference()` to list editorial
 templates and check for a local CVE index. Choose one filename via `prompt` or
 request the catalog severity of an already cited identifier via `cve_id`.
 This is a local reference check. It cannot establish applicability.
+
+Use `report_reference(diagnose=true)` or the `report_references` section of
+`moonmcp --check` to check template readability and SQLite schema compatibility
+without disclosing file names or content. The server checks its own filesystem.
 
 By default the reader checks the deployed and Desktop copies of `hermes_pipeline`
 under the server user's home. It looks for `knowledge_base/prompts`, then
@@ -180,7 +191,8 @@ Merging a roadmap does not implement its features.
 Technical and operating references:
 
 - [Research harness: positioning, architecture and delivery roadmap](docs/RESEARCH_HARNESS_ROADMAP.md)
-- [Roadmap implementation status (2026-10-21)](docs/ROADMAP_STATUS_2026-10-21.md)
+- [Roadmap status and client handoff checks (2026-12-15, RU)](docs/ROADMAP_STATUS_2026-12-15.md)
+- [Earlier implementation audit (2026-10-21)](docs/ROADMAP_STATUS_2026-10-21.md)
 - [Implementation priorities and discovery-plan index](docs/IMPLEMENTATION_PRIORITIES.md)
 - [Artifact reconnaissance roadmap: OCI layers, GitLab acquisition and Android analysis](docs/ARTIFACT_RECON_ROADMAP.md)
 - [Capability audit and roadmap reconciliation (2026-10-15)](docs/CAPABILITY_AUDIT_2026-10-15.md)

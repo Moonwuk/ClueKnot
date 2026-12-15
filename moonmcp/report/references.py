@@ -6,6 +6,9 @@ import hashlib
 import os
 import re
 import sqlite3
+import stat
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 from .. import pipeline
@@ -68,8 +71,11 @@ def _read_prompt(folder: Path, name: str) -> dict:
     if path.is_symlink() or not path.is_file():
         return {"error": "not_found", "detail": "Report prompt unavailable"}
     # Do not follow a substituted final symlink on platforms supporting O_NOFOLLOW.
-    fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0))
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+    fd = os.open(path, flags | getattr(os, "O_NONBLOCK", 0))
     with os.fdopen(fd, "rb") as stream:
+        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+            raise ValueError("Expected a regular report file")
         raw = stream.read(_MAX_BYTES + 1)
     if len(raw) > _MAX_BYTES or b"\0" in raw:
         raise ValueError("Expected a UTF-8 report template up to 16 KiB")
@@ -77,19 +83,63 @@ def _read_prompt(folder: Path, name: str) -> dict:
             "trust": "untrusted", "text": raw.decode("utf-8-sig")}
 
 
-def _cve_metadata(index: Path, key: str) -> dict:
-    if not _CVE.fullmatch(key):
-        raise ValueError("Expected an exact CVE identifier")
+@contextmanager
+def _read_index(index: Path) -> Iterator[sqlite3.Connection]:
     conn = sqlite3.connect(index.resolve().as_uri() + "?mode=ro", uri=True, timeout=1)
     try:
         conn.execute("PRAGMA query_only=ON")
         conn.execute("PRAGMA trusted_schema=OFF")
         conn.set_progress_handler(lambda: 1, 1_000_000)
+        yield conn
+    finally:
+        conn.close()
+
+
+def diagnose() -> dict:
+    """Bounded local compatibility check. Do not return paths, names or index values."""
+    result = {"prompts": "absent", "index": "absent", "checked": 0, "readable": 0,
+              "truncated": False}
+    try:
+        folder, index = _sources()
+    except (OSError, RuntimeError, ValueError):
+        return {**result, "prompts": "unavailable", "index": "unavailable"}
+    if folder:
+        try:
+            catalog = _prompt_catalog(folder)
+            names = catalog["report_prompts"]
+            readable = 0
+            for name in names:
+                try:
+                    if _read_prompt(folder, name).get("text", "").strip():
+                        readable += 1
+                except (OSError, ValueError):
+                    continue
+            result.update(checked=len(names), readable=readable, truncated=catalog["truncated"])
+            if names:
+                result["prompts"] = ("readable" if readable == len(names)
+                                     else "partial" if readable else "unavailable")
+            else:
+                result["prompts"] = "incomplete" if catalog["truncated"] else "no_matches"
+        except OSError:
+            result["prompts"] = "unavailable"
+    if index:
+        try:
+            with _read_index(index) as conn:
+                # Resolve both required columns without retrieving any row contents.
+                row = conn.execute("SELECT id IS NULL, severity IS NULL FROM templates LIMIT 1").fetchone()
+                result["index"] = "empty" if row is None else "compatible_schema"
+        except (sqlite3.Error, OSError, RuntimeError, ValueError):
+            result["index"] = "unavailable"
+    return result
+
+
+def _cve_metadata(index: Path, key: str) -> dict:
+    if not _CVE.fullmatch(key):
+        raise ValueError("Expected an exact CVE identifier")
+    with _read_index(index) as conn:
         # No template bodies, free text, URLs, signatures or matching logic.
         rows = conn.execute("""SELECT DISTINCT lower(substr(severity,1,16))
             FROM templates WHERE id=? LIMIT 2""", (key,)).fetchall()
-    finally:
-        conn.close()
     if not rows:
         return {"error": "not_found", "detail": "No exact ID in this local index"}
     severity = rows[0][0] if len(rows) == 1 else None

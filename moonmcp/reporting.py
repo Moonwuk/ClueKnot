@@ -9,10 +9,12 @@ from __future__ import annotations
 import os
 from typing import Any
 
+from .report.privacy import export_copy
+
 # The tool name published in SARIF `driver.name` and the report footer. Default
 # is "MoonMCP" but is overridable via MOONMCP_TOOL_NAME so an operator who does
 # not want to advertise the tool in reports submitted to a program can rename
-# it (or blank it) without code changes (audit 2026-07-27, debt #6).
+# it without code changes. Empty values fall back to a non-empty SARIF name.
 TOOL_NAME = os.environ.get("MOONMCP_TOOL_NAME", "MoonMCP") or "MoonMCP"
 
 _SEV_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -48,7 +50,8 @@ def format_sarif(findings: list[dict], *, version: str = "0.0.0") -> dict:
 
     rules: dict[str, dict] = {}
     results: list[dict] = []
-    for f in findings:
+    for row in findings:
+        f = export_copy(row)
         rule_id = _slug(f.get("type") or f.get("title") or "finding")
         if rule_id not in rules:
             rules[rule_id] = {
@@ -70,7 +73,7 @@ def format_sarif(findings: list[dict], *, version: str = "0.0.0") -> dict:
             "properties": {"severity": sev, "moonmcp": finding_metadata(f)},
         }
         if f.get("evidence"):
-            result["properties"]["evidence"] = str(f["evidence"])[:2000]
+            result["properties"]["evidence"] = f["evidence"]
         results.append(result)
     return {
         "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
@@ -78,7 +81,6 @@ def format_sarif(findings: list[dict], *, version: str = "0.0.0") -> dict:
         "runs": [{
             "tool": {"driver": {
                 "name": TOOL_NAME,
-                "informationUri": "",
                 "version": version,
                 "rules": list(rules.values()),
             }},
@@ -88,6 +90,7 @@ def format_sarif(findings: list[dict], *, version: str = "0.0.0") -> dict:
 
 
 def format_markdown(report: dict, *, generated_at: str | None = None) -> str:
+    report = export_copy(report)
     target = report.get("target", "?")
     lines: list[str] = [f"# {TOOL_NAME} recon report — `{target}`", ""]
     if generated_at:
@@ -136,7 +139,7 @@ def format_markdown(report: dict, *, generated_at: str | None = None) -> str:
             if f.get("detail"):
                 lines.append(f"{f['detail']}")
             if f.get("evidence"):
-                lines.append(f"> {f['evidence']}")
+                lines.extend(f"> {line}" for line in f["evidence"].splitlines())
             lines.append("")
 
     if not findings and not surface and not grades:
