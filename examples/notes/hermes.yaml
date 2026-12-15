@@ -1,0 +1,39 @@
+# Merge only the local services you use. Replace the example paths first.
+mcp_servers:
+  notebook:
+    command: /absolute/bin/moonmcp
+    env:
+      MOONMCP_NOTES_DIR: /absolute/Atlas
+      HERMES_PIPELINE_KB: /absolute/editorial-kb
+      MOONMCP_EXPOSE_TOOLS: search_knowledge_base,report_reference
+    tools:
+      include: [search_knowledge_base, report_reference]
+      resources: false
+      prompts: false
+  links:
+    command: /absolute/bin/graphify-mcp
+    args: [--graph, /absolute/snapshots/graph.json]
+    env:
+      GRAPHIFY_QUERY_LOG_DISABLE: "1"
+    tools:
+      include: [graph_stats, get_neighbors, shortest_path]
+      resources: false
+      prompts: false
+  pages:
+    command: /absolute/bin/codebase-memory-mcp
+    args: ["--ui=false"]
+    env:
+      CBM_CACHE_DIR: /absolute/editorial-index
+    tools:
+      include: [search_code, get_file_outline]
+      resources: false
+      prompts: false
+  decisions:
+    command: /absolute/bin/engram
+    args: [mcp, --project, atlas, "--tools=mem_search,mem_get_observation"]
+    env:
+      ENGRAM_DATA_DIR: /absolute/editorial-decisions
+    tools:
+      include: [mem_search, mem_get_observation]
+      resources: false
+      prompts: false

@@ -95,7 +95,16 @@ verdict without free text, IDs or locations. For detailed exports MoonMCP masks
 common credentials and email addresses and limits evidence to 2,000 characters
 including a truncation marker. Review the copy before sharing. Local storage,
 `list_findings`, history and memory may still contain the original sensitive data.
-Use a fresh destination for Obsidian exports. Earlier files are left in place.
+Use a new or empty destination for each Obsidian export. Nonempty destinations are rejected.
+
+### Editable Markdown notes
+
+Set `MOONMCP_NOTES_DIR` to a dedicated absolute folder of shareable notes.
+Use `search_knowledge_base(source="obsidian", keyword="edition", citations=true)`.
+Save the returned `ref` and `file_sha256` as the evidence locator and content hash.
+A changed or missing cited document triggers review. No personal vault is
+discovered automatically. [Local examples and optional Graphify snapshots](docs/NOTE_MEMORY.md)
+cover Hermes, OpenCode, Codebase Memory and Engram.
 
 Use the `subject` returned by a saved row. In `memory_graph`, copy `src_subject`
 or `dst_subject` for bookmarks. The original graph keys use memory row numbers.

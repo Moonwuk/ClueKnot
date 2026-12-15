@@ -11,7 +11,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-from .. import pipeline
+from .. import note_sources, pipeline
 
 _MAX_BYTES = 16_384
 _MAX_FILES = 50
@@ -168,10 +168,18 @@ def lookup(prompt: str = "", cve_id: str = "") -> dict:
         return {"error": "reference_unavailable", "detail": "Unreadable or incompatible local reference"}
 
 
-def verify(expected_hash: str, *, prompt: str = "", cve_id: str = "") -> dict:
+def verify(expected_hash: str, *, prompt: str = "", cve_id: str = "", note: str = "") -> dict:
     """Compare one saved reference without disclosing the source text or its location."""
-    if not re.fullmatch(r"[a-fA-F0-9]{64}", expected_hash) or not (prompt or cve_id):
+    if not re.fullmatch(r"[a-fA-F0-9]{64}", expected_hash) or sum(map(bool, (prompt, cve_id, note))) != 1:
         raise ValueError("Provide one reference and a 64-digit SHA-256 hash")
+    if note:
+        if not note_sources.parse(note):
+            raise ValueError("Select an exact Markdown ref from a local citation")
+        digest = pipeline.note_version(note)
+        if digest is None:
+            return {"error": "reference_unavailable", "detail": "Note unavailable"}
+        return {"status": "matches" if digest == expected_hash.lower() else "changed",
+                "scope": "note_bytes", "trust": "untrusted"}
     current = lookup(prompt, cve_id)
     if "error" in current:
         return current
@@ -180,7 +188,9 @@ def verify(expected_hash: str, *, prompt: str = "", cve_id: str = "") -> dict:
 
 
 def selector(ref: str) -> dict[str, str] | None:
-    """Only reopen exact locators issued by lookup. Never treat a free-form ref as a path."""
+    """Only reopen recognized locators. Never treat a free-form ref as a path."""
+    if note_sources.parse(ref):
+        return {"note": ref}
     prefix, _, name = ref.partition("/")
     if prefix == "prompts" and _NAME.fullmatch(name):
         return {"prompt": name}
@@ -193,8 +203,9 @@ def selector(ref: str) -> dict[str, str] | None:
 class SourceChecks:
     """Bounded, per-read cache. Retain only digests, including failed lookups."""
 
-    def __init__(self, enabled: bool) -> None:
+    def __init__(self, enabled: bool, *, notes_enabled: bool = True) -> None:
         self.enabled = enabled
+        self.notes_enabled = notes_enabled
         self.digests: dict[str, str | None] = {}
 
     def review(self, evidence: list[dict]) -> dict:
@@ -205,14 +216,16 @@ class SourceChecks:
             args = selector(ref) if expected else None
             if not args:
                 continue
-            if self.enabled and ref not in self.digests and len(self.digests) < 32:
+            enabled = self.enabled and ("note" not in args or self.notes_enabled)
+            if enabled and ref not in self.digests and len(self.digests) < 32:
                 try:
-                    self.digests[ref] = lookup(**args).get("content_hash")
+                    self.digests[ref] = (pipeline.note_version(ref) if "note" in args
+                                         else lookup(**args).get("content_hash"))
                 except ValueError:
                     self.digests[ref] = None
             digest = self.digests.get(ref)
             status = "unknown" if not digest else "matches" if digest == expected else "changed"
-            reason = ("disabled" if not self.enabled else
+            reason = ("disabled" if not enabled else
                       "budget_exhausted" if ref not in self.digests else "unavailable")
             checks.append({**({"reason": reason} if not digest else {}), "index": i, "role": item.get("role", "fact"),
                            "status": status, "current_hash": digest})

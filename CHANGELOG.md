@@ -5,6 +5,15 @@ All notable changes to MoonMCP are documented here. The format loosely follows
 
 ## [Unreleased]
 
+### Changed
+- Refuse nonempty Obsidian export destinations. Preserve provenance and
+  supply the Graphify confidence field on exported links.
+- Recheck hashed Markdown citations from `writeups` and the opt-in
+  `MOONMCP_NOTES_DIR` folder. Missing or changed dependencies require review.
+  Existing hashed `writeups/file.md#L1` references participate on upgrade.
+- Add an optional offline Graphify snapshot command and
+  [read-only client examples](docs/NOTE_MEMORY.md) for editorial notes.
+
 ## [0.2.0rc2]
 
 ### Changed

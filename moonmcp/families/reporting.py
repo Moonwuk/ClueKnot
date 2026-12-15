@@ -225,7 +225,8 @@ def register(mcp: Any, safe_tool: Callable, get_context: Callable[[], AppContext
         (NetworkX node-link, provenance-tagged edges) and a `GRAPH_REPORT.md`
         ("god nodes"). By default `dedupe` collapses duplicate findings first so the
         graph stays clean. Filter by run_id and pass project to include its flags. Writes to
-        `out_dir` (or MOONMCP_VAULT_DIR, else ./moonmcp-vault); pure files, no network.
+        an empty or new `out_dir` (or MOONMCP_VAULT_DIR, else ./moonmcp-vault).
+        Choose a new folder for each snapshot. Local files only.
         """
 
         import os
