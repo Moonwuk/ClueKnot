@@ -5877,7 +5877,6 @@ async def detect_prompt_injection(target: str) -> dict:
     defence the retired hermes-pipeline server shipped.
     """
 
-    import re as _re
     from .pi_scan import scan_text
     ctx = get_context()
     target = target.strip()

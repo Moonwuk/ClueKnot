@@ -491,7 +491,7 @@ def load_persisted_scope(path: str | None) -> dict | None:
     return {"allow": allow, "deny": deny}
 
 
-def apply_persisted_scope(scope: "ScopeManager", path: str | None) -> bool:
+def apply_persisted_scope(scope: ScopeManager, path: str | None) -> bool:
     """Re-add persisted runtime scope entries to *scope*; fail-safe."""
     if not path:
         return False
