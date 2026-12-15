@@ -1,0 +1,13 @@
+# Read-only local notebook. Use an existing editorial state directory.
+mcp_servers:
+  notebook:
+    command: /absolute/bin/python
+    args: ["-m", "moonmcp.note_card"]
+    env:
+      MOONMCP_STATE_DIR: /absolute/Atlas-state
+      MOONMCP_NOTES_DIR: /absolute/Atlas
+      MOONMCP_NOTES_PROJECT: Atlas
+    tools:
+      include: [note_card]
+      resources: false
+      prompts: false

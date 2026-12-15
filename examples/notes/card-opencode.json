@@ -1,0 +1,18 @@
+{
+  "mcp": {
+    "notebook": {
+      "type": "local",
+      "command": ["/absolute/bin/python", "-m", "moonmcp.note_card"],
+      "environment": {
+        "MOONMCP_STATE_DIR": "/absolute/Atlas-state",
+        "MOONMCP_NOTES_DIR": "/absolute/Atlas",
+        "MOONMCP_NOTES_PROJECT": "Atlas"
+      },
+      "timeout": 30000
+    }
+  },
+  "permission": {
+    "notebook_*": "deny",
+    "notebook_note_card": "allow"
+  }
+}
