@@ -14,6 +14,7 @@ from moonmcp.outcomes import RESULT_META, TextFailure, envelope, failure, outcom
 @pytest.mark.parametrize("payload", [
     {"verdict": "unconfirmed", "confirmed": False},
     {"success": False, "observations": [{"error": "endpoint unavailable"}]},
+    {"steps": [{"ok": False, "error": "quoted observation"}]},
     {"state": "failed", "id": "queried-run"},
     {"state": "unknown", "observation": "hypothesis status"},
     {"available": False},

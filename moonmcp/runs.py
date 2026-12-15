@@ -751,6 +751,12 @@ class RunStore:
                 "limitations": json.loads(completion[0])["limitations"] if completion else [],
                 "recovery": "Unknown invocation outcomes require reconciliation; never auto replay."}
 
+    def last_event_id(self, run_id: str) -> int:
+        """Return a change marker without loading potentially large event payloads."""
+        with self._lock:
+            return self._db.execute("SELECT COALESCE(MAX(id),0) FROM run_events WHERE run_id=?",
+                                    (run_id,)).fetchone()[0]
+
     def events(self, run_id: str, *, limit: int = 100) -> list[dict]:
         self.get(run_id)
         with self._lock:

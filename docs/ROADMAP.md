@@ -2,6 +2,8 @@
 
 > [December 2026 status and evidence](ROADMAP_STATUS_2026-12-15.md) · See the current boundaries for saved records, local references and client handoff.
 
+See the [local document comparison](DOCUMENT_COMPARISON.md) for a reproducible check of MCP delivery and model interpretation.
+
 For the dated source-based reconciliation of delivered work and open acceptance
 requirements, see [implementation status (2026-10-21)](ROADMAP_STATUS_2026-10-21.md).
 Historical phase labels below do not certify that an entire phase is complete.

@@ -166,3 +166,14 @@ def lookup(prompt: str = "", cve_id: str = "") -> dict:
                 **(_prompt_catalog(folder) if folder else {"report_prompts": [], "truncated": False})}
     except (OSError, sqlite3.Error, UnicodeError, RuntimeError):
         return {"error": "reference_unavailable", "detail": "Unreadable or incompatible local reference"}
+
+
+def verify(expected_hash: str, *, prompt: str = "", cve_id: str = "") -> dict:
+    """Compare one saved reference without disclosing the source text or its location."""
+    if not re.fullmatch(r"[a-fA-F0-9]{64}", expected_hash) or not (prompt or cve_id):
+        raise ValueError("Provide one reference and a 64-digit SHA-256 hash")
+    current = lookup(prompt, cve_id)
+    if "error" in current:
+        return current
+    return {"status": "matches" if current["content_hash"] == expected_hash.lower() else "changed",
+            "scope": "prompt_bytes" if prompt else "cve_id_severity", "trust": "untrusted"}

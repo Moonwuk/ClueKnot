@@ -14,6 +14,8 @@ import re
 import sqlite3
 import threading
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
@@ -174,6 +176,11 @@ CREATE TABLE IF NOT EXISTS analysis_hypotheses (
     created_at TEXT NOT NULL, updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS hypothesis_target ON analysis_hypotheses(project,target_key,created_at);
+CREATE TABLE IF NOT EXISTS hypothesis_requests (
+    project TEXT NOT NULL, run_id TEXT NOT NULL, key_hash TEXT NOT NULL,
+    input_hash TEXT NOT NULL, hypothesis_id TEXT NOT NULL REFERENCES analysis_hypotheses(id),
+    PRIMARY KEY(project,run_id,key_hash)
+);
 CREATE TABLE IF NOT EXISTS hypothesis_flags (
     hypothesis_id TEXT NOT NULL REFERENCES analysis_hypotheses(id),
     flag_id TEXT NOT NULL REFERENCES observation_flags(id),
@@ -186,6 +193,8 @@ CREATE TABLE IF NOT EXISTS analysis_events (
 );
 CREATE INDEX IF NOT EXISTS analysis_event_object ON analysis_events(project,object_id,id);
 CREATE INDEX IF NOT EXISTS analysis_event_project ON analysis_events(project,id);
+CREATE INDEX IF NOT EXISTS flags_run ON observation_flags(project,run_id);
+CREATE INDEX IF NOT EXISTS hypotheses_run ON analysis_hypotheses(project,run_id);
 CREATE INDEX IF NOT EXISTS flags_expiration ON observation_flags(project,expires_at);
 """
 
@@ -308,12 +317,54 @@ class FlagStore:
                 "SELECT id,kind,detail,created_at FROM analysis_events WHERE project=? AND object_id=? ORDER BY id",
                 (project, object_id))]
 
+    @contextmanager
+    def _page_read(self) -> Iterator[None]:
+        """Pin related SELECTs, including both pages of a brief, to one SQLite view."""
+        with self._lock:
+            if self._db.in_transaction:
+                yield
+            else:
+                with self._db:
+                    self._db.execute("BEGIN")
+                    yield
+
+    def _snapshot(self, project: str, now: str, filters: list) -> str:
+        latest = self._db.execute(
+            "SELECT id,object_id FROM analysis_events WHERE project=? ORDER BY id DESC LIMIT 1",
+            (project,)).fetchone()
+        expired = self._db.execute(
+            "SELECT MAX(expires_at) FROM observation_flags WHERE project=? AND expires_at<=?",
+            (project, now)).fetchone()[0]
+        version = [project, *filters, list(latest) if latest else None, expired]
+        return hashlib.sha256(_json(version).encode()).hexdigest()
+
+    @staticmethod
+    def _stale_snapshot() -> dict:
+        return {"error": "stale_snapshot", "detail": "Project data or filters changed.",
+                "recovery": "Discard previous pages and restart at offset 0 without snapshot."}
+
+    def _activity(self, project: str, run_id: str, now: str) -> tuple:
+        """Events and expired observations that affect this run, including linked support."""
+        row = self._db.execute("""
+            WITH selected(id) AS (
+                SELECT id FROM analysis_hypotheses WHERE project=? AND run_id=?
+            ), tracked(id) AS (
+                SELECT id FROM observation_flags WHERE project=? AND run_id=?
+                UNION SELECT flag_id FROM hypothesis_flags WHERE hypothesis_id IN selected
+                UNION SELECT id FROM selected
+            )
+            SELECT (SELECT MAX(id) FROM analysis_events WHERE project=? AND object_id IN tracked),
+                   (SELECT MAX(expires_at) FROM observation_flags
+                    WHERE id IN tracked AND expires_at<>'' AND expires_at<=?)
+        """, (project, run_id, project, run_id, project, now)).fetchone()
+        return tuple(row)
+
     def query(self, project: str, *, target: str = "", query: str = "", status: str = "",
               run_id: str = "", limit: int = 20, offset: int = 0, subject: str = "",
-              exact_target: bool = False, snapshot: str = "") -> dict:
+              exact_target: bool = False, snapshot: str = "", _at: str = "") -> dict:
         """One consistent page. A changed project or filter invalidates a supplied token."""
         project = _text(project, "project", 300)
-        now = _now()
+        now = _at or _now()
         if status and status not in FLAG_STATES:
             raise ValueError("invalid flag status")
         if not 1 <= limit <= 100 or not 0 <= offset <= 100000:
@@ -346,22 +397,10 @@ class FlagStore:
             conditions.append("search_text LIKE ? ESCAPE '\\'")
             args.append("%" + term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%")
         where = " AND ".join(conditions)
-        with self._lock, self._db:
-            # A second process can write between SELECTs. Pin the version, count,
-            # requested IDs and their active marks to a single SQLite read.
-            self._db.execute("BEGIN")
-            latest = self._db.execute(
-                "SELECT id,object_id FROM analysis_events WHERE project=? ORDER BY id DESC LIMIT 1",
-                (project,)).fetchone()
-            expired = self._db.execute(
-                "SELECT MAX(expires_at) FROM observation_flags WHERE project=? AND expires_at<=?",
-                (project, now)).fetchone()[0]
-            version = [project, target, query, status, run_id, subject, exact_target,
-                       list(latest) if latest else None, expired]
-            token = hashlib.sha256(_json(version).encode()).hexdigest()
+        with self._page_read():
+            token = self._snapshot(project, now, [target, query, status, run_id, subject, exact_target])
             if snapshot and snapshot != token:
-                return {"error": "stale_snapshot", "detail": "Project data or filters changed.",
-                        "recovery": "Discard previous pages and restart at offset 0 without snapshot."}
+                return self._stale_snapshot()
             total = self._db.execute(f"SELECT COUNT(*) FROM observation_flags WHERE {where}", args).fetchone()[0]
             rows = self._db.execute(
                 f"SELECT id FROM observation_flags WHERE {where} ORDER BY created_at DESC,id LIMIT ? OFFSET ?",
@@ -525,7 +564,8 @@ class FlagStore:
 
     def propose(self, project: str, target: str, claim: str, flag_ids: list[str],
                 test_plan: str, expected_observation: str, *, alternatives: list[str] | None = None,
-                contradicting_flags: list[str] | None = None, run_id: str = "") -> dict:
+                contradicting_flags: list[str] | None = None, run_id: str = "",
+                idempotency_key: str = "") -> dict:
         project = _text(project, "project", 300)
         claim = _text(claim, "claim")
         if not flag_ids or len(flag_ids) > 50 or len(contradicting_flags or []) > 50:
@@ -533,22 +573,42 @@ class FlagStore:
         tests = _text(test_plan, "test_plan")
         expected = _text(expected_observation, "expected_observation")
         alternatives = _strings(alternatives, "alternatives")
+        run_id = _text(run_id, "run_id", 100, required=False)
+        target = _text(target, "target", 2000)
         hypothesis_id, now = "hyp_" + uuid.uuid4().hex, _now()
         with self._lock, self._db:
+            if idempotency_key:
+                key = _text(idempotency_key, "idempotency_key", 200)
+                identity = (project, run_id, hashlib.sha256(key.encode()).hexdigest())
+                inputs = [target, claim, sorted(set(flag_ids)), tests, expected, alternatives,
+                          sorted(set(contradicting_flags or []))]
+                fingerprint = hashlib.sha256(_json(inputs).encode()).hexdigest()
+                self._db.execute("BEGIN IMMEDIATE")
+                prior = self._db.execute(
+                    "SELECT input_hash,hypothesis_id FROM hypothesis_requests "
+                    "WHERE project=? AND run_id=? AND key_hash=?", identity).fetchone()
+                if prior:
+                    if prior["input_hash"] != fingerprint:
+                        raise ValueError("idempotency_key already used for a different hypothesis")
+                    return self.hypothesis(project, prior["hypothesis_id"])
             for flag_id in set(flag_ids + (contradicting_flags or [])):
                 self._row("observation_flags", project, flag_id)
             self._db.execute("INSERT INTO analysis_hypotheses VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
-                             (hypothesis_id, project, _text(target, "target", 2000), target_key(target), claim,
-                              _json(alternatives), tests, expected, _text(run_id, "run_id", 100, required=False),
+                             (hypothesis_id, project, target, target_key(target), claim,
+                              _json(alternatives), tests, expected, run_id,
                               "proposed", now, now))
             for relation, ids in [("supports", flag_ids), ("contradicts", contradicting_flags or [])]:
                 for flag_id in set(ids):
                     self._db.execute("INSERT INTO hypothesis_flags VALUES(?,?,?,?,?,?)",
                                      (hypothesis_id, flag_id, relation, "Provided with hypothesis", now, 1))
+            if idempotency_key:
+                self._db.execute("INSERT INTO hypothesis_requests VALUES(?,?,?,?,?)",
+                                 (*identity, fingerprint, hypothesis_id))
             self._event(project, hypothesis_id, "proposed", {"claim": claim})
         return self.hypothesis(project, hypothesis_id)
 
-    def hypothesis(self, project: str, hypothesis_id: str, *, include_history: bool = False) -> dict:
+    def hypothesis(self, project: str, hypothesis_id: str, *, include_history: bool = False,
+                   _at: str = "") -> dict:
         project = _text(project, "project", 300)
         with self._lock:
             item = self._row("analysis_hypotheses", project, hypothesis_id)
@@ -557,7 +617,7 @@ class FlagStore:
                 (hypothesis_id,))]
             refs, stale_support, contradictions = [], [], []
             for row in linked:
-                flag = self._row("observation_flags", project, row["flag_id"])
+                flag = self._row("observation_flags", project, row["flag_id"], now=_at)
                 row["effective_status"] = flag["effective_status"]
                 row["observation"] = flag["observation"]
                 row["auth_context"] = flag["auth_context"]
@@ -584,8 +644,11 @@ class FlagStore:
             return item
 
     def hypotheses(self, project: str, *, target: str = "", run_id: str = "",
-                   limit: int = 20, offset: int = 0) -> dict:
-        conditions, args = ["project=?"], [_text(project, "project", 300)]
+                   limit: int = 20, offset: int = 0, snapshot: str = "",
+                   _at: str = "") -> dict:
+        project = _text(project, "project", 300)
+        now = _at or _now()
+        conditions, args = ["project=?"], [project]
         if not 1 <= limit <= 100 or not 0 <= offset <= 100000:
             raise ValueError("limit must be 1..100; offset must be 0..100000")
         if target:
@@ -595,13 +658,17 @@ class FlagStore:
             conditions.append("run_id=?")
             args.append(run_id)
         where = " AND ".join(conditions)
-        with self._lock:
+        with self._page_read():
+            token = self._snapshot(project, now, ["hypotheses", target, run_id])
+            if snapshot and snapshot != token:
+                return self._stale_snapshot()
             total = self._db.execute(f"SELECT COUNT(*) FROM analysis_hypotheses WHERE {where}", args).fetchone()[0]
             rows = self._db.execute(
                 f"SELECT id FROM analysis_hypotheses WHERE {where} ORDER BY created_at DESC,id LIMIT ? OFFSET ?",
                 [*args, limit, offset]).fetchall()
-            items = [self.hypothesis(project, r["id"]) for r in rows]
-        return {"hypotheses": items, "total": total,
+            items = [self.hypothesis(project, r["id"], _at=now) for r in rows]
+        return {"hypotheses": items, "total": total, "snapshot": token, "offset": offset,
+                "page_status": "first" if not offset else ("verified" if snapshot else "unchecked"),
                 "next_offset": offset + len(items) if offset + len(items) < total else None}
 
     def review_hypothesis(self, project: str, hypothesis_id: str, status: str, reason: str,
@@ -629,8 +696,13 @@ class FlagStore:
         return self.hypothesis(project, hypothesis_id, include_history=True)
 
     def brief(self, project: str, *, target: str = "", run_id: str = "", limit: int = 10) -> dict:
-        flags = self.query(project, target=target, run_id=run_id, limit=limit)
-        hypotheses = self.hypotheses(project, target=target, run_id=run_id, limit=limit)
+        project = _text(project, "project", 300)
+        now = _now()
+        with self._page_read():
+            flags = self.query(project, target=target, run_id=run_id, limit=limit, _at=now)
+            hypotheses = self.hypotheses(project, target=target, run_id=run_id, limit=limit, _at=now)
+            activity = self._activity(project, run_id, now) if run_id else None
         return {"project": project, "target": target or None, "flags": flags,
+                "revision": hashlib.sha256(_json(activity).encode()).hexdigest() if activity else None,
                 "hypotheses": hypotheses,
                 "hint": "Flags are observations. Correlations suggest checks; they never confirm a vulnerability."}

@@ -260,3 +260,40 @@ def test_same_observation_time_normalizes_timezone_but_later_occurrence_is_disti
     assert first["id"] == retry["id"]
     assert later["id"] != first["id"]
     assert store.query("assessment")["total"] == 2
+
+
+def test_two_clients_retry_one_proposal_and_audit_once(tmp_path):
+    path = str(tmp_path / "flags.db")
+    stores = [FlagStore(path), FlagStore(path)]
+    flag = record(stores[0], "One draft")
+    start = Barrier(2)
+
+    def writer(instance):
+        start.wait(timeout=10)
+        return propose(instance, flag["id"], idempotency_key="editorial-review")
+
+    try:
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            first, second = executor.map(writer, stores)
+        assert first["id"] == second["id"]
+        assert stores[0].hypotheses("assessment")["total"] == 1
+        assert len(stores[0].history("assessment", first["id"])) == 1
+    finally:
+        for instance in stores:
+            instance.close()
+
+
+def test_expiring_linked_support_changes_revision_without_an_event(store, monkeypatch):
+    monkeypatch.setattr("moonmcp.flags._now", lambda: "2001-01-01T00:00:00+00:00")
+    old = record(store, "Cover text", run_id="previous", expires_at="2001-01-02T00:00:00Z")
+    item = propose(store, old["id"], run_id="new")
+    before = store.brief("assessment", run_id="new")
+    assert before["flags"]["total"] == 0
+    assert not before["hypotheses"]["hypotheses"][0]["needs_review"]
+    monkeypatch.setattr("moonmcp.flags._now", lambda: "2001-01-03T00:00:00+00:00")
+    after = store.brief("assessment", run_id="new")
+    assert after["revision"] != before["revision"]
+    assert store.hypotheses("assessment", run_id="new",
+                            snapshot=before["hypotheses"]["snapshot"])["error"] == "stale_snapshot"
+    assert after["hypotheses"]["hypotheses"][0]["invalid_support"] == [old["id"]]
+    assert len(store.history("assessment", item["id"])) == 1

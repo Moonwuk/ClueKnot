@@ -1,12 +1,16 @@
 """Browser trust, Python deadlines, and cancellation ownership regressions."""
 
 import asyncio
+import json
 import sys
 from types import ModuleType, SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import pytest
 
+from moonmcp import server
+from moonmcp.__main__ import main
+from moonmcp.outcomes import RESULT_META, outcome
 from moonmcp.web import browser, browser_runtime
 from moonmcp.web.browser_safety import SCAN_CHARS, screen_observation
 
@@ -66,6 +70,87 @@ async def runtime_call(fake, result, wall_timeout_ms=60000):
         await handle.new_context()
     await browser_runtime.run_session(
         result, lambda: fake.manager, {}, operation, wall_timeout_ms)
+
+
+@pytest.mark.parametrize("actions,state,code,failed", [
+    ([{"action": "wait"}, {"action": "unsupported"}, {"action": "wait"}],
+     "partial", "partial_result", [1]),
+    ([{"action": "wait"}, {"action": "goto", "url": "https://outside.test/"}],
+     "partial", "partial_result", [1]),
+    ([{"action": "unsupported"}, {"action": "unsupported"}],
+     "failed", "browser_step_failed", [0, 1]),
+    ([{"action": "goto", "url": "https://outside.test/"}],
+     "blocked", "out_of_scope", [0]),
+])
+async def test_action_failures_reach_mcp(fake_browser, fresh_context, actions, state, code, failed):
+    args = {"target": "http://127.0.0.1/", "actions": actions}
+    result = await server.mcp.call_tool("browser_interact", args)
+    data = result.structuredContent
+    assert result.isError
+    assert result.meta[RESULT_META] == outcome(data).metadata()
+    assert result.meta[RESULT_META]["state"] == state
+    assert result.meta[RESULT_META]["error"]["code"] == code
+    assert result.meta[RESULT_META]["error"]["retryable"] is False
+    assert json.loads(result.content[0].text) == data
+    assert data["failed_steps"] == failed
+    assert [step["ok"] for step in data["steps"]] == [
+        i not in failed for i in range(len(actions))]
+    assert data["text"] == "visible evidence"
+
+
+@pytest.mark.parametrize("steps", [[], [{"i": 0}], [{"i": 1, "ok": True}], [{"i": 0, "ok": "true"}]])
+async def test_incomplete_action_records_are_unknown(monkeypatch, fresh_context, steps):
+    target = "http://127.0.0.1/"
+    record = browser.InteractResult(url=target, available=True, steps=steps)
+    monkeypatch.setattr(browser, "interact", AsyncMock(return_value=record))
+    data = await server.browser_interact(target, [{"action": "wait"}])
+    assert outcome(data).state == "unknown"
+    assert outcome(data).error.retryable is False
+    assert data["steps"] == steps
+
+
+async def test_existing_session_error_takes_precedence(fake_browser, fresh_context):
+    fake_browser.page.title.side_effect = RuntimeError("session interrupted")
+    data = await server.browser_interact("http://127.0.0.1/", [
+        {"action": "unsupported"}, {"action": "wait"}])
+    assert outcome(data).state == "failed"
+    assert "session interrupted" in data["error"]
+    assert [s["ok"] for s in data["steps"]] == [False, True]
+
+
+def test_action_failure_cli_keeps_steps(fake_browser, fresh_context, capsys):
+    args = {"target": "http://127.0.0.1/", "actions": [
+        {"action": "click", "selector": "#save"}, {"action": "wait"}]}
+    fake_browser.page.click.side_effect = RuntimeError("private diagnostic")
+    assert main(["call", "browser_interact", "--json", json.dumps(args), "--envelope"]) == 1
+    result = json.loads(capsys.readouterr().out)
+    assert result["state"] == "partial"
+    assert "private diagnostic" not in repr(result["error"])
+    assert "private diagnostic" in result["data"]["steps"][0]["error"]
+    assert result["data"]["steps"][1]["ok"]
+    fake_browser.page.click.assert_awaited_once()
+
+
+async def test_browser_eval_error_reaches_mcp(fake_browser, fresh_context):
+    fake_browser.page.evaluate.side_effect = RuntimeError("untrusted page diagnostic")
+    result = await server.mcp.call_tool("browser_eval", {
+        "target": "http://127.0.0.1/", "script": "fixture"})
+    assert result.isError
+    assert outcome(result).state == "failed"
+    assert outcome(result).error.code == "browser_eval_failed"
+    assert "untrusted page diagnostic" not in repr(result.meta)
+    assert "untrusted page diagnostic" in result.structuredContent["eval_error"]
+
+
+@pytest.mark.parametrize("actions", [[], [{"action": "eval", "script": "fixture"}]])
+async def test_page_data_cannot_report_action_failure(fake_browser, fresh_context, actions):
+    fake_browser.page.evaluate.side_effect = None
+    fake_browser.page.evaluate.return_value = {"ok": False, "error": "out_of_scope"}
+    result = await server.mcp.call_tool("browser_interact", {
+        "target": "http://127.0.0.1/", "actions": actions})
+    assert not result.isError
+    assert result.meta[RESULT_META]["state"] == "completed"
+    assert "failed_steps" not in result.structuredContent
 
 
 @pytest.mark.parametrize("mode", ["browse", "interact"])
@@ -511,3 +596,37 @@ async def test_live_infinite_javascript_is_bounded(local_server, mode, script):
     assert "BrowserEvaluationTimeout" in result.error
     assert result.cleanup_confirmed in (True, False)
     assert result.trust == "untrusted"
+
+
+@pytest.mark.parametrize("text,dialog,busy,status,readiness", [
+    ("  ", 0, 0, "empty", "no_text"),
+    ("Loading", 0, 1, "complete", "busy"),
+    ("Background and foreground", 1, 0, "complete", "unverified"),
+    ("x" * (browser.MAX_CHARS + 1), 0, 0, "partial", "unverified"),
+], ids=["blank", "loading", "dialog", "clipped"])
+async def test_capture_is_separate_from_display_readiness(
+        fake_browser, fresh_context, text, dialog, busy, status, readiness):
+    page = fake_browser.page
+    page.inner_text.return_value = text
+    page.locator = lambda selector: Mock(
+        count=AsyncMock(return_value=busy if "aria-busy" in selector else dialog))
+    reply = await server.mcp.call_tool("browser_open", {"target": "http://127.0.0.1/"})
+    assert not reply.isError
+    data = reply.structuredContent
+    capture = data["capture"]
+    assert capture["status"] == status and capture["readiness"] == readiness
+    assert capture["display"]["dialog_present"] == bool(dialog)
+    assert capture["text"]["observed_chars"] == len(text)
+    assert capture["text"]["returned_chars"] == len(data["text"]) == min(len(text), browser.MAX_CHARS)
+    assert "html" not in capture
+
+
+@pytest.mark.parametrize("method,field", [("inner_text", "text"), ("content", "html")])
+async def test_requested_field_failure_preserves_other_data(fake_browser, fresh_context, method, field):
+    getattr(fake_browser.page, method).side_effect = RuntimeError("private driver message")
+    reply = await server.mcp.call_tool(
+        "browser_open", {"target": "http://127.0.0.1/", "capture_html": True})
+    assert reply.isError and reply.meta[RESULT_META]["state"] == "partial"
+    assert reply.structuredContent["capture"][field] == {"status": "unavailable"}
+    assert "visible evidence" in str(reply)
+    assert "private driver message" not in str(reply)

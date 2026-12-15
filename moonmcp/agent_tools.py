@@ -2,14 +2,38 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
+import re
 from collections.abc import Callable
 from typing import Any
 
 from . import sdk, toolspec
 from .execution import current_execution, execute_tool, request_accounting, target_in_run
-from .flags import EvidenceRef
+from .flags import EvidenceRef, target_key
 from .registry import COMPACT_TOOLS as COMPACT_TOOLS
+from .report.privacy import counts_only
+
+
+def _fingerprint(value: object) -> str:
+    return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
+
+
+def _changes(run: dict, event_id: int, project: str, records: list[dict],
+             revision: str | None, since: str) -> dict:
+    """Compare scoped sections without returning free text or other runs' activity."""
+    scope = _fingerprint([run["id"], project.strip()])
+    parts = {"run": _fingerprint([run, event_id]),
+             "findings": _fingerprint(sorted((r["id"], r["severity"], r["outcome"]) for r in records)),
+             "analysis": _fingerprint(revision)}
+    cursor = ".".join(["v1", scope, *parts.values()])
+    if not since:
+        return {"cursor": cursor, "status": "baseline", "sections": []}
+    if not re.fullmatch(r"v1(?:\.[a-f0-9]{64}){4}", since) or since.split(".")[1] != scope:
+        raise ValueError("Use a cursor for the same run and project or omit since")
+    previous = since.split(".")[2:]
+    sections = [key for key, old in zip(parts, previous, strict=True) if parts[key] != old]
+    return {"cursor": cursor, "status": "changed" if sections else "unchanged", "sections": sections}
 
 
 def register(mcp: Any, safe_tool: Callable, active_tool: Callable, get_context: Callable) -> dict:
@@ -123,27 +147,38 @@ def register(mcp: Any, safe_tool: Callable, active_tool: Callable, get_context: 
     async def hypothesis_record(project: str, target: str, claim: str, flag_ids: list[str],
                                 test_plan: str, expected_observation: str,
                                 alternatives: list[str] | None = None,
-                                contradicting_flags: list[str] | None = None, run_id: str = "") -> dict:
+                                contradicting_flags: list[str] | None = None, run_id: str = "",
+                                idempotency_key: str = "") -> dict:
         """Propose a testable hypothesis from flags, alternatives, controls and expected observation.
 
         This stores the agent's concise rationale and test contract, not hidden
         reasoning or a confirmed finding. Include known contradicting flags.
+        For safe retries reuse idempotency_key with identical inputs in the same project and run.
         """
         ctx = get_context()
         run_id = validate_run(ctx, run_id, target)
         return ctx.flags.propose(project, target, claim, flag_ids, test_plan, expected_observation,
                                  alternatives=alternatives, contradicting_flags=contradicting_flags,
-                                 run_id=run_id)
+                                 run_id=run_id, idempotency_key=idempotency_key)
 
     @local
     async def hypothesis_get(project: str, hypothesis_id: str = "", target: str = "",
                              run_id: str = "", limit: int = 20, offset: int = 0,
-                             include_history: bool = False) -> dict:
-        """Read a hypothesis with provenance/counterevidence, or list this project's hypotheses."""
+                             include_history: bool = False, snapshot: str = "") -> dict:
+        """Read a hypothesis with provenance or list hypotheses. Continue with the same
+        filters, snapshot and next_offset as offset. Restart on stale_snapshot.
+        """
         store = get_context().flags
         if hypothesis_id:
-            return store.hypothesis(project, hypothesis_id, include_history=include_history)
-        return store.hypotheses(project, target=target, run_id=run_id, limit=limit, offset=offset)
+            if snapshot or offset:
+                raise ValueError("Pagination is only available for lists")
+            item = store.hypothesis(project, hypothesis_id, include_history=include_history)
+            if ((run_id and item["run_id"] != run_id)
+                    or (target and target_key(item["target"]) != target_key(target))):
+                raise ValueError("Hypothesis does not match the requested filters")
+            return item
+        return store.hypotheses(project, target=target, run_id=run_id, limit=limit, offset=offset,
+                                snapshot=snapshot)
 
     @local
     async def hypothesis_update(project: str, hypothesis_id: str, status: str, reason: str,
@@ -164,22 +199,51 @@ def register(mcp: Any, safe_tool: Callable, active_tool: Callable, get_context: 
         return get_context().flags.brief(project, target=target, run_id=run_id, limit=limit)
 
     @local
-    async def run_brief(run_id: str, project: str = "") -> dict:
-        """Read a saved session. Pass project to include its flags and hypotheses."""
+    async def run_brief(run_id: str, project: str = "", summary_only: bool = False,
+                        since: str = "") -> dict:
+        """Read a saved session. Pass project for flags and hypotheses.
+
+        summary_only omits record text and returns counts and first-page IDs.
+        Check flag_context.pages for each snapshot and next_offset. Use changes.cursor
+        as since to compare run activity, finding verdicts and project-scoped analysis.
+        Separate stores are sampled independently. Memory, auth and KB files are excluded.
+        """
         ctx = get_context()
-        out = ctx.runs.brief(run_id)
-        out["findings"] = ctx.finding_view(run_id=run_id, project=project)
-        out["memory"] = ctx.memory_brief(out["run"]["target"], project=project, run_id=run_id)
+        out: dict[str, Any]
+        revision = None
+        event_id = ctx.runs.last_event_id(run_id)
+        if summary_only:
+            run = ctx.runs.get(run_id)
+            records = ctx.findings.as_dict(run_id=run_id)["findings"]
+            out = {"summary_only": True, "run": {"id": run["id"], "state": run["state"]},
+                   "findings": {"summary": counts_only(records)}}
+        else:
+            out = ctx.runs.brief(run_id)
+            run = out["run"]
+            out["findings"] = ctx.finding_view(run_id=run_id, project=project)
+            records = out["findings"]["findings"]
+            out["memory"] = ctx.memory_brief(out["run"]["target"], project=project, run_id=run_id)
+            out["auth_context"] = ctx.auth.redacted()
         out["flag_context"] = {"status": "project_required"}
         if project:
-            ctx.flags.annotate(project, "artifact", out["artifacts"], run_id=run_id)
-            out["analysis"] = ctx.flags.brief(project, run_id=run_id)
-            page = out["analysis"]["flags"]
-            out["flag_context"] = {
-                "project": project.strip(),
-                "status": "partial" if page["next_offset"] is not None else "complete",
-            }
-        out["auth_context"] = ctx.auth.redacted()
+            analysis = ctx.flags.brief(project, run_id=run_id)
+            revision = analysis["revision"]
+            pages = {}
+            for name in ("flags", "hypotheses"):
+                page = analysis[name]
+                pages[name] = {"total": page["total"], "returned": len(page[name]),
+                               "next_offset": page["next_offset"], "snapshot": page["snapshot"],
+                               "review_ids": [r["id"] for r in page[name] if r.get("needs_review")
+                                              or r["effective_status"] in {"stale", "refuted"}]}
+                if summary_only:
+                    pages[name]["ids"] = [row["id"] for row in page[name]]
+            partial = any(page["next_offset"] is not None for page in pages.values())
+            out["flag_context"] = {"status": "partial" if partial else "complete", "pages": pages}
+            if not summary_only:
+                ctx.flags.annotate(project, "artifact", out["artifacts"], run_id=run_id)
+                out["flag_context"]["project"] = project.strip()
+                out["analysis"] = analysis
+        out["changes"] = _changes(run, event_id, project, records, revision, since)
         return out
 
     @local
