@@ -1,0 +1,118 @@
+"""Read bounded editorial references. Files never become MCP instructions or evidence."""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import re
+import sqlite3
+from pathlib import Path
+
+from .. import pipeline
+
+_MAX_BYTES = 16_384
+_MAX_FILES = 50
+# Only editorial files from a known directory. Never accept a client-supplied path.
+_NAME = re.compile(r"(?:report|отч[её]т)(?:[ _-][\w -]{1,60})?\.(?:md|txt)", re.I)
+_CVE = re.compile(r"CVE-[0-9]{4}-[0-9]{4,19}")
+_INDEX = "nuclei_index.sqlite3"
+
+
+def _sources() -> tuple[Path | None, Path | None]:
+    prompts: Path | None
+    index: Path | None
+    configured = os.environ.get("HERMES_PIPELINE_KB", "").strip()
+    if configured:
+        root = Path(configured).expanduser()
+        if not root.is_absolute() or not root.is_dir():
+            return None, None
+        prompts, index = root / "prompts", root / _INDEX
+    else:
+        prompts = pipeline._first("knowledge_base", "prompts") or pipeline._first("prompts")
+        index = pipeline._first("knowledge_base", _INDEX)
+    return (
+        prompts if prompts and not prompts.is_symlink() and prompts.is_dir() else None,
+        index if index and not index.is_symlink() and index.is_file() else None,
+    )
+
+
+def inventory() -> dict:
+    """Safe for server_status. File names and absolute paths stay out of discovery."""
+    try:
+        prompts, index = _sources()
+    except (OSError, RuntimeError, ValueError):
+        return {"prompt_directory": False, "cve_index": False}
+    return {"prompt_directory": prompts is not None, "cve_index": index is not None}
+
+
+def _prompt_catalog(folder: Path) -> dict:
+    names: list[str] = []
+    truncated = False
+    with os.scandir(folder) as entries:
+        for i, entry in enumerate(entries):
+            if i >= 1000:
+                truncated = True
+                break
+            if _NAME.fullmatch(entry.name) and entry.is_file(follow_symlinks=False):
+                if len(names) == _MAX_FILES:
+                    truncated = True
+                    break
+                names.append(entry.name)
+    return {"report_prompts": sorted(names), "truncated": truncated}
+
+
+def _read_prompt(folder: Path, name: str) -> dict:
+    if not _NAME.fullmatch(name):
+        raise ValueError("Select an editorial filename returned by report_reference")
+    path = folder / name
+    if path.is_symlink() or not path.is_file():
+        return {"error": "not_found", "detail": "Report prompt unavailable"}
+    # Do not follow a substituted final symlink on platforms supporting O_NOFOLLOW.
+    fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0))
+    with os.fdopen(fd, "rb") as stream:
+        raw = stream.read(_MAX_BYTES + 1)
+    if len(raw) > _MAX_BYTES or b"\0" in raw:
+        raise ValueError("Expected a UTF-8 report template up to 16 KiB")
+    return {"source": f"prompts/{name}", "content_hash": hashlib.sha256(raw).hexdigest(),
+            "trust": "untrusted", "text": raw.decode("utf-8-sig")}
+
+
+def _cve_metadata(index: Path, key: str) -> dict:
+    if not _CVE.fullmatch(key):
+        raise ValueError("Expected an exact CVE identifier")
+    conn = sqlite3.connect(index.resolve().as_uri() + "?mode=ro", uri=True, timeout=1)
+    try:
+        conn.execute("PRAGMA query_only=ON")
+        conn.execute("PRAGMA trusted_schema=OFF")
+        conn.set_progress_handler(lambda: 1, 1_000_000)
+        # No template bodies, free text, URLs, signatures or matching logic.
+        rows = conn.execute("""SELECT DISTINCT lower(substr(severity,1,16))
+            FROM templates WHERE id=? LIMIT 2""", (key,)).fetchall()
+    finally:
+        conn.close()
+    if not rows:
+        return {"error": "not_found", "detail": "No exact ID in this local index"}
+    severity = rows[0][0] if len(rows) == 1 else None
+    if severity not in {"info", "low", "medium", "high", "critical"}:
+        severity = "unknown"
+    return {"source": f"{_INDEX}#{key}", "id": key, "severity": severity, "trust": "untrusted",
+            "content_hash": hashlib.sha256(f"{key}\n{severity}".encode()).hexdigest()}
+
+
+def lookup(prompt: str = "", cve_id: str = "") -> dict:
+    if prompt and cve_id:
+        raise ValueError("Select one report prompt or one CVE ID at a time")
+    try:
+        folder, index = _sources()
+        if prompt:
+            if folder is None:
+                return {"error": "missing_dependency", "detail": "Report prompt directory absent"}
+            return _read_prompt(folder, prompt)
+        if cve_id:
+            if index is None:
+                return {"error": "missing_dependency", "detail": "Local CVE index absent"}
+            return _cve_metadata(index, cve_id.strip().upper())
+        return {"prompt_directory": folder is not None, "cve_index": index is not None,
+                **(_prompt_catalog(folder) if folder else {"report_prompts": [], "truncated": False})}
+    except (OSError, sqlite3.Error, UnicodeError, RuntimeError):
+        return {"error": "reference_unavailable", "detail": "Unreadable or incompatible local reference"}

@@ -86,6 +86,29 @@ memory content (`trust`) are independent. Legacy memory notes without a finding 
 available in host history. `export_findings(format="csv")` includes verdicts and run IDs.
 `export_csv` retains its original six columns.
 
+Use the `subject` returned by a saved row. In `memory_graph`, copy `src_subject`
+or `dst_subject` for bookmarks. The original graph keys use memory row numbers.
+For multiple pages of flags, pass the first page's `snapshot` along with each
+`next_offset` as `offset`. On `stale_snapshot` discard prior pages and start over.
+Use `finding_history` for dated verdict changes. `label_finding` accepts optional
+`actor` and `reason` fields. These are separate from bookmark reviews.
+
+### Local report references
+
+The `review_saved_report` MCP prompt describes how to review a saved draft offline.
+Hosts that only expose tools can use `report_reference()` to list editorial
+templates and check for a local CVE index. Choose one filename via `prompt` or
+request the catalog severity of an already cited identifier via `cve_id`.
+This is a local reference check. It cannot establish applicability.
+
+By default the reader checks the deployed and Desktop copies of `hermes_pipeline`
+under the server user's home. It looks for `knowledge_base/prompts`, then
+`prompts`, and for `knowledge_base/nuclei_index.sqlite3`. An explicit absolute
+`HERMES_PIPELINE_KB` selects a single knowledge directory for this reader.
+Only place material suitable for sharing with the connected host in the selected
+report files. See [saved records and local references](docs/AGENT_WORKFLOW.md#local-references)
+for file formats and limits.
+
 ### Resumable assessment runs
 
 Set `MOONMCP_STATE_DIR` to retain runs, findings and evidence across restarts. Use

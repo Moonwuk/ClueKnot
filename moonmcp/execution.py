@@ -336,7 +336,7 @@ async def execute_tool(ctx: Any, registry: Mapping[str, Any], run_id: str,
         raise ValueError("invalid tool arguments: " + ", ".join(fields)) from None
     if tool_name == "triage_findings" and validated.get("apply"):
         raise ExecutionBlocked("execution_control", "global findings mutation must run outside run_execute")
-    if tool_name == "label_finding":
+    if tool_name in {"label_finding", "finding_history"}:
         owned_ids = {finding.id for finding in ctx.findings.list(run_id=run_id)}
         if validated.get("finding_id") not in owned_ids:
             raise ExecutionBlocked("run_target_mismatch", "finding must belong to the executing run")

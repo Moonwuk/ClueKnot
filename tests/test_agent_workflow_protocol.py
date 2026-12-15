@@ -141,6 +141,56 @@ async def test_bookmark_and_verdict_reach_the_same_record_after_restart(tmp_path
         assert mirror["outcome"] == "false_positive"
 
 
+async def test_record_references_pages_and_decisions_after_restart(tmp_path):
+    async with _session(tmp_path) as client:
+        run = (await _ok(client, "run_start", target=TARGET))["run"]["id"]
+        await _ok(client, "memory_add", kind="note", title="Extra", target=TARGET)
+        common = dict(target=TARGET, severity="info", run_id=run)
+        a = await _ok(client, "add_finding", title="Alpha", **common)
+        b = await _ok(client, "add_finding", title="Beta", **common)
+        assert f"finding:{a['memory_id']}" == b["subject"]
+        args = dict(project=PROJECT, run_id=run)
+        for n in range(12):
+            flag = await _ok(client, "flag_record", **_observation(
+                observation=f"Paragraph {n}", subject=a["subject"], run_id=run))
+        decision = dict(finding_id=a["recorded"]["id"])
+        await _ok(client, "label_finding", **decision, outcome="duplicate")
+        await _ok(client, "flag_update", project=PROJECT, flag_id=flag["flag"]["id"],
+                  status="stale", reason="Old layout")
+        for _ in range(2):
+            await _ok(client, "label_finding", **decision, outcome="false_positive",
+                      actor="editor", reason="Reviewed manuscript")
+    async with _session(tmp_path) as client:
+        graph = await _ok(client, "memory_graph", target=TARGET)
+        edge = next(r for r in graph["relations"] if r["src"] == b["subject"])
+        assert edge["src_subject"] == a["subject"]
+        assert (await _ok(client, "flag_search", subject=edge["src_subject"], **args))["total"] == 12
+        assert (await _ok(client, "flag_search", subject=b["subject"], **args))["total"] == 0
+        assert (await _ok(client, "memory_get", item_id=a["memory_id"]))["subject"] == a["subject"]
+        assert (await _ok(client, "run_brief", run_id=run))["flag_context"]["status"] == "project_required"
+        empty = await _ok(client, "run_brief", run_id=run, project="other")
+        assert empty["flag_context"]["status"] == "complete" and empty["analysis"]["flags"]["total"] == 0
+        brief = await _ok(client, "run_brief", **args)
+        assert brief["flag_context"]["status"] == "partial"
+        first = brief["analysis"]["flags"]
+        follow = dict(offset=first["next_offset"], snapshot=first["snapshot"])
+        last = await _ok(client, "flag_search", **args, **follow)
+        assert len({f["id"] for f in first["flags"] + last["flags"]}) == first["total"] == 12
+        await _ok(client, "flag_record", **_observation(observation="New", run_id=run))
+        await _error(client, "flag_search", "stale_snapshot", **args, **follow)
+        history = await _ok(client, "finding_history", **decision, limit=1)
+        latest, = history["decisions"]
+        assert latest["previous"] == "duplicate" and latest["outcome"] == "false_positive"
+        assert latest["reason"] == "Reviewed manuscript" and latest["actor"] == "editor"
+        assert latest["changed_at"] and history["subject"] == a["subject"]
+        older = await _ok(client, "finding_history", **decision, before_id=history["next_before_id"])
+        assert older["next_before_id"] is None and older["decisions"][0]["reason"] is None
+        assert "Old layout" not in json.dumps(history)
+        assert "Reviewed manuscript" not in json.dumps(brief)
+        found = await _ok(client, "tool_search", query="что я отметил")
+        assert found["candidates"][0]["name"] == "flag_search"
+
+
 async def test_bookmark_ownership_and_retirement(tmp_path):
     async with _session(tmp_path) as client:
         run = (await _ok(client, "run_start", target=TARGET))["run"]["id"]

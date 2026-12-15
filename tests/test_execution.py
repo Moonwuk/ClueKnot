@@ -583,11 +583,12 @@ async def test_finding_mutations_are_bound_to_run_target_and_record_id(ctx):
             with pytest.raises(ExecutionBlocked) as exc:
                 await execute_tool(ctx, registry(finding, name), run, name, {"target": "other.test"})
             assert exc.value.code == "run_target_mismatch"
-        tools = registry(label, "label_finding")
-        with pytest.raises(ExecutionBlocked) as exc:
-            await execute_tool(ctx, tools, run, "label_finding", {"finding_id": foreign.id})
-        assert exc.value.code == "run_target_mismatch"
-        assert (await execute_tool(ctx, tools, run, "label_finding", {"finding_id": own.id}))["ok"]
+        for name in ("label_finding", "finding_history"):
+            tools = registry(label, name)
+            with pytest.raises(ExecutionBlocked) as exc:
+                await execute_tool(ctx, tools, run, name, {"finding_id": foreign.id})
+            assert exc.value.code == "run_target_mismatch"
+            assert (await execute_tool(ctx, tools, run, name, {"finding_id": own.id}))["ok"]
         assert ctx.findings.list(run_id=other) == [foreign]
     finally:
         ctx.findings.close()

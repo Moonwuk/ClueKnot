@@ -89,10 +89,12 @@ def capabilities(settings: Settings | None = None) -> dict[str, Any]:
     """Sanitized local inventory; availability never promises runtime success."""
     from . import pipeline
     from .external.cli import KNOWN_TOOLS
+    from .report.references import inventory
 
     configured = _settings(settings)
     snapshot: dict[str, Any] = {
         "browser": _browser_capability(),
+        "report_references": inventory(),
         "external_cli": {name: shutil.which(name) is not None for name in sorted(KNOWN_TOOLS)},
         "knowledge": {name: pipeline._first(*parts) is not None
                       for name, parts in sorted(_KB_REQUIREMENTS.items())},

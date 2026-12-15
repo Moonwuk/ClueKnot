@@ -48,8 +48,8 @@ def parse_subject(subject: str) -> tuple[str, int]:
     return match[1], int(match[2])
 
 
-def _effective_status(status: str, expires_at: str) -> str:
-    if expires_at and expires_at <= _now() and status != "refuted":
+def _effective_status(status: str, expires_at: str, now: str = "") -> str:
+    if expires_at and expires_at <= (now or _now()) and status != "refuted":
         return "stale"
     return status
 
@@ -185,6 +185,8 @@ CREATE TABLE IF NOT EXISTS analysis_events (
     object_id TEXT NOT NULL, kind TEXT NOT NULL, detail TEXT NOT NULL, created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS analysis_event_object ON analysis_events(project,object_id,id);
+CREATE INDEX IF NOT EXISTS analysis_event_project ON analysis_events(project,id);
+CREATE INDEX IF NOT EXISTS flags_expiration ON observation_flags(project,expires_at);
 """
 
 
@@ -207,7 +209,7 @@ class FlagStore:
             (project, object_id, kind, _json(detail), _now()),
         )
 
-    def _row(self, table: str, project: str, object_id: str) -> dict:
+    def _row(self, table: str, project: str, object_id: str, *, now: str = "") -> dict:
         if table not in {"observation_flags", "analysis_hypotheses"}:
             raise ValueError("unknown object type")
         row = self._db.execute(f"SELECT * FROM {table} WHERE project=? AND id=?",  # noqa: S608
@@ -221,7 +223,7 @@ class FlagStore:
         result.pop("search_text", None)
         result.pop("fingerprint", None)
         if table == "observation_flags":
-            result["effective_status"] = _effective_status(result["status"], result["expires_at"])
+            result["effective_status"] = _effective_status(result["status"], result["expires_at"], now)
             result["subjects"] = [r[0] for r in self._db.execute(
                 "SELECT subject FROM flag_marks WHERE flag_id=? AND active=1 ORDER BY subject",
                 (object_id,))]
@@ -308,8 +310,10 @@ class FlagStore:
 
     def query(self, project: str, *, target: str = "", query: str = "", status: str = "",
               run_id: str = "", limit: int = 20, offset: int = 0, subject: str = "",
-              exact_target: bool = False) -> dict:
+              exact_target: bool = False, snapshot: str = "") -> dict:
+        """One consistent page. A changed project or filter invalidates a supplied token."""
         project = _text(project, "project", 300)
+        now = _now()
         if status and status not in FLAG_STATES:
             raise ValueError("invalid flag status")
         if not 1 <= limit <= 100 or not 0 <= offset <= 100000:
@@ -331,25 +335,43 @@ class FlagStore:
         # Filtering and temporal status are evaluated before pagination.
         if status == "stale":
             conditions.append("(status='stale' OR (expires_at<>'' AND expires_at<=? AND status<>'refuted'))")
-            args.append(_now())
+            args.append(now)
         elif status:
             conditions.append("status=?")
             args.append(status)
             if status != "refuted":
                 conditions.append("(expires_at='' OR expires_at>?)")
-                args.append(_now())
+                args.append(now)
         for term in _text(query, "query", 1000, required=False).casefold().split():
             conditions.append("search_text LIKE ? ESCAPE '\\'")
             args.append("%" + term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%")
         where = " AND ".join(conditions)
-        with self._lock:
+        with self._lock, self._db:
+            # A second process can write between SELECTs. Pin the version, count,
+            # requested IDs and their active marks to a single SQLite read.
+            self._db.execute("BEGIN")
+            latest = self._db.execute(
+                "SELECT id,object_id FROM analysis_events WHERE project=? ORDER BY id DESC LIMIT 1",
+                (project,)).fetchone()
+            expired = self._db.execute(
+                "SELECT MAX(expires_at) FROM observation_flags WHERE project=? AND expires_at<=?",
+                (project, now)).fetchone()[0]
+            version = [project, target, query, status, run_id, subject, exact_target,
+                       list(latest) if latest else None, expired]
+            token = hashlib.sha256(_json(version).encode()).hexdigest()
+            if snapshot and snapshot != token:
+                return {"error": "stale_snapshot", "detail": "Project data or filters changed.",
+                        "recovery": "Discard previous pages and restart at offset 0 without snapshot."}
             total = self._db.execute(f"SELECT COUNT(*) FROM observation_flags WHERE {where}", args).fetchone()[0]
             rows = self._db.execute(
                 f"SELECT id FROM observation_flags WHERE {where} ORDER BY created_at DESC,id LIMIT ? OFFSET ?",
                 [*args, limit, offset],
             ).fetchall()
-            items = [self._row("observation_flags", project, r["id"]) for r in rows]
-        return {"flags": items, "total": total, "next_offset": offset + len(items) if offset + len(items) < total else None}
+            items = [self._row("observation_flags", project, r["id"], now=now) for r in rows]
+        end = offset + len(items)
+        return {"flags": items, "total": total, "next_offset": end if end < total else None,
+                "snapshot": token, "offset": offset,
+                "page_status": "first" if not offset else ("verified" if snapshot else "unchecked")}
 
     def update(self, project: str, flag_id: str, status: str, reason: str,
                evidence: list[EvidenceRef | dict] | None = None) -> dict:
