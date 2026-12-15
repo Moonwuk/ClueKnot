@@ -23,7 +23,6 @@ import functools
 import inspect
 import json
 import os
-import platform
 import re
 import secrets
 import statistics
@@ -78,8 +77,9 @@ from .recon import sourcemaps as sourcemapsmod
 from .recon import subdomains as submod
 from .recon import supabase as supabasemod
 from .report import autofix as autofixmod
+from .report.mirror import host_key as _host_key
 from .report.privacy import export_copy
-from .reporting import TOOL_NAME, format_markdown
+from .reporting import format_markdown
 from .scope import ScopeError, canonical_ip, normalize_target
 from .sdk import MoonMCPFastMCP as FastMCP
 from .web import authflow as authflowmod
@@ -283,17 +283,6 @@ def _scope_check() -> Callable[[str], bool]:
 
     ctx = get_context()
     return lambda url: ctx.scope.is_in_scope(url)
-
-
-def _host_key(target: str) -> str:
-    """Normalise any target (URL / host:port / bare host) to a bare lower-cased
-    host — the key the knowledge graph uses for `host:` entity nodes. Falls back
-    to a trimmed lower-cased string if the input isn't host-shaped."""
-
-    try:
-        return normalize_target(target)
-    except Exception:  # noqa: BLE001 - never let graph-keying raise
-        return (target or "").strip().lower()
 
 
 def _split_host_port(target: str, default_port: int) -> tuple[str, int]:
@@ -648,78 +637,6 @@ async def timing_diff(targets: list[str], method: str = "GET",
 # ---------------------------------------------------------------------------
 # server status
 # ---------------------------------------------------------------------------
-@mcp.tool()
-@safe_tool
-async def server_status() -> dict:
-    """Report MoonMCP's configuration and capabilities.
-
-    Shows the active scope, whether enforcement/intrusive scanning are enabled,
-    which optional enhancers (dnspython) are present, and which external security
-    CLIs (nuclei, httpx, subfinder, nmap, ...) were detected on PATH. Call this
-    first to understand what the server can do in the current environment.
-    """
-
-    ctx = get_context()
-    s = ctx.settings
-    tools = cli.detect_tools()
-    from . import toolspec
-    return {
-        "name": TOOL_NAME,
-        "version": __version__,
-        "python": platform.python_version(),
-        "scope": ctx.scope.entries(),
-        "scope_enforced": s.enforce_scope,
-        "tool_profile": os.environ.get("MOONMCP_PROFILE") or "full",
-        "tools_exposed": len(sdk.list_registered(mcp)),
-        "compact_mode": mcp.advertised_tools is not None,
-        "tools_advertised": len(await mcp.list_tools()),
-        "capabilities": toolspec.capabilities(s),
-        "active_program": ctx.programs.active.summary() if ctx.programs.active else None,
-        "auth_context": ctx.auth.redacted(),
-        "block_private_addresses": s.block_private,
-        "intrusive_allowed": s.allow_intrusive,
-        "external_tools_allowed": s.allow_external_tools,
-        "rate_limit_per_sec": s.rate_limit,
-        "max_concurrency": s.max_concurrency,
-        "enhancers": {"dnspython": dnsmod.dnspython_available()},
-        "external_tools_detected": {k: v["available"] for k, v in tools.items()},
-        "osint_keys": {
-            "shodan": bool(s.shodan_api_key),
-            "nvd": bool(s.nvd_api_key),
-        },
-    }
-
-
-def _tool_meta() -> dict[str, dict]:
-    """Live name -> {description, gated, intrusive} for every registered tool."""
-
-    out: dict[str, dict] = {}
-    for t in sdk.list_registered(mcp):
-        out[t.name] = {
-            "description": t.description or "",
-            "gated": getattr(t.fn, "__moonmcp_gated__", False),
-            "intrusive": getattr(t.fn, "__moonmcp_intrusive__", False),
-        }
-    return out
-
-
-@mcp.tool()
-@safe_tool
-async def tool_catalog(family: str | None = None) -> dict:
-    """Get a self-describing MAP of MoonMCP's own tools — call this second (after
-    `server_status`) to orient before you start.
-
-    Groups every tool into a family (setup, passive_osint, light_active,
-    intrusive, orchestration, knowledge, reporting, external) with a one-line
-    purpose and, crucially, how much each touches the target: `scope_gated`
-    (refuses out-of-scope targets) and `intrusive` (needs MOONMCP_ALLOW_INTRUSIVE
-    + consent). Also returns the recommended recon→report `workflow`. Pass a
-    `family` to drill into one group. Offline — describes the server itself.
-    """
-
-    return catalogmod.build_catalog(_tool_meta(), family=family)
-
-
 @mcp.tool()
 @safe_tool
 async def scope_list() -> dict:
@@ -5854,56 +5771,16 @@ async def sast_scan(target_path: str, language: str = "auto") -> dict:
 # Ported from the retired Node MCP server; all passive (local KB/SQLite).
 
 
-@mcp.tool()
-@safe_tool
-async def tool_search(query: str, phase: str = "", available_only: bool = True,
-                      limit: int = 5) -> dict:
-    """Find the RIGHT tool for the task at hand — short candidate cards with
-    the reason each matched, instead of reading the full 200-tool catalog.
+from .families.composition import assemble  # noqa: E402
+from .registry import COMPACT_TOOLS  # noqa: E402
 
-    Phase (optional) biases the ranking: recon, injection, auth, logic, infra,
-    ssrf, report, knowledge, oast, run. Every card keeps the scope_gated /
-    intrusive flags: rank is never permission — gates apply per tool.
-
-    Returns at most `limit` (default 5) candidates; each card has name, family,
-    one-line purpose, and why it matched. This fixes the CHOICE problem; the
-    client still loads each tool's schema on call (per the navigation plan,
-    search cannot shrink what the client loads by itself).
-    """
-    from . import toolsearch
-    return toolsearch.search(query, phase=phase, available_only=available_only,
-                             limit=limit)
-
-
-from .families import infrastructure as _infrastructure_tools  # noqa: E402
-from .families import knowledge as _knowledge_tools  # noqa: E402
-from .families import memory as _memory_tools  # noqa: E402
-from .families import network as _network_tools  # noqa: E402
-from .families import passive as _passive_tools  # noqa: E402
-from .families import pipeline as _pipeline_tools  # noqa: E402
-from .families import reporting as _reporting_tools  # noqa: E402
-from .families import research as _research_tools  # noqa: E402
-from .families import runs as _run_tools  # noqa: E402
-
-globals().update(_passive_tools.register(mcp, safe_tool, active_tool, get_context))
-globals().update(_network_tools.register(
-    mcp, active_tool, get_context, _scope_check, _split_host_port))
-globals().update(_infrastructure_tools.register(
-    mcp, active_tool, get_context, _scope_check, _split_host_port))
-globals().update(_knowledge_tools.register(mcp, safe_tool))
-globals().update(_memory_tools.register(mcp, safe_tool, get_context, _host_key))
-globals().update(_pipeline_tools.register(mcp, safe_tool))
-globals().update(_reporting_tools.register(mcp, safe_tool, get_context, _host_key))
-globals().update(_run_tools.register(mcp, safe_tool, get_context))
-globals().update(_research_tools.register(mcp, safe_tool, get_context))
-
-from . import agent_tools as _agent_tools  # noqa: E402
-
-globals().update(_agent_tools.register(mcp, safe_tool, active_tool, get_context))
+# Preserve Python imports of legacy handler names at this one compatibility boundary.
+globals().update(assemble(mcp, safe_tool, active_tool, get_context,
+                          _scope_check, _split_host_port, _host_key))
 _apply_tool_profile()
 if (os.environ.get("MOONMCP_COMPACT", "").strip().lower() in {"1", "true", "yes", "on"}
         and {"run_execute", "run_start"} <= set(sdk.registered_tools(mcp))):
-    mcp.advertised_tools = _agent_tools.COMPACT_TOOLS & set(sdk.registered_tools(mcp))
+    mcp.advertised_tools = COMPACT_TOOLS & set(sdk.registered_tools(mcp))
 
 
 def run() -> None:

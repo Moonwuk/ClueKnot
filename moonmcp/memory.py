@@ -466,6 +466,11 @@ class MemoryStore:
                 "by_kind": by_kind, "by_trust": by_trust}
 
     # -- knowledge graph ---------------------------------------------------
+    def mirrored_findings(self) -> set[int]:
+        with self._lock:
+            return {r[0] for r in self._db.execute(
+                "SELECT finding_id FROM memory WHERE finding_id IS NOT NULL")}
+
     def add_entity(self, *, kind: str, name: str, target: str | None = None,
                    attrs: str = "", trust: str = "untrusted") -> int:
         """Upsert an entity. Untrusted attrs never overwrite curated attributes;

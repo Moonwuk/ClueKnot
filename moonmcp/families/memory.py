@@ -60,13 +60,16 @@ def register(mcp: Any, safe_tool: Callable, get_context: Callable[[], AppContext
         return {"query": query, "count": len(hits), "results": hits}
 
     @local
-    async def memory_get(item_id: int, include_history: bool = False, project: str = "") -> dict:
+    async def memory_get(item_id: int, include_history: bool = False, project: str = "",
+                         run_id: str = "") -> dict:
         """Fetch a memory item with its current verdict and optional project flags or history."""
 
         ctx = get_context()
         item = ctx.memory.get(item_id)
+        if run_id and item and item.get("run_id") != run_id:
+            raise ValueError("memory item must belong to this run")
         if item and project:
-            ctx.flags.annotate(project, "memory", [item])
+            ctx.flags.annotate(project, "memory", [item], run_id=run_id)
         if item and include_history:
             item["history"] = ctx.memory.revisions(item_id)
         return item if item else {"error": "not_found", "detail": f"no memory item #{item_id}"}

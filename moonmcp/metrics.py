@@ -1,19 +1,10 @@
-"""Detection metrics — measure probe precision on real targets.
-
-MoonMCP's edge probes emit ``review`` leads; the honest question is how many of them
-are real. This turns the findings store into a live scorecard: aggregate what was
-recorded (by type / severity / source tool), and — once the operator labels outcomes
-with ``label_finding`` — compute **precision** overall and per source tool / per lead
-kind. Recall needs a known ground-truth denominator, so it's only reported when the
-operator supplies the number of *known* real bugs (`known_positives`).
-
-Pure functions over a list of ``Finding``-like objects (anything with the same
-attributes); the ``metrics`` tool feeds it the live store.
-"""
+"""Local scorecards for reviewed journal records and versioned reference cases."""
 
 from __future__ import annotations
 
 from collections.abc import Iterable
+
+from .report.review import fingerprint
 
 
 def _get(f, attr: str, default=""):
@@ -27,14 +18,18 @@ def _precision(tp: int, fp: int) -> float | None:
 
 
 def compute_metrics(findings: Iterable, *, runs: dict[str, int] | None = None,
-                    known_positives: int | None = None) -> dict:
+                    known_positives: int | None = None, run_id: str = "",
+                    dataset_version: str = "", known_case_ids: list[str] | None = None,
+                    case_by_finding: dict[str, str] | None = None) -> dict:
     """Aggregate findings into a detection scorecard.
 
     ``runs`` (optional) = tool-name → invocation count. ``known_positives`` (optional)
-    = the operator's count of real bugs on the target, enabling a recall figure.
+    = a denominator for a legacy estimate. Verified matching requires case IDs.
     """
 
     items = list(findings)
+    if run_id and any(_get(f, "run_id") != run_id for f in items):
+        raise ValueError("all records must belong to the requested run")
     by_type: dict[str, int] = {}
     by_severity: dict[str, int] = {}
     by_source: dict[str, int] = {}
@@ -78,7 +73,41 @@ def compute_metrics(findings: Iterable, *, runs: dict[str, int] | None = None,
     if runs:
         out["tool_runs"] = dict(sorted(runs.items(), key=lambda kv: -kv[1]))
         out["total_runs"] = sum(runs.values())
-    if known_positives is not None and known_positives > 0:
-        out["recall"] = round(tp / known_positives, 3)
+    out["run_id"] = run_id or None
+    out["unlabelled_fraction"] = round((len(items) - labelled) / len(items), 3) if items else None
+    out["recall"] = None
+    out["recall_status"] = "reference_required"
+    if known_positives is not None:
+        if known_positives <= 0 or isinstance(known_positives, bool):
+            raise ValueError("known_positives must be positive")
         out["known_positives"] = known_positives
+        if len({_get(f, "run_id") for f in items}) > 1:
+            out["recall_status"] = "mixed_runs"
+        elif tp > known_positives:
+            out["recall_status"] = "count_exceeds_reference"
+        else:
+            out["recall_estimate"] = round(tp / known_positives, 3)
+            out["recall_status"] = "count_only"
+    if known_case_ids is None and case_by_finding is None and not dataset_version:
+        return out
+    if not run_id or not dataset_version.strip() or not known_case_ids or case_by_finding is None:
+        raise ValueError("matching requires run_id, dataset_version, known_case_ids and case_by_finding")
+    expected = set(known_case_ids)
+    if (len(expected) != len(known_case_ids) or any(not x or x.strip() != x for x in expected)
+            or (known_positives is not None and known_positives != len(expected))):
+        raise ValueError("use unique nonblank case IDs and a consistent denominator")
+    positives = {str(_get(f, "id")) for f in items if _get(f, "outcome") == "true_positive"}
+    if not set(case_by_finding) <= positives or not set(case_by_finding.values()) <= expected:
+        raise ValueError("map positive finding IDs from this run to known case IDs")
+    matched = set(case_by_finding.values())
+    unmapped = len(positives.difference(case_by_finding))
+    ratio = round(len(matched) / len(expected), 3)
+    out.pop("recall_estimate", None)
+    out.update(dataset_version=dataset_version.strip(), known_positives=len(expected),
+               reference_hash=fingerprint(["case-match-v1", dataset_version.strip(), sorted(expected)]),
+               matching_rule="case-match-v1", matched_cases=len(matched),
+               missing_cases=len(expected - matched), unmapped_positives=unmapped,
+               duplicate_matches=len(case_by_finding) - len(matched),
+               recall_status="incomplete_mapping" if unmapped else "matched",
+               recall=None if unmapped else ratio)
     return out

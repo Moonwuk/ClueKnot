@@ -132,21 +132,24 @@ class ToolSpec:
     cache: dict[str, Any]
     preconditions: list[dict[str, str]]
     availability: dict[str, Any]
+    route: str
 
     def card(self) -> dict[str, Any]:
         return {"name": self.name, "family": self.family, "purpose": self.purpose,
                 "scope_gated": self.scope_gated, "intrusive": self.intrusive,
-                "availability": self.availability, "version": self.version}
+                "availability": self.availability, "version": self.version, "route": self.route}
 
 
 def registry(settings: Settings | None = None, *,
-             snapshot: dict[str, Any] | None = None) -> dict[str, ToolSpec]:
+             snapshot: dict[str, Any] | None = None, server: Any = None) -> dict[str, ToolSpec]:
     """Only registered callables are described, including late/profile filtering."""
-    from .server import mcp
-
+    if server is None:
+        from .server import mcp
+        server = mcp
+    advertised = getattr(server, "advertised_tools", None)
     cap = snapshot if snapshot is not None else capabilities(settings)
     out: dict[str, ToolSpec] = {}
-    for tool in sdk.list_registered(mcp):
+    for tool in sdk.list_registered(server):
         name = tool.name
         declaration = policy(name)
         gated = bool(getattr(tool.fn, "__moonmcp_gated__", False))
@@ -174,6 +177,16 @@ def registry(settings: Settings | None = None, *,
                            "reason": "local_resource_required"})
             if declaration.selected_resource:
                 checks.append({"kind": "resource", "status": "unknown", "reason": "selected_resource_checked_at_invocation"})
+        route = "direct"
+        if advertised is not None and name not in advertised:
+            if ("run_execute" in advertised and not declaration.direct_only
+                    and declaration.accounting != "unmetered"
+                    and not sdk.requires_context(tool)):
+                route = "managed"
+            else:
+                route = "unavailable"
+                checks.append({"kind": "profile", "status": "unavailable",
+                               "reason": "no_route_in_active_profile"})
         states = {check["status"] for check in checks}
         status = "unavailable" if "unavailable" in states else "unknown" if "unknown" in states else "available"
         description = " ".join((tool.description or "").split())
@@ -181,7 +194,7 @@ def registry(settings: Settings | None = None, *,
         output_schema = sdk.output_schema(tool)
         local_read = declaration.read_only
         out[name] = ToolSpec(
-            name=name, version=_digest([SPEC_VERSION, name, description, schema, output_schema,
+            name=name, route=route, version=_digest([SPEC_VERSION, route, name, description, schema, output_schema,
                                        gated, intrusive, local_read, ALIASES.get(name, ""),
                                        catalog.TOOL_FAMILY.get(name)]),
             family=catalog.TOOL_FAMILY.get(name, "uncategorized"),
@@ -200,20 +213,20 @@ def registry_version(specs: dict[str, ToolSpec] | None = None) -> str:
     return _digest([(name, spec.version, spec.availability) for name, spec in sorted(live.items())])
 
 
-def describe(name: str, settings: Settings | None = None) -> dict[str, Any]:
-    specs = registry(settings)
+def describe(name: str, settings: Settings | None = None, *, server: Any = None) -> dict[str, Any]:
+    specs = registry(settings, server=server)
     if name not in specs:
         return {"error": "tool_unavailable", "detail": "Tool is not in the exposed registry."}
     return {**asdict(specs[name]), "registry_version": registry_version(specs),
             "hint": "Metadata is advisory; the registered tool enforces scope and execution gates."}
 
 
-def tool_availability(name: str, ctx: Any) -> dict[str, Any]:
+def tool_availability(name: str, ctx: Any, *, server: Any = None) -> dict[str, Any]:
     """Execution adapter: ``available`` excludes only known local blockers.
 
     A true value is not scope/auth approval; use the wrapped callable to decide.
     """
-    spec = registry(ctx.settings).get(name)
+    spec = registry(ctx.settings, server=server).get(name)
     if spec is None:
         return {"available": False, "status": "unavailable", "reasons": ["not_exposed"]}
     return {"available": spec.availability["status"] != "unavailable",

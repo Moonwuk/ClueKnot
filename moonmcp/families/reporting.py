@@ -16,6 +16,7 @@ from .. import metrics as metricsmod
 from .. import obsidian as obsidianmod
 from .. import strix_adapted as sa
 from ..context import AppContext, to_dict
+from ..report.mirror import sync_finding
 from ..report.privacy import counts_only, export_copy
 from ..report.review import coverage_summary, fingerprint
 from ..reporting import format_sarif
@@ -49,11 +50,13 @@ def register(mcp: Any, safe_tool: Callable, get_context: Callable[[], AppContext
 
     @local
     async def add_finding(target: str, severity: str, title: str, detail: str = "",
-                          evidence: str = "", type: str = "manual", run_id: str = "") -> dict:
+                          evidence: str = "", type: str = "manual", run_id: str = "",
+                          idempotency_key: str = "") -> dict:
         """Record a finding in the persistent findings store (severity: critical/high/
         medium/low/info). Findings are also readable via the `findings://current`
         resource, list_findings and export_findings. Use recorded.id for finding:<id> flags.
-        Managed execution associates the current run automatically.
+        Reuse idempotency_key for retries within this run. A pending sync is saved
+        and retried on restart. Managed execution associates the current run automatically.
         """
 
         from datetime import datetime, timezone
@@ -73,29 +76,14 @@ def register(mcp: Any, safe_tool: Callable, get_context: Callable[[], AppContext
                 raise ValueError("finding target must match its run target")
         f = ctx.findings.add(target=tgt, severity=severity, title=title,
                              detail=detail, evidence=evidence, type=type, source="manual",
-                             created_at=ts, run_id=run_id or None)
+                             created_at=ts, run_id=run_id or None, mirror=True,
+                             idempotency_key=idempotency_key)
         # Refer to the durable row without copying free text into a second log.
         ctx.audit.record("add_finding", tool="add_finding", finding_id=f.id,
                          decision="record", severity=f.severity)
-        # Mirror into the shared persistent memory hub as a CURATED item — a finding
-        # is an asserted conclusion, not raw scraped content.
-        mid = ctx.memory.add(kind="finding", title=title, body=(detail or evidence or ""),
-                             target=tgt, severity=f.severity, source=type,
-                             trust="curated", provenance="manual", tags="finding", created_at=ts,
-                             finding=f)
-        # Auto-link into the knowledge graph: a curated finding AFFECTS its host, and
-        # (when the target is a URL) is ON a specific endpoint. This turns flat findings
-        # into a queryable structure (memory_graph / memory_brief) without extra calls.
-        host = _host_key(tgt)
-        if host:
-            ctx.memory.add_entity(kind="host", name=host, target=host, trust="curated")
-            ctx.memory.add_relation(f"finding:{mid}", "affects", f"host:{host}", target=host)
-            if "://" in tgt:
-                from urllib.parse import urlsplit
-                path = urlsplit(tgt).path or "/"
-                ctx.memory.add_entity(kind="endpoint", name=path, target=host, trust="curated")
-                ctx.memory.add_relation(f"finding:{mid}", "on", f"endpoint:{path}", target=host)
+        mid = sync_finding(ctx.findings, ctx.memory, f, _host_key)
         return {"recorded": to_dict(f), "subject": f"finding:{f.id}", "memory_id": mid,
+                "sync": "pending" if mid is None else "complete",
                 "summary": ctx.findings.summary(run_id=f.run_id or None)}
 
     @local
@@ -155,21 +143,25 @@ def register(mcp: Any, safe_tool: Callable, get_context: Callable[[], AppContext
         return get_context().findings.history(finding_id, before_id=before_id, limit=limit)
 
     @local
-    async def metrics(known_positives: int | None = None) -> dict:
-        """**Detection scorecard** for this session — measure how the probes actually do
-        on a real target. Aggregates recorded findings by type / severity / source tool /
-        outcome, computes **precision** (overall + per source tool) from the outcomes you
-        set with `label_finding`, and reports per-tool run counts. Pass `known_positives`
-        (your count of real bugs on the target) for a recall figure. Offline; no traffic.
+    async def metrics(known_positives: int | None = None, run_id: str = "",
+                      dataset_version: str = "", known_case_ids: list[str] | None = None,
+                      case_by_finding: dict[str, str] | None = None) -> dict:
+        """Summarise reviewed rows. For comparable recall, supply one run_id, a dataset_version,
+        known_case_ids and a mapping from positive finding IDs (strings) to those cases.
+        Repeat matches count once. Counts alone give an estimate only for unmixed data.
         """
-
         ctx = get_context()
         runs: dict[str, int] = {}
-        for e in ctx.audit.recent(0):  # a gated tool logs an allow'd scope_check per run
-            if e.get("decision") == "allow" and e.get("tool"):
-                runs[e["tool"]] = runs.get(e["tool"], 0) + 1
-        return metricsmod.compute_metrics(ctx.findings.list(), runs=runs,
-                                          known_positives=known_positives)
+        if run_id:
+            ctx.runs.get(run_id)
+        else:
+            for e in ctx.audit.recent(0):
+                if e.get("decision") == "allow" and e.get("tool"):
+                    runs[e["tool"]] = runs.get(e["tool"], 0) + 1
+        return metricsmod.compute_metrics(ctx.findings.list(run_id=run_id or None), runs=runs,
+                                          known_positives=known_positives, run_id=run_id,
+                                          dataset_version=dataset_version, known_case_ids=known_case_ids,
+                                          case_by_finding=case_by_finding)
 
     @local
     async def list_findings(target: str | None = None, severity: str | None = None,
@@ -189,23 +181,20 @@ def register(mcp: Any, safe_tool: Callable, get_context: Callable[[], AppContext
         return {"removed": removed, "summary": get_context().findings.summary()}
 
     @local
-    async def triage_findings(apply: bool = False) -> dict:
+    async def triage_findings(apply: bool = False, run_id: str | None = None) -> dict:
         """**Deduplicate and prioritise** the session findings — the triage step before
         you write a report.
 
-        Collapses exact-duplicate findings (same run, type, target and title), ranks the
-        unique ones by severity then frequency, and surfaces **systemic** issues (the
-        same finding across multiple targets — usually the highest-value report). Returns
-        a triage view without changing anything; pass `apply=true` to actually collapse
-        the duplicates in the store (evidence/sources are merged into the survivor).
-        Use export_findings or export_obsidian to export saved records.
+        Preview candidate groups with member IDs and conflicting verdicts.
+        Apply groups standalone drafts for display only. Runs, manual records,
+        linked items and decisions are protected. Original IDs remain readable.
         """
-
         ctx = get_context()
-        out: dict[str, Any] = {"triage": ctx.findings.triage()}
+        out: dict[str, Any] = {}
         if apply:
-            out["deduped"] = ctx.findings.dedupe()
-            out["triage"] = ctx.findings.triage()
+            reserved = ctx.flags.marked_findings() | ctx.memory.mirrored_findings()
+            out["deduped"] = ctx.findings.dedupe(run_id=run_id, protected=reserved)
+        out["triage"] = ctx.findings.triage(run_id=run_id)
         return out
 
     @local
@@ -311,11 +300,14 @@ def register(mcp: Any, safe_tool: Callable, get_context: Callable[[], AppContext
         if ready_only and not (project.strip() and run_id and run_id.strip()):
             raise ValueError("ready_only requires a project and run_id")
         result: dict[str, Any]
+        if ready_only:
+            assert run_id is not None
+            coverage = ctx.runs.get(run_id)["coverage"]
+            project_scope = ctx.flags.project_scope(run_id, project, bind=True)
         data = ctx.finding_view(target, severity, run_id=run_id, project=project)
         findings = data["findings"]
         if ready_only:
             assert run_id is not None
-            coverage = ctx.runs.get(run_id)["coverage"]
             original = findings
             findings = [row for row in original if row["review"]["ready"]]
             data = {"summary": counts_only(findings), "findings": findings}
@@ -346,11 +338,15 @@ def register(mcp: Any, safe_tool: Callable, get_context: Callable[[], AppContext
         if ready_only:
             selection: dict[str, Any] = {"selected": len(findings), "withheld": len(original) - len(findings),
                                          "coverage": coverage_summary(coverage)}
-            if fmt != "summary":
+            selection["project_scope"] = project_scope
+            if project_scope == "mismatch":
+                selection["status"] = "project_mismatch"
+            elif fmt != "summary":
                 scope = fingerprint([run_id, target, severity])
                 revision = fingerprint([project.strip(), scope, original, coverage])
-                checks = {f["id"]: f["source_checks"] for row in original
-                          for f in row["flags"] if "source_checks" in f}
+                checks = {f["id"]: f.get("source_checks", []) + f.get("review_source_checks", [])
+                          for row in original for f in row["flags"] if f.get("purpose") != "bookmark"
+                          and ("source_checks" in f or "review_source_checks" in f)}
                 selection.update(ctx.flags.save_report_review(project.strip(), scope, revision, checks))
             result["selection"] = selection
         ctx.audit.record("export_findings", tool="export_findings", format=fmt,

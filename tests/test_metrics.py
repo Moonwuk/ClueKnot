@@ -38,11 +38,12 @@ def test_compute_metrics_precision_none_when_unlabelled():
     assert "tool_runs" not in m           # runs omitted when not provided
 
 
-def test_compute_metrics_recall_with_known_positives():
+def test_count_only_is_an_estimate():
     findings = [_f(1, outcome="true_positive"), _f(2, outcome="true_positive"),
                 _f(3, outcome="false_positive")]
     m = mx.compute_metrics(findings, known_positives=4)
-    assert m["recall"] == 0.5 and m["known_positives"] == 4     # 2 TP / 4 known
+    assert m["recall"] is None and m["recall_status"] == "count_only"
+    assert m["recall_estimate"] == 0.5 and m["known_positives"] == 4
 
 
 # -- tools ------------------------------------------------------------------

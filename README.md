@@ -71,6 +71,10 @@ Use `flag_record` for a location you want to revisit. For a saved finding, targe
 memory item or run artifact, copy the `subject` returned by `add_finding`, `memory_add` or
 `run_artifact_add`. Keep the original target and include the owning `run_id` where applicable.
 The same flag can mark several records through `flag_link(relation="marks")`.
+Set `purpose="bookmark"` for reminders, `"evidence"` for a report dependency
+or `"contradiction"` for an unresolved objection. Omitted purposes preserve
+the conservative rules for legacy marks. Use `run_start(project=...)` to bind
+the report scope up front. Managed journal selectors inherit the outer run ID.
 
 | What you want to see | Local read |
 |---|---|
@@ -109,6 +113,19 @@ attributed positive decisions with evidence and current linked references.
 Check `selection.coverage` separately. These checks measure documentation.
 The reviewer still has to verify each claim. See [report review and
 reproducible builds](docs/REPORT_REVIEW.md).
+
+### Checking a saved journal
+
+`add_finding` returns the committed ID even if the secondary memory write is
+pending. Supply the same `idempotency_key` and payload for a retry. Startup
+replays pending copies. `triage_findings` exposes group members and conflicts.
+Applying it only groups unreviewed standalone drafts for display.
+
+For comparable `metrics`, provide one `run_id`, a `dataset_version`, unique
+`known_case_ids` and `case_by_finding` keyed by the positive record IDs as strings.
+Each matched case counts once. Compare results with the same `reference_hash`.
+A count alone can produce `recall_estimate`. Verified `recall` stays null without
+a complete mapping. Reviewers supply the labels and case assignments.
 
 ### Local report references
 

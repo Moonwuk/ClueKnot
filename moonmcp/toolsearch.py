@@ -130,13 +130,13 @@ def _query_tokens(query: str) -> set[str]:
 
 
 def search(query: str, phase: str = "", available_only: bool = True,
-           limit: int = 5) -> dict[str, Any]:
+           limit: int = 5, *, server: Any = None) -> dict[str, Any]:
     """Rank cards; known missing dependencies/gates can be filtered.
 
     Unknown target/role requirements remain visible and explicitly unknown.
     They can only be checked using the eventual invocation arguments.
     """
-    specs = toolspec.registry()
+    specs = toolspec.registry(server=server) if server is not None else toolspec.registry()
     q = _query_tokens((query or "")[:2000])
     phase_terms = _tokens(_PHASES.get(_normalize(phase), phase))
     documents: dict[str, tuple[set[str], set[str], set[str]]] = {

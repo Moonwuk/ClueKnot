@@ -27,6 +27,8 @@ flowchart LR
 | `execution.py` | Validation, receipts, budgeting, target/auth binding, cancellation and replay; policy sets are derived views |
 | `sdk.py` | SDK manager/function-metadata access, native validation and conversion, profile removal and protocol adapter |
 | `outcomes.py` | Versioned execution status, error classification, legacy text errors and exception guard; compatibility imports remain available |
+| `families/composition.py` | Explicit family registration and duplicate export checks |
+| `families/discovery.py` | Server status, catalog and search bound to one live server |
 | `families/knowledge.py` | Offline reference and signature lookup tools |
 | `families/memory.py` | Shared memory and lessons |
 | `families/runs.py` | Run/task/budget/artifact control tools |
@@ -38,7 +40,7 @@ flowchart LR
 | `agent_tools.py` | Flags, hypotheses, managed dispatch and recovery tools |
 | `server.py` | Composition, authorization wrappers, resources/prompts and remaining network families |
 
-The eight extracted families contain 89 tool handlers. Their imports do not load
+The ten extracted families contain 95 tool handlers in 0.2.0rc2. Their imports do not load
 the server or construct application state. Each `register` binds the supplied
 context getter to that server instance, so separate registrations do not share
 their application context. Network registrations receive the context getter and
@@ -51,6 +53,13 @@ advertised schemas; the logical manager remains limited by the chosen profile.
 Removal uses the SDK's public `remove_tool` operation. Private MCP manager and
 function-metadata access belongs only in `sdk.py`; upgrading the SDK requires
 reviewing that boundary and running the installed-wheel stdio smoke.
+
+ToolPolicy.read_hint opts a reviewed local read into SDK annotations.
+ToolPolicy.inherit_run scopes local journal selectors to the managed run.
+The route on each card is `direct`, `managed` or `unavailable`. Only direct
+routes are advertised by the active client profile. Local prerequisites
+and invocation checks remain independent. Both forms of `run_brief` can
+recover expired leases, so discovery leaves its read-only hint unset.
 
 ## Adding a tool
 
@@ -84,7 +93,7 @@ output schemas still go through SDK validation. Every protocol result also expos
 [the versioned execution outcome](TOOL_OUTCOMES.md), including text errors and
 validation failures. CLI clients can opt into the same envelope with `--envelope`.
 
-Before extraction, the full public definitions and policy metadata were captured
+In the earlier 231-tool snapshot before extraction, the full public definitions and policy metadata were captured
 from the running server. Comparison after refactoring found identical definitions
 for all 231 tools, including descriptions, input and output schemas, and unchanged
 family/read-only/idempotency/accounting/alias metadata. Ordering of `tools/list`

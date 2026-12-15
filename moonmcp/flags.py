@@ -24,6 +24,8 @@ from pydantic import BaseModel, Field
 
 from .report.references import SourceChecks, selector
 
+MarkPurpose = Literal["legacy", "bookmark", "evidence", "contradiction"]
+PURPOSES = {"legacy", "bookmark", "evidence", "contradiction"}
 FLAG_STATES = {"new", "reviewed", "refuted", "stale"}
 HYPOTHESIS_STATES = {"proposed", "testing", "supported", "refuted", "inconclusive", "stale"}
 IMPORTANCE = {"unknown", "low", "medium", "high"}
@@ -195,6 +197,9 @@ CREATE TABLE IF NOT EXISTS hypothesis_flags (
     relation TEXT NOT NULL, reason TEXT NOT NULL, created_at TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1,
     PRIMARY KEY(hypothesis_id,flag_id,relation)
 );
+CREATE TABLE IF NOT EXISTS run_projects (
+    run_id TEXT PRIMARY KEY, project TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS report_reviews (
     project TEXT NOT NULL, scope TEXT NOT NULL, revision TEXT NOT NULL,
     checks TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY(project,scope)
@@ -222,7 +227,47 @@ class FlagStore:
         self._checks: SourceChecks | None = None
         self._source_version: str | None = None
         self._db.executescript(_SCHEMA)
-        self._db.commit()
+        self._reviews: dict[str, dict] = {}
+        self._prefetched: dict[str, dict] = {}
+        with self._db:
+            self._db.execute("BEGIN IMMEDIATE")
+            if "purpose" not in {r[1] for r in self._db.execute("PRAGMA table_info(flag_marks)")}:
+                self._db.execute("ALTER TABLE flag_marks ADD COLUMN purpose TEXT NOT NULL DEFAULT 'legacy'")
+
+    def project_scope(self, run_id: str, project: str, *, bind: bool = False) -> str:
+        """Prefer the explicit binding. Infer historical scopes from existing analysis."""
+        if not (run_id and project.strip()):
+            return "required"
+        project = _text(project, "project", 300)
+        with self._lock:
+            if bind:
+                with self._db:
+                    self._db.execute("BEGIN IMMEDIATE")
+                    status = self.project_scope(run_id, project)
+                    if status == "unbound":
+                        self._db.execute("INSERT INTO run_projects VALUES(?,?)", (run_id, project))
+                        return "bound"
+                    return status
+            bound = self._db.execute("SELECT project FROM run_projects WHERE run_id=?", (run_id,)).fetchone()
+            if bound:
+                return "bound" if project == bound[0] else "mismatch"
+            projects = {r[0] for r in self._db.execute(
+                "SELECT project FROM observation_flags WHERE run_id=? UNION "
+                "SELECT project FROM analysis_hypotheses WHERE run_id=?", (run_id, run_id))}
+            if not projects:
+                return "unbound"
+            return "inferred" if project in projects else "mismatch"
+
+
+    def _check_binding(self, project: str, run_id: str) -> None:
+        if run_id and self._db.execute(
+                "SELECT 1 FROM run_projects WHERE run_id=? AND project<>?", (run_id, project)).fetchone():
+            raise ValueError("project does not match the saved run binding")
+
+    def marked_findings(self) -> set[int]:
+        with self._lock:
+            return {int(r[0].split(":")[1]) for r in self._db.execute(
+                "SELECT DISTINCT subject FROM flag_marks WHERE subject LIKE 'finding:%'")}
 
     def close(self) -> None:
         self._db.close()
@@ -233,29 +278,70 @@ class FlagStore:
             (project, object_id, kind, _json(detail), _now()),
         )
 
+    def _prefetch_flags(self, project: str, ids: list[str], now: str) -> None:
+        """Load a page of shared observations and active marks exactly once per view."""
+        if self._checks is None:
+            return
+        missing = sorted(set(ids).difference(self._prefetched))
+        for start in range(0, len(missing), 400):
+            page = missing[start:start + 400]
+            slots = ",".join("?" for _ in page)
+            marks: dict[str, dict[str, str]] = {}
+            for fid, subject, purpose in self._db.execute(
+                    f"SELECT flag_id,subject,purpose FROM flag_marks WHERE active=1 "
+                    f"AND flag_id IN ({slots}) ORDER BY subject", page):
+                marks.setdefault(fid, {})[subject] = purpose
+            for row in self._db.execute(
+                    f"SELECT * FROM observation_flags WHERE project=? AND id IN ({slots})",
+                    (project, *page)):
+                self._prefetched[row["id"]] = self._decode(dict(row), now, self._checks,
+                                                             marks.get(row["id"], {}))
+
+    def _source_checks(self, object_id: str, refs: list[dict], checks: SourceChecks) -> dict:
+        result = checks.review(refs)
+        latest = self._reviews.get(object_id)
+        if latest is not None:
+            result["review_id"] = latest["id"]
+            review = latest["checks"]
+            if review:
+                result["review_source_checks"] = review["source_checks"]
+                for key in ("needs_review", "report_needs_review"):
+                    result[key] = result.get(key, False) or review[key]
+        return result
+
     def _row(self, table: str, project: str, object_id: str, *, now: str = "",
              checks: SourceChecks | None = None) -> dict:
         if table not in {"observation_flags", "analysis_hypotheses"}:
             raise ValueError("unknown object type")
+        if table == "observation_flags" and object_id in self._prefetched:
+            cached = self._prefetched[object_id]
+            if cached["project"] == project:
+                return cached.copy()
         row = self._db.execute(f"SELECT * FROM {table} WHERE project=? AND id=?",  # noqa: S608
                                (_text(project, "project", 300), object_id)).fetchone()
         if row is None:
             raise ValueError("unknown analysis object in this project")
-        result = dict(row)
+        marks = None
+        if table == "observation_flags":
+            marks = dict(self._db.execute(
+                "SELECT subject,purpose FROM flag_marks WHERE flag_id=? AND active=1 ORDER BY subject",
+                (object_id,)))
+        return self._decode(dict(row), now, self._checks or checks, marks)
+
+    def _decode(self, result: dict, now: str, checks: SourceChecks | None,
+                marks: dict[str, str] | None) -> dict:
         for field in ("evidence", "entities", "tags", "alternatives"):
             if field in result:
                 result[field] = json.loads(result[field])
         result.pop("search_text", None)
         result.pop("fingerprint", None)
-        if table == "observation_flags":
+        if marks is not None:
             result["effective_status"] = _effective_status(result["status"], result["expires_at"], now)
-            result["subjects"] = [r[0] for r in self._db.execute(
-                "SELECT subject FROM flag_marks WHERE flag_id=? AND active=1 ORDER BY subject",
-                (object_id,))]
+            result["subjects"] = list(marks)
+            result["mark_purposes"] = marks
             result["trust"] = "untrusted"
-            checks = self._checks or checks
-            if checks:
-                result.update(checks.review(result["evidence"]))
+        if checks:
+            result.update(self._source_checks(result["id"], result.get("evidence", []), checks))
         return result
 
     def record(self, project: str, target: str, observation: str,
@@ -263,7 +349,7 @@ class FlagStore:
                importance: str = "unknown", auth_context: str = "",
                entities: list[str] | None = None, tags: list[str] | None = None,
                run_id: str = "", next_check: str = "", observed_at: str = "",
-               expires_at: str = "", subject: str = "") -> dict:
+               expires_at: str = "", subject: str = "", purpose: MarkPurpose = "legacy") -> dict:
         project = _text(project, "project", 300)
         target = _text(target, "target", 2000)
         observation = _text(observation, "observation")
@@ -288,10 +374,15 @@ class FlagStore:
         if subject:
             parse_subject(subject)
             signature.append(subject)
+        if purpose != "legacy":
+            if not subject or purpose not in PURPOSES:
+                raise ValueError("mark purpose requires a subject and a valid purpose")
+            signature.append(purpose)
         fingerprint = hashlib.sha256(_json(signature).encode()).hexdigest()
         now, flag_id = _now(), "flag_" + uuid.uuid4().hex
         with self._lock, self._db:
             self._db.execute("BEGIN IMMEDIATE")
+            self._check_binding(project, run_id)
             existing = self._db.execute(
                 "SELECT id FROM observation_flags WHERE project=? AND fingerprint=?",
                 (project, fingerprint),
@@ -308,7 +399,7 @@ class FlagStore:
             )
             self._event(project, flag_id, "recorded", {"evidence": refs})
             if subject:
-                self._mark(project, flag_id, subject, observation, True)
+                self._mark(project, flag_id, subject, observation, True, purpose)
             self._db.executemany("INSERT INTO flag_context_terms VALUES(?,?,?)",
                                  [(flag_id, project, term) for term in self._terms(
                                      {"target_key": host, "entities": entity_list,
@@ -319,8 +410,10 @@ class FlagStore:
     def get(self, project: str, flag_id: str, *, include_history: bool = False) -> dict:
         project = _text(project, "project", 300)
         with self._lock:
-            result = self._row("observation_flags", project, flag_id,
-                               checks=SourceChecks(self.references_enabled()))
+            result = self._row("observation_flags", project, flag_id)
+            with self.source_view(project, result["run_id"]):
+                assert self._checks is not None
+                result.update(self._source_checks(flag_id, result["evidence"], self._checks))
             result["links"] = [dict(r) for r in self._db.execute(
                 "SELECT src,dst,relation,reason,active FROM flag_relations WHERE src=? OR dst=?",
                 (flag_id, flag_id))]
@@ -372,12 +465,34 @@ class FlagStore:
                 if review:
                     tracked = True
                     digest.update(_json([row["id"], review]).encode())
+            # The most recent review replaces the prior review, never the original
+            # observation. Include dependencies attached only to a review event.
+            reviews = {}
+            for event_id, oid, detail in self._db.execute("""
+                WITH selected(id) AS (
+                    SELECT id FROM observation_flags WHERE project=? AND (?='' OR run_id=?)
+                    UNION SELECT id FROM analysis_hypotheses WHERE project=? AND (?='' OR run_id=?)
+                    UNION SELECT l.flag_id FROM hypothesis_flags l JOIN analysis_hypotheses h
+                    ON h.id=l.hypothesis_id WHERE h.project=? AND h.run_id=? AND l.active=1)
+                SELECT id,object_id,detail FROM analysis_events WHERE id IN (
+                    SELECT MAX(id) FROM analysis_events WHERE project=? AND kind='review'
+                    AND object_id IN (SELECT id FROM selected) GROUP BY object_id)
+                ORDER BY object_id""", (project, run_id, run_id, project, run_id, run_id,
+                                        project, run_id, project)):
+                review = checks.review(json.loads(detail).get("evidence", []))
+                reviews[oid] = {"id": event_id, "checks": review}
+                if review:
+                    tracked = True
+                    digest.update(_json([oid, event_id, review]).encode())
+            self._reviews = reviews
             self._source_version = digest.hexdigest() if tracked else None
             self._checks = checks
             try:
                 yield
             finally:
                 self._source_version = self._checks = None
+                self._reviews.clear()
+                self._prefetched.clear()
 
     def save_report_review(self, project: str, scope: str, revision: str, checks: dict) -> dict:
         """Remember the last successful selection. No report text or source paths."""
@@ -476,6 +591,7 @@ class FlagStore:
                 f"SELECT id FROM observation_flags WHERE {where} ORDER BY created_at DESC,id LIMIT ? OFFSET ?",
                 [*args, limit, offset],
             ).fetchall()
+            self._prefetch_flags(project, [r["id"] for r in rows], now)
             items = [self._row("observation_flags", project, r["id"], now=now) for r in rows]
         end = offset + len(items)
         return {"flags": items, "total": total, "next_offset": end if end < total else None,
@@ -499,21 +615,26 @@ class FlagStore:
                                                      "reason": reason, "evidence": refs})
         return self.get(project, flag_id, include_history=True)
 
-    def _mark(self, project: str, flag_id: str, subject: str, reason: str, active: bool) -> None:
-        """Mutate a bookmark and its audit history in the caller's transaction."""
+    def _mark(self, project: str, flag_id: str, subject: str, reason: str, active: bool,
+              purpose: MarkPurpose | None = None) -> str:
+        """Reclassifications require an explicit purpose and retain their history."""
         previous = self._db.execute(
-            "SELECT reason,active FROM flag_marks WHERE flag_id=? AND subject=?",
+            "SELECT reason,active,purpose FROM flag_marks WHERE flag_id=? AND subject=?",
             (flag_id, subject)).fetchone()
         if not active and previous is None:
             raise ValueError("cannot retire a mark that does not exist")
-        if previous and previous["reason"] == reason and bool(previous["active"]) == active:
-            return
+        chosen = purpose if purpose is not None and active else (previous["purpose"] if previous else "legacy")
+        if chosen not in PURPOSES:
+            raise ValueError("invalid mark purpose")
+        if previous and tuple(previous) == (reason, int(active), chosen):
+            return chosen
         self._db.execute(
-            "INSERT INTO flag_marks(flag_id,subject,reason,active) VALUES(?,?,?,?) "
-            "ON CONFLICT(flag_id,subject) DO UPDATE SET reason=excluded.reason,active=excluded.active",
-            (flag_id, subject, reason, int(active)))
+            "INSERT INTO flag_marks(flag_id,subject,reason,active,purpose) VALUES(?,?,?,?,?) "
+            "ON CONFLICT(flag_id,subject) DO UPDATE SET reason=excluded.reason,"
+            "active=excluded.active,purpose=excluded.purpose", (flag_id, subject, reason, int(active), chosen))
         self._event(project, flag_id, "marked" if active else "unmarked",
-                    {"subject": subject, "reason": reason})
+                    {"subject": subject, "reason": reason, "purpose": chosen})
+        return chosen
 
     def annotate(self, project: str, kind: str, items: list[dict], *, run_id: str = "") -> None:
         """Attach current project-local bookmark metadata, never raw evidence."""
@@ -537,20 +658,32 @@ class FlagStore:
                 page = subjects[start:start + 500]
                 slots = ",".join("?" for _ in page)
                 rows = self._db.execute(
-                    "SELECT m.subject,f.id,f.importance,f.status,f.expires_at,f.evidence FROM flag_marks m "
+                    "SELECT m.subject,m.purpose,f.id,f.importance,f.status,f.expires_at,f.evidence FROM flag_marks m "
                     "JOIN observation_flags f ON f.id=m.flag_id "
                     f"WHERE m.active=1 AND m.subject IN ({slots}) AND f.project=? "
                     "AND (?='' OR f.run_id=?) ORDER BY f.created_at DESC,f.id",
                     (*page, project, run_id, run_id))
+                if kind == "finding" and run_id:
+                    # Historical runs may span projects. Never lose a dependency
+                    # by changing the requested project. Do not expose foreign data.
+                    blocked = self._db.execute(
+                        "SELECT DISTINCT m.subject FROM flag_marks m JOIN observation_flags f "
+                        f"ON f.id=m.flag_id WHERE m.subject IN ({slots}) AND f.project<>? "
+                        "AND f.run_id=? AND m.active=1 AND m.purpose!='bookmark'", (*page, project, run_id))
+                    for other in blocked:
+                        foreign_record = by_subject[other[0]]
+                        if "review" in foreign_record:
+                            foreign_record["review"]["other_project_dependency"] = True
                 for row in rows:
                     by_subject[row["subject"]]["flags"].append({
                         "id": row["id"], "importance": row["importance"],
                         "effective_status": _effective_status(row["status"], row["expires_at"]),
-                        **self._checks.review(json.loads(row["evidence"])),
+                        **({"purpose": row["purpose"]} if row["purpose"] != "legacy" else {}),
+                        **self._source_checks(row["id"], json.loads(row["evidence"]), self._checks),
                     })
 
     def link(self, project: str, src: str, dst: str, relation: str, reason: str,
-             *, active: bool = True) -> dict:
+             *, active: bool = True, purpose: MarkPurpose | None = None) -> dict:
         project = _text(project, "project", 300)
         reason = _text(reason, "reason")
         if src == dst:
@@ -560,8 +693,11 @@ class FlagStore:
             self._row("observation_flags", project, src)
             if relation == "marks":
                 parse_subject(dst)
-                self._mark(project, src, dst, reason, active)
-                return {"src": src, "dst": dst, "relation": relation, "reason": reason, "active": active}
+                chosen = self._mark(project, src, dst, reason, active, purpose)
+                return {"src": src, "dst": dst, "relation": relation, "reason": reason, "active": active,
+                        **({"purpose": chosen} if chosen != "legacy" else {})}
+            if purpose is not None:
+                raise ValueError("purpose applies only to marks")
             if dst.startswith("hyp_"):
                 self._row("analysis_hypotheses", project, dst)
                 if relation not in {"supports", "contradicts"}:
@@ -596,7 +732,7 @@ class FlagStore:
                 *("r:" + ref["ref"] for ref in item["evidence"]),
                 *("g:" + ref["source_group"] for ref in item["evidence"])}
 
-    def related(self, project: str, flag_id: str, *, limit: int = 5) -> list[dict]:
+    def related(self, project: str, flag_id: str, *, limit: int = 5, run_id: str = "") -> list[dict]:
         project = _text(project, "project", 300)
         if not 1 <= limit <= 20:
             raise ValueError("limit must be 1..20")
@@ -611,8 +747,8 @@ class FlagStore:
                 "WHEN 'h:' THEN 1 ELSE 3 END) AS relevance FROM flag_context_terms t "
                 "JOIN observation_flags f ON f.id=t.flag_id "
                 f"WHERE t.project=? AND f.id<>? AND t.term IN ({slots}) "
-                "GROUP BY f.id ORDER BY relevance DESC,f.created_at DESC,f.id LIMIT ?",
-                (project, flag_id, *terms, limit),
+                "AND (?='' OR f.run_id=?) GROUP BY f.id ORDER BY relevance DESC,f.created_at DESC,f.id LIMIT ?",
+                (project, flag_id, *terms, run_id, run_id, limit),
             ).fetchall()
             matches = []
             for candidate in candidates:
@@ -649,13 +785,14 @@ class FlagStore:
         target = _text(target, "target", 2000)
         hypothesis_id, now = "hyp_" + uuid.uuid4().hex, _now()
         with self._lock, self._db:
+            self._db.execute("BEGIN IMMEDIATE")
+            self._check_binding(project, run_id)
             if idempotency_key:
                 key = _text(idempotency_key, "idempotency_key", 200)
                 identity = (project, run_id, hashlib.sha256(key.encode()).hexdigest())
                 inputs = [target, claim, sorted(set(flag_ids)), tests, expected, alternatives,
                           sorted(set(contradicting_flags or []))]
                 fingerprint = hashlib.sha256(_json(inputs).encode()).hexdigest()
-                self._db.execute("BEGIN IMMEDIATE")
                 prior = self._db.execute(
                     "SELECT input_hash,hypothesis_id FROM hypothesis_requests "
                     "WHERE project=? AND run_id=? AND key_hash=?", identity).fetchone()
@@ -682,11 +819,15 @@ class FlagStore:
     def hypothesis(self, project: str, hypothesis_id: str, *, include_history: bool = False,
                    _at: str = "") -> dict:
         project = _text(project, "project", 300)
-        with self._lock:
+        with self._page_read():
             item = self._row("analysis_hypotheses", project, hypothesis_id)
+            if self._checks is None:
+                with self.source_view(project, item["run_id"]):
+                    return self.hypothesis(project, hypothesis_id, include_history=include_history, _at=_at)
             linked = [dict(r) for r in self._db.execute(
                 "SELECT flag_id,relation,reason,active FROM hypothesis_flags WHERE hypothesis_id=? ORDER BY flag_id,relation",
                 (hypothesis_id,))]
+            self._prefetch_flags(project, [r["flag_id"] for r in linked], _at)
             refs: list[dict] = []
             stale_support, contradictions = [], []
             checks = self._checks or SourceChecks(self.references_enabled())
@@ -698,8 +839,11 @@ class FlagStore:
                 row["auth_context"] = flag["auth_context"]
                 if not row["active"]:
                     continue
-                if "source_checks" in flag:
-                    row["source_checks"] = flag["source_checks"]
+                for key in ("source_checks", "review_source_checks", "review_id"):
+                    if key in flag:
+                        row[key] = flag[key]
+                if flag.get("report_needs_review"):
+                    item["report_needs_review"] = True
                 if row["relation"] == "supports":
                     refs.extend(r for r in flag["evidence"] if r.get("role") != "template")
                     if flag["effective_status"] in {"stale", "refuted"} or flag.get("needs_review"):
@@ -713,7 +857,8 @@ class FlagStore:
             item["invalid_support"] = stale_support
             item["contradicting_flags"] = contradictions
             item["missing_support"] = not refs
-            item["needs_review"] = bool(stale_support or contradictions or item["missing_support"])
+            item["needs_review"] = bool(item.get("needs_review") or stale_support or contradictions
+                                        or item["missing_support"])
             item["effective_status"] = "stale" if item["needs_review"] and item["status"] == "supported" else item["status"]
             item["finding_promoted"] = False
             if include_history:
@@ -743,6 +888,12 @@ class FlagStore:
             rows = self._db.execute(
                 f"SELECT id FROM analysis_hypotheses WHERE {where} ORDER BY created_at DESC,id LIMIT ? OFFSET ?",
                 [*args, limit, offset]).fetchall()
+            if rows:
+                slots = ",".join("?" for _ in rows)
+                ids = self._db.execute(
+                    f"SELECT DISTINCT flag_id FROM hypothesis_flags WHERE hypothesis_id IN ({slots})",
+                    [r["id"] for r in rows])
+                self._prefetch_flags(project, [r[0] for r in ids], now)
             items = [self.hypothesis(project, r["id"], _at=now) for r in rows]
         return {"hypotheses": items, "total": total, "snapshot": token, "offset": offset,
                 "page_status": "first" if not offset else ("verified" if snapshot else "unchecked"),
@@ -762,7 +913,8 @@ class FlagStore:
         refs = _evidence(evidence or [], required=status in {"supported", "refuted", "inconclusive"})
         with self._lock, self._db:
             before = self.hypothesis(project, hypothesis_id)
-            if status == "supported" and before["needs_review"]:
+            if status == "supported" and (before["invalid_support"] or before["contradicting_flags"]
+                                          or before["missing_support"]):
                 raise ValueError("resolve contradicting flags and retire stale/refuted support links before supporting the hypothesis")
             if status == "supported" and not any(f["active"] and f["relation"] == "supports" for f in before["flags"]):
                 raise ValueError("hypothesis requires active supporting flags")

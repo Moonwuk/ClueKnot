@@ -5,6 +5,19 @@ All notable changes to MoonMCP are documented here. The format loosely follows
 
 ## [Unreleased]
 
+## [0.2.0rc2]
+
+### Changed
+- Keep original records and decisions when grouping drafts. Archive older
+  standalone drafts. Manual saves queue a recoverable memory projection.
+- Bind a report to its project and run. Distinguish bookmarks, evidence and
+  objections. Include current review dependencies when checking local versions.
+- Reserve `recall` for matched, versioned reference cases in a single run.
+  Count-only callers should read `recall_estimate` and `recall_status`.
+- Share run snapshots across brief modes, freeze terminal coverage and return
+  continuation offsets. Report route availability from the active profile.
+  See [upgrade notes](docs/REPORT_REVIEW.md).
+
 ## [0.2.0rc1]
 
 ### Added
