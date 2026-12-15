@@ -1,5 +1,8 @@
 # Roadmap — Layer 10: Intel / OSINT
 
+> [2026-12-15 status](../docs/ROADMAP_STATUS_2026-12-15.md#layers) · IN15 is addressed for supported versions. IN6 is partial.
+> The original audit below is historical.
+
 **Scope:** the OSINT modules — web search, CVE lookup, Shodan, OAST (config +
 self-host server), 0day research, ASN, email security, page reader. A bug
 here is either an open listener, a fingerprint leak, an OPSEC leak to a third

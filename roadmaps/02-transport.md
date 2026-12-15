@@ -1,5 +1,8 @@
 # Roadmap — Layer 2: Transport
 
+> [2026-12-15 status](../docs/ROADMAP_STATUS_2026-12-15.md#layers) · T1 is partial. HTTP checks the initial URL and redirects when a guard is supplied.
+> The original audit below is historical.
+
 **Scope:** the networking primitives every recon/probe tool runs on. A bug
 here is either a crash, a fingerprint, or an SSRF bypass.
 

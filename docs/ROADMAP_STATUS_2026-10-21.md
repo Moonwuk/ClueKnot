@@ -1,5 +1,7 @@
 # Roadmap implementation status — 2026-10-21
 
+> [December 2026 status and evidence](ROADMAP_STATUS_2026-12-15.md) · PR #25 was merged as a plan. The new input adapters remain proposals.
+
 **Audit baseline:** [caad7c9](https://github.com/Moonwuk/MoonMcp/commit/caad7c9cf135318b3a5155b12facfb190a958dde).
 **Delivery scope:** selected reliability fixes and deterministic evaluation,
 tracked in [PR #26](https://github.com/Moonwuk/MoonMcp/pull/26). The source and

@@ -1,5 +1,8 @@
 # Roadmap — Layer 7: Web Logic / Modern
 
+> [2026-12-15 status](../docs/ROADMAP_STATUS_2026-12-15.md#layers) · WL1, WL2 and WL7 default to a dry run. Other paths require separate review.
+> The original audit below is historical.
+
 **Scope:** the business-logic and modern-stack probes — logic flaws, workflow
 bypass, value/money manipulation, web cache deception, GraphQL (3 modules),
 Fastjson deser, Client-Side Prototype Pollution. A bug here is either a probe

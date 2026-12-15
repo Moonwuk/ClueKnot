@@ -1,5 +1,8 @@
 # Roadmap — Layer 3: Recon
 
+> [2026-12-15 status](../docs/ROADMAP_STATUS_2026-12-15.md#layers) · CA1 is implemented. Claims about a missing initial HTTP check are historical.
+> The original audit below is historical.
+
 **Scope:** the surface-mapping modules — passive OSINT, light active recon, and
 the parsers that turn a response into structure. A bug here is either an
 out-of-scope fetch (auth leaked to a third party), a DoS on the tool itself,

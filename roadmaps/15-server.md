@@ -1,5 +1,8 @@
 # Roadmap — Layer 15: Server
 
+> [2026-12-15 status](../docs/ROADMAP_STATUS_2026-12-15.md#records) · SV5 and SV7 have audit events. SV1, SV4 and SV9 are partial.
+> The original audit below is historical.
+
 **Scope:** the MCP server itself — 6117 lines, 169 tools, the `get_context`
 singleton, the `_require_scope` choke point, the `@active_tool`/`@safe_tool`
 decorators, and the tool/prompts/resources registration. A bug here is either

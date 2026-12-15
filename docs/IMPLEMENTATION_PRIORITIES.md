@@ -1,10 +1,12 @@
 # Implementation priorities after capability reconciliation
 
+> [December 2026 status and evidence](ROADMAP_STATUS_2026-12-15.md) · See the current boundaries for saved records, local references and client handoff.
+
 **Original planning update:** 2026-10-15. **Historical baseline:**
 [`a6023a4`](https://github.com/Moonwuk/MoonMcp/commit/a6023a4b37e5a6fe194db5275bc9a72faa76e032).
 **Status:** delivery requirements with a historical planning baseline.
 
-**Current reconciliation (2026-10-21):**
+**Earlier reconciliation (2026-10-21):**
 [Source-based roadmap status](ROADMAP_STATUS_2026-10-21.md) distinguishes implemented,
 partial and remaining work. The original planning baseline below is historical.
 The private-read proof, managed execution, two trusted application recipes and

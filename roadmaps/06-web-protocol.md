@@ -1,5 +1,8 @@
 # Roadmap — Layer 6: Web Protocol
 
+> [2026-12-15 status](../docs/ROADMAP_STATUS_2026-12-15.md#layers) · WP8 cleanup is implemented for the documented lifecycle.
+> The original audit below is historical.
+
 **Scope:** the protocol-level probes — HTTP request smuggling, single-packet
 race, WebSocket, parser differential, CRLF, HTTP methods. A bug here is either
 a probe that poisons a shared connection, mutates state, destroys a resource,

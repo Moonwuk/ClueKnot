@@ -1,5 +1,8 @@
 # Roadmap — Layer 9: Web Browser
 
+> [2026-12-15 status](../docs/ROADMAP_STATUS_2026-12-15.md#layers) · BR1 and BR3 have bounded controls. Complete isolation is unverified.
+> The original audit below is historical.
+
 **Scope:** the headless-browser modules — Playwright-driven page open, JS
 eval, interaction, screenshot. These are the only modules that run real
 JavaScript in a real browser, so the threat model is different: prompt
