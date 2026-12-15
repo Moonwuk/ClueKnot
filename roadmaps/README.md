@@ -5,10 +5,11 @@ function understood, every finding filed with a severity and effort estimate.
 The goal is a complete, prioritized picture of what's strong, what's OK, and
 what to improve — and where the leverage is.
 
-Read the [implementation status (2026-10-21)](../docs/ROADMAP_STATUS_2026-10-21.md)
-for the dated code/test reconciliation. The layer tables below preserve the
-original audit; their findings and old test counts are historical, and some
-listed gaps are already fixed. Unlisted or conditional work is not implicitly done.
+Start with the [December review and evidence](../docs/ROADMAP_STATUS_2026-12-15.md)
+and the [October baseline](../docs/ROADMAP_STATUS_2026-10-21.md). Each layer
+retains its original findings, priorities and old test results. The table counts
+distinct IDs in that layer's Markdown tables, including items subsequently fixed.
+A repeated ID in the same file counts once.
 
 ## How to read
 
@@ -25,11 +26,11 @@ leaks, trust-tag gaps. LOW = polish.
 
 ## Layers — all audited
 
-| # | Layer | File | Findings |
+| # | Layer | File | Historical IDs |
 |---|---|---|---|
-| 1 | Safety core (scope, config, context, auth, programs) | [01-safety-core.md](01-safety-core.md) | 21 |
+| 1 | Safety core (scope, config, context, auth, programs) | [01-safety-core.md](01-safety-core.md) | 22 |
 | 2 | Transport (http, dns, tls, jarm, ports, ratelimit) | [02-transport.md](02-transport.md) | 22 |
-| 3 | Recon (24 modules) | [03-recon.md](03-recon.md) | 49 |
+| 3 | Recon (24 modules) | [03-recon.md](03-recon.md) | 53 |
 | 4 | Web injection (sqli, ssti, lfi, xxe, ssrf*, ...) | [04-web-injection.md](04-web-injection.md) | 24 |
 | 5 | Web auth (oauth, saml, jwt, authz, authflow) | [05-web-auth.md](05-web-auth.md) | 19 |
 | 6 | Web protocol (desync, singlepacket, websocket, ...) | [06-web-protocol.md](06-web-protocol.md) | 12 |
@@ -41,11 +42,11 @@ leaks, trust-tag gaps. LOW = polish.
 | 12 | Memory / state (memory, audit, leadpipe, confirm, ...) | [12-memory-state.md](12-memory-state.md) | 22 |
 | 13 | Reporting (reporting, obsidian, findings, cvss) | [13-reporting.md](13-reporting.md) | 12 |
 | 14 | External (cli, nuclei) | [14-external.md](14-external.md) | 6 |
-| 15 | Server (server.py, 6117 lines, 169 tools) | [15-server.md](15-server.md) | 9 |
+| 15 | Server and MCP registration | [15-server.md](15-server.md) | 9 |
 
-**Total: ~275 findings across 15 layers.**
+**300 historical IDs across 15 layers.**
 
-## Cross-layer themes
+## Cross-layer themes at the original audit
 
 Some findings repeat across layers and are worth fixing once, everywhere:
 
@@ -100,7 +101,7 @@ WAL + connection split for SQLite; a rotating handler for the audit log.
 no externalization. **One big refactor** — external YAML/JSON + loader + CI
 schema validator. Largest long-term effort, highest long-term leverage.
 
-## The highest-leverage single fixes (do these first)
+## Original priority list (historical)
 
 | Fix | Closes | Effort |
 |---|---|---|
@@ -113,28 +114,11 @@ schema validator. Largest long-term effort, highest long-term leverage.
 | Fix `vulns_data.py` typo + add FK assertion | KB8 + KB9 | S |
 | `add_finding` audit + `obsidian.py` TOOL_NAME | SV5 + RP6 | S |
 
-## Relationship to the changelog
-
-The `changelog/` directory records what was **already fixed** (UA leaks,
-critical/high debts). The `roadmaps/` directory records what **remains**. A
-roadmap finding, once fixed, moves to a changelog entry.
-
-## Status legend
-
-- ✅ audited — module-by-module findings filed (all 15 layers)
-- pending — not yet audited (none)
-- N/A — layer not applicable (none)
-
 ## Verification
 
-Each layer file ends with verification commands (imports + pytest) so the
-audit is reproducible. The whole suite:
-
-```bash
-cd /home/mex/Desktop/hermes_pipeline/MoonMcp
-python3 -m pytest tests/ -q   # 751 passed, 7 pre-existing failures
-```
-
-The 7 pre-existing failures are: 4 × `test_browser` (Playwright not installed),
-2 × `test_cspp`, 1 × `test_vulns` (the KB8 typo — will pass once fixed).
-Verified by `git stash` comparison on the pristine tree.
+The historical priorities above include work that has shipped. See the
+[status table](../docs/ROADMAP_STATUS_2026-12-15.md#records) before assigning an
+old ID. The original suite totals were specific to that checkout and environment.
+Run `python -m pytest -q tests/test_roadmap_index.py` to check links from the
+current review, layer coverage and the historical counts. Test results for each
+revision are available in [CI](../.github/workflows/ci.yml).

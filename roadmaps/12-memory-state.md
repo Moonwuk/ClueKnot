@@ -1,5 +1,8 @@
 # Roadmap — Layer 12: Memory / State
 
+> [2026-12-15 status](../docs/ROADMAP_STATUS_2026-12-15.md#records) · MS3, MS4, MS7, MS8, MS9, MS11, MS17 and MS20–MS22 are addressed within the documented limits.
+> The original audit below is historical.
+
 **Scope:** the persistence and statefulness modules — shared memory hub,
 audit trail, lead classification, confirmation scoring, metrics, live console,
 snapshot monitor. A bug here is either a concurrency bottleneck, unbounded

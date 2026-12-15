@@ -1,5 +1,7 @@
 # MoonMCP research harness: positioning and delivery roadmap
 
+> [December 2026 status and evidence](ROADMAP_STATUS_2026-12-15.md) · See the current boundaries for saved records, local references and client handoff.
+
 **Reviewed:** 2026-10-21. **Implementation baseline:**
 [`6f33522`](https://github.com/Moonwuk/MoonMcp/commit/6f33522e7f649f0c942619fe27c59ec09f30f925),
 after [PR #26](https://github.com/Moonwuk/MoonMcp/pull/26).

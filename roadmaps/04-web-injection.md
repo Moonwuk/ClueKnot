@@ -1,5 +1,8 @@
 # Roadmap — Layer 4: Web Injection
 
+> [2026-12-15 status](../docs/ROADMAP_STATUS_2026-12-15.md#layers) · WI1 has an explicit opt-in default. This check covers the default only.
+> The original audit below is historical.
+
 **Scope:** the active injection probes — SQLi, NoSQLi, command/SSTI interp,
 second-order SQLi, ORM leak, XXE, SSRF-to-metadata, SSRF protocol smuggling.
 A bug here is either a payload that does more than detect, an SSRF in a

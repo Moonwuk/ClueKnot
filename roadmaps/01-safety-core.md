@@ -1,5 +1,8 @@
 # Roadmap — Layer 1: Safety Core
 
+> [2026-12-15 status](../docs/ROADMAP_STATUS_2026-12-15.md#layers) · S1 is partial. Pinning covers supported direct connections.
+> The original audit below is historical.
+
 **Scope:** the foundational modules that every other layer depends on for
 authorization, configuration, and state. A bug here is a bug everywhere.
 

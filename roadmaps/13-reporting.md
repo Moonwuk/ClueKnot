@@ -1,5 +1,8 @@
 # Roadmap — Layer 13: Reporting
 
+> [2026-12-15 status](../docs/ROADMAP_STATUS_2026-12-15.md#records) · RP1, RP2, RP5–RP8 and RP10 are addressed. RP3 is partial. RP9 remains open.
+> The original audit below is historical.
+
 **Scope:** the output modules — Markdown + SARIF reports, Obsidian vault
 export, in-memory findings store, CVSS scoring. A bug here is either a
 fingerprint leak that defeats the `TOOL_NAME` fix, PII/secret leakage into

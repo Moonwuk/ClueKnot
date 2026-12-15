@@ -16,6 +16,7 @@ import json
 import os
 import re
 
+from .report.privacy import export_copy, redact
 from .reporting import TOOL_NAME
 
 _SLUG = re.compile(r"[^a-z0-9]+")
@@ -178,7 +179,8 @@ def build_vault(
 ) -> dict:
     """Render an Obsidian vault at *root*; return a manifest of what was written."""
 
-    findings = findings or []
+    findings = [export_copy(row) for row in findings or []]
+    engagement = redact(engagement)
     vault = Vault(root)
 
     # --- Findings + Assets ------------------------------------------------
@@ -212,7 +214,7 @@ def build_vault(
         if f.get("detail"):
             body += ["", "## Detail", str(f["detail"])]
         if f.get("evidence"):
-            body += ["", "## Evidence", "```", str(f["evidence"])[:4000], "```"]
+            body += ["", "## Evidence", "```", f["evidence"], "```"]
         vault.write(f"Findings/{note_name}.md", "\n".join(body))
 
     for host, notes in assets.items():

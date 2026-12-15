@@ -1,5 +1,8 @@
 # Roadmap — Layer 11: Knowledge Base
 
+> [2026-12-15 status](../docs/ROADMAP_STATUS_2026-12-15.md#records) · KB0, KB1, KB5, KB8, KB9, KB11 and KB15 are addressed. Catalog storage is still Python.
+> The original audit below is historical.
+
 **Scope:** the curated security knowledge bases — injections, techniques,
 vulns + root-cause taxonomy, privesc, WAF. ~19,430 lines of data across 5
 files, served to the agent via query APIs.

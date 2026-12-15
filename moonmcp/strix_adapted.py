@@ -40,6 +40,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .report.privacy import export_copy, redact
 from .reporting import finding_metadata
 
 logger = logging.getLogger(__name__)
@@ -98,7 +99,8 @@ def format_sarif_enhanced(
     rules: dict[str, dict] = {}
     results: list[dict] = []
 
-    for f in findings:
+    for row in findings:
+        f = export_copy(row)
         cwe = _normalize_cwe(f.get("cwe") or f.get("type"))
         rule_id = cwe or _slug(f.get("type") or f.get("title") or "finding")
 
@@ -159,7 +161,7 @@ def format_sarif_enhanced(
         }
 
         if f.get("evidence"):
-            result["properties"]["evidence"] = str(f["evidence"])[:2000]
+            result["properties"]["evidence"] = f["evidence"]
 
         # Fixes (fix_before → fix_after)
         if f.get("fix_before") and f.get("fix_after"):
@@ -180,7 +182,6 @@ def format_sarif_enhanced(
         "tool": {
             "driver": {
                 "name": os.environ.get("MOONMCP_TOOL_NAME", "MoonMCP"),
-                "informationUri": "",
                 "version": version,
                 "rules": list(rules.values()),
             },
@@ -190,9 +191,9 @@ def format_sarif_enhanced(
 
     if repo_url and commit_sha:
         run["versionControlProvenance"] = [{
-            "repositoryUri": repo_url,
+            "repositoryUri": redact(repo_url),
             "revisionId": commit_sha,
-            "branch": branch or "main",
+            "branch": redact(branch or "main"),
         }]
 
     return {
@@ -273,6 +274,7 @@ def render_vulnerability_md(report: dict) -> str:
     cve, cwe, cvss, description, impact, technical_analysis,
     poc_description, poc_script_code, remediation, fix_before, fix_after.
     """
+    report = export_copy(report)
     lines: list[str] = [
         f"# {report.get('title', 'Untitled Vulnerability')}\n",
         f"**ID:** {report.get('id', 'unknown')}",
@@ -337,6 +339,7 @@ def render_findings_csv(findings: list[dict], *, metadata: bool = False) -> str:
     writer = csvmod.DictWriter(buf, fieldnames=fieldnames, lineterminator="\n")
     writer.writeheader()
     for f in sorted(findings, key=lambda r: (_SEVERITY_ORDER.get(r.get("severity", "info"), 5), r.get("timestamp", ""))):
+        f = export_copy(f)
         row = {
             "id": f.get("id", ""),
             "title": f.get("title", ""),
@@ -348,6 +351,11 @@ def render_findings_csv(findings: list[dict], *, metadata: bool = False) -> str:
         if metadata:
             row.update(run_id=f["run_id"], outcome=f["outcome"],
                        flags=json.dumps(f["flags"]) if "flags" in f else "")
+        # A quoted CSV cell may still be interpreted as a spreadsheet formula.
+        for key, value in row.items():
+            if isinstance(value, str):
+                value = value.replace("\r\n", "\n").replace("\r", "\n")
+                row[key] = "'" + value if value.lstrip().startswith(("=", "+", "-", "@")) else value
         writer.writerow(row)
     return buf.getvalue()
 

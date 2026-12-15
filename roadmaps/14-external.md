@@ -1,5 +1,8 @@
 # Roadmap — Layer 14: External
 
+> [2026-12-15 status](../docs/ROADMAP_STATUS_2026-12-15.md#layers) · EX1 and EX2 have admission and output bounds. These do not imply network isolation.
+> The original audit below is historical.
+
 **Scope:** the integration with external security CLIs — detection, safe
 invocation, and the nuclei coverage map. A bug here is either a scope-gating
 gap, a memory-exhaustion vector, or an argument-injection path.

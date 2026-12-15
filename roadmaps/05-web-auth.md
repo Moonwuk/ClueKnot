@@ -1,5 +1,8 @@
 # Roadmap — Layer 5: Web Auth
 
+> [2026-12-15 status](../docs/ROADMAP_STATUS_2026-12-15.md#layers) · WA4 and WA5 have parser and input-size guards.
+> The original audit below is historical.
+
 **Scope:** the authentication/authorization attack modules — OAuth
 redirect_uri bypass, SAML XSW, JWT jku/x5u, BOLA/IDOR diff, auth-flow ATO.
 A bug here is either an XML DoS on attacker-supplied input, an SSRF in a

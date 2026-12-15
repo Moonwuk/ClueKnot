@@ -1,5 +1,8 @@
 # Roadmap — Layer 8: Web Bypass / Exposure
 
+> [2026-12-15 status](../docs/ROADMAP_STATUS_2026-12-15.md#layers) · WE1 is partial. The MCP wrapper and the library default differ.
+> The original audit below is historical.
+
 **Scope:** the WAF/bypass, path-normalization, redirect, debug-panel, exposure,
 stack-fingerprint, generic-probe, and behavior modules. A bug here is either a
 probe that sends a real exploit primitive with no consent gate, a documented
