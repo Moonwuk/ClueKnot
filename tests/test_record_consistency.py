@@ -50,6 +50,8 @@ async def test_conflicting_decisions_survive_compact_restart(tmp_path):
 
         rows = (await read("list_findings", project=PROJECT))["findings"]
         assert [x["id"] for x in rows] == ids
+        triage = (await read("triage_findings"))["triage"]
+        assert triage["total"] == 2 and triage["prioritized"][0]["member_ids"] == ids
         assert rows[0]["evidence"] == "" and rows[1]["flags"][0]["purpose"] == "evidence"
         assert (await read("export_findings", project=PROJECT, ready_only=True, format="json"))["findings"] == []
         assert (await read("finding_history", finding_id=ids[1]))["decisions"][0]["reason"] == "manual decision"

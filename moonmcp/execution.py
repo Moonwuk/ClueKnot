@@ -334,7 +334,9 @@ async def execute_tool(ctx: Any, registry: Mapping[str, Any], run_id: str,
         # ValidationError text can contain input credentials; expose field names only.
         fields = sorted({".".join(str(p) for p in e["loc"]) for e in exc.errors()})
         raise ValueError("invalid tool arguments: " + ", ".join(fields)) from None
-    if policy(tool_name).inherit_run:
+    # Third-party or older registrations may lack the optional selector.
+    # Never inject a keyword that the live handler does not declare.
+    if policy(tool_name).inherit_run and "run_id" in validated:
         if validated.get("run_id") and validated["run_id"] != run_id:
             raise ExecutionBlocked("run_target_mismatch", "read must belong to the executing run")
         validated["run_id"] = canonical_arguments["run_id"] = run_id
