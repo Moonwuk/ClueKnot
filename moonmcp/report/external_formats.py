@@ -111,13 +111,14 @@ class _Descriptors:
             if key not in ref:
                 continue
             value = _identity(ref, key)
-            if index >= 0:
-                if self.rows[index].get(key) != value:
-                    raise ValueError("Conflicting SARIF reference")
-            elif (key, value) in self.keys:
+            if index < 0 and (key, value) in self.keys:
                 index = self.keys[key, value]
                 if index < 0:
                     raise ValueError("Ambiguous SARIF reference")
+        # A later ID can resolve a rule even when the supplied GUID was unknown.
+        if index >= 0 and any(key in ref and self.rows[index].get(key) != ref[key]
+                              for key in ("guid", self.field)):
+            raise ValueError("Conflicting SARIF reference")
         return index
 
 
@@ -156,18 +157,18 @@ class _SarifLevels:
         return None
 
     def level(self, row: dict) -> str:
-        if "level" in row:
-            return row["level"]
         ref = dict(_object(row.get("rule", {})))
         for field, key in (("ruleId", "id"), ("ruleIndex", "index")):
             if field in row:
-                if key in ref and ref[key] != row[field]:
+                if key in ref and (type(ref[key]) is not type(row[field]) or ref[key] != row[field]):
                     raise ValueError("Conflicting SARIF rule reference")
                 ref[key] = row[field]
         rule = self._rule(ref)
         provenance = _object(row.get("provenance", {}))
         default = 0 if len(self.overrides) == 1 else -1
         invocation = _index(provenance.get("invocationIndex", default), len(self.overrides))
+        if "level" in row:
+            return row["level"]
         if rule is not None:
             if invocation >= 0 and rule in self.overrides[invocation]:
                 return self.overrides[invocation][rule]

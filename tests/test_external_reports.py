@@ -305,3 +305,17 @@ def test_sarif_guid_and_rule_name_do_not_leak_between_runs(reports):
     summary = external.review("sarif", "edition-2")["summary"]
     assert summary["levels"] == {"error": 1, "warning": 1}
     assert "private" not in str(summary) and guid not in str(summary)
+
+
+@pytest.mark.parametrize("result", [
+    {"ruleIndex": 99, "level": "note"},
+    {"level": "warning", "provenance": {"invocationIndex": 1}},
+    {"rule": {"index": False}, "ruleIndex": 0},
+    {"rule": {"id": "R", "guid": "c10c15ea-e856-48bc-8945-32b4c81802b8",
+              "toolComponent": {"index": 0}}},
+])
+def test_sarif_validate_all_supplied_references(reports, result):
+    extension = {"name": "edition", "rules": [
+        {"id": "R", "guid": "b10c15ea-e856-48bc-8945-32b4c81802b8",
+         "defaultConfiguration": {"level": "error"}}]}
+    assert sarif_review(reports, [result], extensions=[extension])["error"] == "invalid_report"
