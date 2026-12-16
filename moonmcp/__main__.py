@@ -140,12 +140,15 @@ def main(argv: list[str] | None = None) -> int:
 
         from .context import build_context
         from .external import cli
+        from .journal_check import checkout, runtime
         from .net import dns as dnsmod
         from .report.references import diagnose
 
         ctx = build_context()
         report = {
             "version": __version__,
+            "runtime": runtime(ctx.settings.state_dir or ""),
+            "checkout": checkout(),
             "scope": ctx.scope.entries(),
             "scope_enforced": ctx.settings.enforce_scope,
             "intrusive_allowed": ctx.settings.allow_intrusive,

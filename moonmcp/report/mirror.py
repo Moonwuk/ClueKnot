@@ -32,7 +32,7 @@ def sync_finding(store: FindingsStore, memory: MemoryStore, finding: Finding,
             return existing
         mid = memory.add(kind="finding", title=finding.title, body=finding.detail or finding.evidence,
                          target=finding.target, severity=finding.severity, source=finding.type,
-                         trust="curated", provenance="manual", tags="finding",
+                         trust="untrusted", provenance="manual", tags="finding",
                          created_at=finding.created_at, finding=finding)
         host = host_for(finding.target)
         if host:
