@@ -7,11 +7,14 @@ Does not import Strix, read credentials, send requests or grant permission to ru
 import argparse
 import hashlib
 import json
+import math
+import os
 import re
+import stat
 import sys
+from contextlib import ExitStack
 from pathlib import Path
 from typing import Any
-
 
 MAX_BYTES = 4 * 1024 * 1024
 CHECKS = ("scope", "required_headers", "total_requests", "peak_1s")
@@ -31,15 +34,58 @@ def reject_constant(_value: str) -> None:
     raise ValueError("nonfinite value")
 
 
-def read_object(path: Path) -> tuple[dict[str, Any], str]:
-    if path.is_symlink() or not path.is_file():
+def finite_float(token: str) -> float:
+    # parse_constant alone misses valid numeric tokens which overflow binary64.
+    value = float(token)
+    if not math.isfinite(value):
+        raise ValueError("nonfinite value")
+    return value
+
+
+def open_archive_file(path: Path) -> int:
+    """Open an input without following links in the file or its parent directories."""
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0)
+    if not path.name:
+        raise ValueError("expected file name")
+    if os.open in os.supports_dir_fd and hasattr(os, "O_NOFOLLOW"):
+        directory_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+        with ExitStack() as stack:
+            directory = os.open(path.anchor or ".", directory_flags)
+            stack.callback(os.close, directory)
+            parents = path.parts[1:-1] if path.anchor else path.parts[:-1]
+            for part in parents:
+                directory = os.open(part, directory_flags, dir_fd=directory)
+                stack.callback(os.close, directory)
+            info = os.stat(path.name, dir_fd=directory, follow_symlinks=False)
+            if not stat.S_ISREG(info.st_mode):
+                raise ValueError("expected regular file")
+            return os.open(path.name, flags | os.O_NOFOLLOW, dir_fd=directory)
+
+    # Platforms without descriptor-relative opens also need to reject junctions.
+    for component in (*reversed(path.parents), path):
+        info = component.lstat()
+        if stat.S_ISLNK(info.st_mode) or (
+            getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+        ):
+            raise ValueError("unexpected link")
+    if not stat.S_ISREG(info.st_mode):
         raise ValueError("expected regular file")
-    with path.open("rb") as stream:
+    return os.open(path, flags)
+
+
+def read_object(path: Path) -> tuple[dict[str, Any], str]:
+    with os.fdopen(open_archive_file(path), "rb") as stream:
+        info = os.fstat(stream.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_BYTES:
+            raise ValueError("expected bounded regular file")
         raw = stream.read(MAX_BYTES + 1)
     if len(raw) > MAX_BYTES:
         raise ValueError("oversized file")
     obj = json.loads(
-        raw.decode("utf-8-sig"), object_pairs_hook=unique_object, parse_constant=reject_constant
+        raw.decode("utf-8-sig"),
+        object_pairs_hook=unique_object,
+        parse_constant=reject_constant,
+        parse_float=finite_float,
     )
     if not isinstance(obj, dict):
         raise TypeError("expected object")

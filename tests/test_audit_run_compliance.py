@@ -11,7 +11,6 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "audit_run_compliance.py"
 MODULE = runpy.run_path(str(SCRIPT))
 
@@ -24,7 +23,7 @@ class TestRunCompliance(unittest.TestCase):
     def setUp(self) -> None:
         tmp = TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        base = Path(tmp.name)
+        base = Path(tmp.name).resolve()
         self.run_file = base / "run.json"
         self.run_file.write_text(
             json.dumps(
@@ -148,6 +147,38 @@ class TestRunCompliance(unittest.TestCase):
         for text in ('{"version":1,"version":1}', '{"version":NaN}', "private", "[]"):
             self.summary.write_text(text)
             self.assertEqual(self.invoke(2)["reason"], "invalid_or_unreadable_input")
+
+    def test_reject_overflow_even_in_unused_run_fields(self) -> None:
+        for value in ("1e999", "-1e999"):
+            with self.subTest(value=value):
+                self.run_file.write_text(
+                    '{"run_id":"private","status":"completed","metadata":[' + value + "]}"
+                )
+                result = self.check_summary(2, run_sha256=digest(self.run_file))
+                self.assertEqual(result["reason"], "invalid_or_unreadable_input")
+
+    def test_finite_fraction_in_run_remains_valid(self) -> None:
+        self.run_file.write_text('{"run_id":"private","status":"completed","cost":1.25e-3}')
+        self.assertEqual(
+            self.check_summary(0, run_sha256=digest(self.run_file))["status"],
+            "within_reported_limits",
+        )
+
+    def test_reject_link_in_ancestor_directory(self) -> None:
+        root = self.run_file.parent
+        nested = root / "archive" / "edition"
+        nested.mkdir(parents=True)
+        (nested / "run.json").write_bytes(self.run_file.read_bytes())
+        alias = root / "alias"
+        alias.symlink_to(nested.parent, target_is_directory=True)
+        self.run_file = alias / "edition" / "run.json"
+        self.assertEqual(self.check_summary(2)["reason"], "invalid_or_unreadable_input")
+
+    def test_reject_link_to_policy(self) -> None:
+        alias = self.policy.with_name("alias.json")
+        alias.symlink_to(self.policy)
+        self.policy = alias
+        self.assertEqual(self.check_summary(2)["reason"], "invalid_or_unreadable_input")
 
     def test_policy_limits(self) -> None:
         for value in (True, -1, 1.5, None):
