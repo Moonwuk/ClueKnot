@@ -7,10 +7,14 @@ import json
 import logging
 import sqlite3
 import threading
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
+
+from .report import editorial
+from .report.review import fingerprint
 
 _LOG = logging.getLogger(__name__)
 
@@ -93,6 +97,7 @@ class FindingsStore:
             self._db.execute("""CREATE INDEX IF NOT EXISTS idx_finding_decisions
                 ON finding_decisions(finding_id,id)""")
 
+            editorial.install(self._db)
             self._db.execute("""CREATE TABLE IF NOT EXISTS finding_mirrors (
                 finding_id INTEGER PRIMARY KEY REFERENCES findings(id) ON DELETE CASCADE,
                 request_hash TEXT UNIQUE, payload_hash TEXT NOT NULL, memory_id INTEGER)""")
@@ -408,10 +413,25 @@ class FindingsStore:
         return {"summary": self._summary(items),
                 "findings": [{**asdict(f), "subject": f"finding:{f.id}"} for f in items]}
 
-    def review_view(self, target: str | None, severity: str | None, run_id: str | None) -> dict:
+    @contextmanager
+    def review_transaction(self, *, write: bool = False) -> Iterator[sqlite3.Connection]:
+        """Keep local decisions and their selected record in one findings snapshot."""
+        with self._lock:
+            if self._db.in_transaction:
+                yield self._db
+            else:
+                with self._db:
+                    self._db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
+                    yield self._db
+
+    def report_quality(self, run_id: str | None = None) -> dict:
+        with self.review_transaction() as db:
+            return editorial.quality(db, run_id)
+
+    def review_view(self, target: str | None, severity: str | None, run_id: str | None,
+                    *, project: str = "") -> dict:
         """Read rows and latest attribution together without copying decision text."""
-        with self._lock, self._db:
-            self._db.execute("BEGIN")
+        with self.review_transaction():
             data = self.as_dict(target, severity, run_id=run_id)
             records = data["findings"]
             for start in range(0, len(records), 500):
@@ -431,7 +451,31 @@ class FindingsStore:
                         "has_actor": bool(decision and decision[3]),
                         "has_reason": bool(decision and decision[4]),
                     }
+            if run_id and project and records:
+                self._review_groups(records, run_id, project)
         return data
+
+    def _review_groups(self, records: Sequence[dict], run_id: str, project: str) -> None:
+        # Use the entire run, not the current export filter or the top 100 triage rows.
+        groups: dict[tuple, list[tuple[int, str, int | None]]] = {}
+        decision_ids = dict(self._db.execute("""
+            SELECT f.id, MAX(d.id) FROM current_findings f
+            LEFT JOIN finding_decisions d ON d.finding_id=f.id WHERE f.run_id=? GROUP BY f.id
+        """, (run_id,)))
+        for item in self.list(run_id=run_id):
+            groups.setdefault(_signature(item), []).append(
+                (item.id, item.outcome, decision_ids[item.id]))
+        by_id = {}
+        for members in groups.values():
+            conflict = len({v for _, v, _ in members if v}) > 1
+            digest = fingerprint(sorted(members))
+            for fid, _, _ in members:
+                by_id[fid] = (conflict, digest)
+        reviews = editorial.metadata(self._db, project, run_id)
+        for record in records:
+            fid = record["id"]
+            record["review"]["conflicting_verdicts"], record["_group"] = by_id[fid]
+            record["_editorial"] = reviews.get(fid)
 
     def close(self) -> None:
         with self._lock:

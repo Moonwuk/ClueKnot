@@ -93,6 +93,11 @@ class Review(Record):
     report_needs_review: bool
     ready: bool
     blockers: list[str]
+    conflicting_verdicts: bool = False
+    human_status: Literal["pending", "confirmed", "rejected", "duplicate", "insufficient", "stale"] = "pending"
+    human_review_id: int | None = None
+    platform_status: Literal["submitted", "accepted", "rejected", "duplicate"] | None = None
+    approved: bool = False
 
 
 class Row(Record):
@@ -117,6 +122,7 @@ class Findings(Record):
 
 
 class Selection(Record):
+    approved_only: bool = False
     selected: int
     withheld: int
     coverage: Coverage
@@ -183,6 +189,8 @@ class Unscoped(Record):
 
 
 class ReportReview(Record):
+    approved: int = 0
+    conflicts: int = 0
     project_scope: str
     ready: int
     coverage: Coverage
@@ -216,7 +224,25 @@ class Brief(Record):
     flag_context: Scoped | Unscoped
 
 
+class ReportQuality(Record):
+    reviewed_records: int
+    last_verdicts: dict[str, int]
+    confirmed_fraction: float | None
+    false_discovery_fraction: float | None
+    duplicate_fraction: float | None
+    additional_reviews: int
+    reconsidered_after_change: int
+    changed_verdicts: int
+    platform: dict[str, int]
+    closed_submissions: int
+    acceptance_fraction: float | None
+    severity_comparisons: int
+    severity_disagreements: int
+    severity_disagreement_fraction: float | None
+
+
 class Metrics(Record):
+    report_quality: ReportQuality | None = None
     run_id: str | None
     labelled: int
     total_findings: int

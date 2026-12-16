@@ -23,8 +23,8 @@ from .monitor import SnapshotStore
 from .net.http import HttpClient
 from .net.ratelimit import Governor
 from .programs import ProgramStore
+from .report.editorial import finding_view
 from .report.mirror import recover_mirrors
-from .report.review import assess
 from .runs import RunStore
 from .scope import ScopeManager
 from .telemetry.collector import TelemetryCollector
@@ -76,14 +76,8 @@ class AppContext:
     def finding_view(self, target: str | None = None, severity: str | None = None, *,
                      run_id: str | None = None, project: str = "") -> dict:
         """One filtered snapshot for the list, summaries and offline exports."""
-        data = self.findings.review_view(target, severity, run_id)
-        with self.flags.source_view(project, run_id or ""):
-            scope = self.flags.project_scope(run_id or "", project)
-            self.flags.annotate(project, "finding", data["findings"], run_id=run_id or "")
-            for row in data["findings"]:
-                row["review"]["project_scope"] = scope
-                assess(row, scoped=scope != "required")
-        return data
+        return finding_view(self.findings, self.flags, target, severity,
+                            run_id=run_id, project=project)
 
     def memory_brief(self, target: str, *, project: str = "", run_id: str | None = None) -> dict:
         data = self.memory.brief(target, run_id=run_id)
