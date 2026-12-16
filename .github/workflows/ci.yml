@@ -81,10 +81,30 @@ jobs:
       - name: Install research test dependencies
         run: uv pip install --system -e ".[dev]"
       - name: Preload the pinned trusted recipe image
-        run: >-
-          env -u DOCKER_HOST -u DOCKER_CONTEXT -u DOCKER_TLS -u DOCKER_TLS_VERIFY -u DOCKER_CERT_PATH
-          docker --host=unix:///var/run/docker.sock pull
-          python@sha256:a6e34c598f2467ed0e9a8d349809fcd8b5c603269512df273a0bb1784edc11b1
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset DOCKER_HOST DOCKER_CONTEXT DOCKER_TLS DOCKER_TLS_VERIFY DOCKER_CERT_PATH
+          image=python@sha256:a6e34c598f2467ed0e9a8d349809fcd8b5c603269512df273a0bb1784edc11b1
+          docker_local=(docker --host=unix:///var/run/docker.sock)
+          if ! "${docker_local[@]}" pull "$image"; then
+            echo "::warning::Image pull failed. Retrying through the Google Docker Hub mirror."
+            # Keep the canonical repository and digest for the live tests.
+            # Only change the ephemeral GitHub-hosted runner, preserving its other options.
+            config=/etc/docker/daemon.json
+            tmp=$(mktemp)
+            trap 'rm -f "$tmp"' EXIT
+            if sudo test -f "$config"; then
+              sudo cat "$config"
+            else
+              echo '{}'
+            fi | jq '."registry-mirrors" = (["https://mirror.gcr.io"] + ((."registry-mirrors" // []) - ["https://mirror.gcr.io"]))' > "$tmp"
+            sudo dockerd --validate --config-file="$tmp"
+            sudo install -m 600 "$tmp" "$config"
+            sudo systemctl restart docker
+            "${docker_local[@]}" pull "$image"
+          fi
+          "${docker_local[@]}" image inspect "$image" > /dev/null
       - name: Exercise actual HTTP, SQLite, isolation, worker loss and cleanup
         env:
           MOONMCP_TEST_DOCKER: "1"
