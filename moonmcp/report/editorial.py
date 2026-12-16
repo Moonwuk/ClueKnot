@@ -53,6 +53,13 @@ def install(db: sqlite3.Connection) -> None:
         notes TEXT NOT NULL, recorded_at TEXT NOT NULL)""")
     db.execute("""CREATE INDEX IF NOT EXISTS editorial_by_record
                   ON editorial_reviews(project, finding_id, id)""")
+    if "note_versions" not in {r[1] for r in db.execute("PRAGMA table_info(editorial_reviews)")}:
+        db.execute("ALTER TABLE editorial_reviews ADD COLUMN note_versions TEXT NOT NULL DEFAULT '{}'")
+    db.execute("""CREATE TABLE IF NOT EXISTS historical_reviews (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        finding_id INTEGER NOT NULL REFERENCES findings(id) ON DELETE CASCADE,
+        basis TEXT NOT NULL, notes TEXT NOT NULL, recorded_at TEXT NOT NULL)""")
+    db.execute("CREATE INDEX IF NOT EXISTS history_by_record ON historical_reviews(finding_id,id)")
     db.execute("""CREATE TABLE IF NOT EXISTS editorial_platform (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         review_id INTEGER NOT NULL REFERENCES editorial_reviews(id) ON DELETE CASCADE,
@@ -65,13 +72,13 @@ def install(db: sqlite3.Connection) -> None:
 def metadata(db: sqlite3.Connection, project: str, run_id: str) -> dict[int, dict]:
     """Read the latest assessment for each row and its corresponding platform status."""
     rows = db.execute("""
-        SELECT r.finding_id, r.id, r.verdict, r.basis, p.status
+        SELECT r.finding_id, r.id, r.verdict, r.basis, p.status, r.note_versions
         FROM editorial_reviews r LEFT JOIN editorial_platform p ON
             p.id=(SELECT MAX(id) FROM editorial_platform WHERE review_id=r.id)
         WHERE r.id IN (
             SELECT MAX(e.id) FROM editorial_reviews e JOIN findings f ON f.id=e.finding_id
             WHERE e.project=? AND f.run_id=? GROUP BY e.finding_id)""", (project, run_id))
-    return {r[0]: dict(id=r[1], verdict=r[2], basis=r[3], platform=r[4]) for r in rows}
+    return {r[0]: dict(id=r[1], verdict=r[2], basis=r[3], platform=r[4], note_versions=json.loads(r[5])) for r in rows}
 
 
 def assess_editorial(row: dict, project: str, *, local: bool = False) -> None:
@@ -81,6 +88,10 @@ def assess_editorial(row: dict, project: str, *, local: bool = False) -> None:
     saved = row.pop("_editorial", None)
     if review["project_scope"] != "bound":
         saved = None
+    versions = row.pop("_note_versions", {})
+    if any(v is None for v in versions.values()):
+        review["blockers"].append("missing_note_version")
+        review["report_needs_review"] = True
     basis = ""
     if saved or local:
         flags = [f for f in row.get("flags", []) if f.get("purpose") != "bookmark"]
@@ -90,6 +101,8 @@ def assess_editorial(row: dict, project: str, *, local: bool = False) -> None:
             row["severity"], row["outcome"], review["decision_id"], group,
             sorted(flags, key=lambda f: f["id"]), review.get("other_project_dependency", False),
         ])
+        if versions:
+            basis = fingerprint([basis, versions])
     status = "pending"
     if saved:
         status = saved["verdict"] if saved["basis"] == basis else "stale"
@@ -106,6 +119,7 @@ def assess_editorial(row: dict, project: str, *, local: bool = False) -> None:
     review["human_review_id"] = saved["id"] if saved else None
     review["platform_status"] = saved["platform"] if saved else None
     if local:
+        row["_note_versions"] = versions
         row["_group"] = group
         row["_basis"] = basis
         row["_snapshot"] = fingerprint([basis, saved])
@@ -127,9 +141,9 @@ def decide(db: sqlite3.Connection, project: str, row: dict, decision: Decision) 
         if prior and prior[0] == notes:
             return current_id
     inserted = db.execute("""
-        INSERT INTO editorial_reviews(finding_id, project, basis, verdict, notes, recorded_at)
-        VALUES(?,?,?,?,?,?)""", (row["id"], project, row["_basis"], decision.verdict,
-                               notes, datetime.now(timezone.utc).isoformat()))
+        INSERT INTO editorial_reviews(finding_id, project, basis, verdict, notes, recorded_at, note_versions)
+        VALUES(?,?,?,?,?,?,?)""", (row["id"], project, row["_basis"], decision.verdict,
+                               notes, datetime.now(timezone.utc).isoformat(), json.dumps(row["_note_versions"])))
     assert inserted.lastrowid is not None
     return inserted.lastrowid
 
@@ -160,14 +174,14 @@ def record_platform(db: sqlite3.Connection, project: str, row: dict,
 
 
 def history(db: sqlite3.Connection, project: str, finding_id: int, before_id: int | None) -> dict:
-    entries = db.execute("""SELECT id,recorded_at,notes,basis FROM editorial_reviews
+    entries = db.execute("""SELECT id,recorded_at,notes,basis,note_versions FROM editorial_reviews
         WHERE project=? AND finding_id=? AND id<? ORDER BY id DESC LIMIT 11""",
         (project, finding_id, before_id or 2**63 - 1)).fetchall()
     result = []
-    for rid, when, notes, basis in entries[:10]:
+    for rid, when, notes, basis, versions in entries[:10]:
         events = db.execute("""SELECT recorded_at,status,reference,severity FROM editorial_platform
             WHERE review_id=? ORDER BY id""", (rid,))
-        result.append(dict(review_id=rid, recorded_at=when, basis=basis, **json.loads(notes),
+        result.append(dict(review_id=rid, recorded_at=when, basis=basis, note_versions=json.loads(versions), **json.loads(notes),
                            platform=[dict(e) for e in events]))
     return {"reviews": result, "next_before_id": entries[9][0] if len(entries) > 10 else None}
 
@@ -222,7 +236,8 @@ def quality(db: sqlite3.Connection, run_id: str | None) -> dict:
 
 def finding_view(store: FindingsStore, flags: FlagStore, target: str | None = None,
                  severity: str | None = None, *, run_id: str | None = None,
-                 project: str = "", local: bool = False) -> dict:
+                 project: str = "", local: bool = False,
+                 citations: dict[int, list[int]] | None = None) -> dict:
     """Apply identical report checks to the MCP projection and human review form."""
     project = project.strip()
     data = store.review_view(target, severity, run_id, project=project)
@@ -232,5 +247,13 @@ def finding_view(store: FindingsStore, flags: FlagStore, target: str | None = No
         for row in data["findings"]:
             row["review"]["project_scope"] = scope
             assess(row, scoped=scope != "required")
+            saved = row.get("_editorial") or {}
+            ids = [int(k) for k in saved.get("note_versions", {})]
+            if local and citations and row["id"] in citations:
+                ids = citations[row["id"]]
+            if ids:
+                row["_note_versions"] = {
+                    str(mid): flags.note_version(project, run_id or "", row["id"], mid)
+                    for mid in sorted(set(ids))}
             assess_editorial(row, project, local=local)
     return data
