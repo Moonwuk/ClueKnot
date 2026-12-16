@@ -62,6 +62,11 @@ def _default_state_dir() -> str:
     (MemoryStore.from_env, ProgramStore.from_env) pick it up automatically.
     """
     env = os.environ.get("MOONMCP_STATE_DIR", "").strip()
+    if "MOONMCP_EXPECTED_LOCATION_ID" in os.environ:
+        from .journal_check import check_location
+        check_location(env)
+        os.environ["MOONMCP_STATE_DIR"] = env
+        return env
     if env:
         os.makedirs(env, exist_ok=True)
         return env

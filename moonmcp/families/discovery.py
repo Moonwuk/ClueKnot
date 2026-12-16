@@ -10,6 +10,7 @@ from typing import Any
 from .. import __version__, sdk
 from .. import catalog as catalogmod
 from ..external import cli
+from ..journal_check import runtime
 from ..net import dns as dnsmod
 from ..reporting import TOOL_NAME
 from . import local_registration
@@ -36,6 +37,7 @@ def register(mcp: Any, safe_tool: Callable, get_context: Callable) -> dict[str, 
         return {
             "name": TOOL_NAME,
             "version": __version__,
+            "runtime": runtime(s.state_dir or ""),
             "python": platform.python_version(),
             "scope": ctx.scope.entries(),
             "scope_enforced": s.enforce_scope,

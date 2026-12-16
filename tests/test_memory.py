@@ -98,7 +98,7 @@ async def test_add_finding_mirrors_into_memory(fresh_context):
     assert res["count"] >= 1
     hit = res["results"][0]
     assert hit["kind"] == "finding"
-    assert hit["trust"] == "curated"  # a finding is an asserted conclusion
+    assert hit["trust"] == "untrusted" and hit["trust_scope"] == "projection"
     assert hit["target"] == "a.example.com"
 
 

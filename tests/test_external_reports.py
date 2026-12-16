@@ -250,3 +250,72 @@ def test_total_byte_limit_and_unstable_snapshot(reports, monkeypatch):
 
     monkeypatch.setattr(external, "_snapshot", change)
     assert external.review(**SELECT)["error"] == "stale_snapshot"
+
+
+def sarif_review(reports, results, invocations=(), extensions=()):
+    rule = {"id": "R", "defaultConfiguration": {"level": "error"}}
+    run = {"tool": {"driver": {"name": "private", "rules": [rule]},
+                    "extensions": list(extensions)}, "invocations": list(invocations),
+           "results": [{"message": {"text": "private"}, **r} for r in results]}
+    save(reports / "sarif" / "edition-2", "findings.sarif", {"version": "2.1.0", "runs": [run]})
+    return external.review("sarif", "edition-2")
+
+
+def test_sarif_defaults_and_precedence(reports):
+    results = [{"ruleId": "R"}, {"ruleIndex": 0}, {"rule": {"id": "R"}},
+               {"ruleId": "R", "level": "note"}, {"kind": "pass", "ruleId": "R"}, {}]
+    summary = sarif_review(reports, results)["summary"]
+    assert summary["levels"] == {"error": 3, "note": 1, "warning": 1}
+    override = {"executionSuccessful": True, "ruleConfigurationOverrides": [
+        {"descriptor": {"index": 0}, "configuration": {"level": "warning"}}]}
+    summary = sarif_review(reports, results, [override])["summary"]
+    assert summary["levels"] == {"warning": 4, "note": 1}
+    assert summary["reported_findings"] == 5
+
+
+def test_sarif_invocation_selection_and_extension_isolation(reports):
+    invocations = [{"executionSuccessful": True, "ruleConfigurationOverrides": [
+        {"descriptor": {"id": "R"}, "configuration": config}]}
+        for config in ({}, {"level": "note"})]
+    results = [{"ruleId": "R", "provenance": {"invocationIndex": i}} for i in (-1, 0, 1)]
+    results.extend([{"ruleId": "R"}, {"rule": {"index": 0, "toolComponent": {"index": 0}},
+                                   "provenance": {"invocationIndex": 1}}])
+    extension = {"name": "extension", "rules": [{"id": "R", "defaultConfiguration": {"level": "warning"}}]}
+    summary = sarif_review(reports, results, invocations, [extension])["summary"]
+    assert summary["levels"] == {"error": 3, "note": 1, "warning": 1}
+
+
+@pytest.mark.parametrize("result", [
+    {"ruleIndex": True}, {"ruleIndex": 5}, {"ruleId": "other", "ruleIndex": 0},
+    {"ruleId": "R", "provenance": {"invocationIndex": 1}},
+])
+def test_sarif_reject_inconsistent_references(reports, result):
+    assert sarif_review(reports, [result])["error"] == "invalid_report"
+
+
+def test_sarif_guid_and_rule_name_do_not_leak_between_runs(reports):
+    guid = "b10c15ea-e856-48bc-8945-32b4c81802b8"
+    run = {"tool": {"driver": {"name": "private", "rules": [
+        {"id": "R", "guid": guid, "defaultConfiguration": {"level": "error"}}]}},
+        "results": [{"rule": {"guid": guid}, "message": {"text": "private"}}]}
+    other = {"tool": {"driver": {"name": "private"}},
+             "results": [{"ruleId": "R", "message": {"text": "private"}}]}
+    save(reports / "sarif" / "edition-2", "findings.sarif",
+         {"version": "2.1.0", "runs": [run, other]})
+    summary = external.review("sarif", "edition-2")["summary"]
+    assert summary["levels"] == {"error": 1, "warning": 1}
+    assert "private" not in str(summary) and guid not in str(summary)
+
+
+@pytest.mark.parametrize("result", [
+    {"ruleIndex": 99, "level": "note"},
+    {"level": "warning", "provenance": {"invocationIndex": 1}},
+    {"rule": {"index": False}, "ruleIndex": 0},
+    {"rule": {"id": "R", "guid": "c10c15ea-e856-48bc-8945-32b4c81802b8",
+              "toolComponent": {"index": 0}}},
+])
+def test_sarif_validate_all_supplied_references(reports, result):
+    extension = {"name": "edition", "rules": [
+        {"id": "R", "guid": "b10c15ea-e856-48bc-8945-32b4c81802b8",
+         "defaultConfiguration": {"level": "error"}}]}
+    assert sarif_review(reports, [result], extensions=[extension])["error"] == "invalid_report"

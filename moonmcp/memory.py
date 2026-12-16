@@ -300,10 +300,15 @@ class MemoryStore:
         clauses = ["1=1"]
         values: list = []
         for field, value in (("target_key", normalize_target(target) if target is not None else None),
-                             ("kind", kind), ("trust", trust), ("run_id", run_id)):
+                             ("kind", kind), ("run_id", run_id)):
             if value is not None:
                 clauses.append(f"{alias}.{field}=?")
                 values.append(value)
+        if trust is not None:
+            # Even pre-upgrade projections marked curated are not vetted sources.
+            clauses.append(f"(CASE WHEN {alias}.finding_id IS NOT NULL THEN 'untrusted' "
+                           f"ELSE {alias}.trust END)=?")
+            values.append(trust)
         return " AND ".join(clauses), values
 
     # -- mutation ----------------------------------------------------------
@@ -337,6 +342,8 @@ class MemoryStore:
                     "AND lower(title)=? AND run_id=? ORDER BY id LIMIT 1",
                     (content["kind"], content["target_identity"], str(title).lower(), run_id)).fetchone()
             if existing is not None:
+                # Preserve the original value even for legacy undated records.
+                content["created_at"] = existing["created_at"]
                 item_id = int(existing["id"])
                 accepted = not (existing["trust"] == "curated" and content["trust"] != "curated")
                 if content["severity"] is None:
@@ -347,6 +354,8 @@ class MemoryStore:
                     self._db.execute(f"UPDATE memory SET {fields},revision=? WHERE id=?",
                                      (*content.values(), revision, item_id))
                 return item_id
+            if not created_at and finding is None:
+                content["created_at"] = datetime.now(timezone.utc).isoformat()
             fields = ",".join(content)
             values = ",".join("?" for _ in content)
             cur = self._db.execute(f"INSERT INTO memory({fields}) VALUES({values})",
@@ -375,6 +384,10 @@ class MemoryStore:
         """Resolve labels from the findings store without rewriting immutable revisions."""
         items = [dict(row) for row in rows]
         for item in items:
+            if item["finding_id"] is not None:
+                item["stored_trust"] = item["trust"]
+                item["trust"] = "untrusted"
+                item["trust_scope"] = "projection"
             item["subject"] = self._subject(item["id"], item["finding_id"])
         if self._findings is not None:
             ids = [item["finding_id"] for item in items if item["finding_id"] is not None]
@@ -463,7 +476,8 @@ class MemoryStore:
             by_kind = {r[0]: r[1] for r in self._db.execute(
                 "SELECT kind, COUNT(*) FROM memory GROUP BY kind").fetchall()}
             by_trust = {r[0]: r[1] for r in self._db.execute(
-                "SELECT trust, COUNT(*) FROM memory GROUP BY trust").fetchall()}
+                "SELECT CASE WHEN finding_id IS NOT NULL THEN 'untrusted' ELSE trust END, "
+                "COUNT(*) FROM memory GROUP BY 1").fetchall()}
         return {"total": total, "fts": self._fts, "db": self.db_path,
                 "by_kind": by_kind, "by_trust": by_trust}
 

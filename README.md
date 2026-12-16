@@ -131,6 +131,10 @@ examples](docs/REPORT_REVIEW.md) for scope, trust limits and denominators.
 
 ### Checking a saved journal
 
+[Share a local journal across clients](docs/JOURNAL_HANDOFF.md) and compare saved record versions after a restart.
+
+See the [offline journal guide](docs/JOURNAL_INTEGRITY.md) for version checks, client storage comparison, historical reviews and anonymized event counts.
+
 `add_finding` returns the committed ID even if the secondary memory write is
 pending. Supply the same `idempotency_key` and payload for a retry. Startup
 replays pending copies. `triage_findings` exposes group members and conflicts.
