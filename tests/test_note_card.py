@@ -198,3 +198,27 @@ async def test_cli_and_single_read_only_mcp(book):
         reply = await client.call_tool("note_card", {})
         assert reply.structuredContent == json.loads(cli) == note_card()
     assert book.db.read_bytes() == before
+
+
+@pytest.mark.parametrize("size", [400, 401, 2000])
+def test_embedded_nul_preserves_unicode_and_limit(book, size):
+    body = "Approved\0" + "📚" * (size - 9)
+    mid = book.add(title="A\0B" + "я" * 150, body=body)
+    book.mark(mid)
+    card = note_card(mid)
+    if size == 400:
+        assert card["status"] == "matched"
+        assert card["item"]["saved_text"] == body
+    else:
+        assert card["status"] == "review" and card["reasons"] == ["note_limit"]
+        assert "saved_text" not in card["item"]
+        assert "excerpt" not in card["marks"][0]["sources"][0]
+    assert card["item"]["title"] == "A\0B" + "я" * 97
+
+
+def test_embedded_nul_in_title_on_selection_page(book):
+    book.mark(book.add(title="one"), label="first")
+    book.mark(book.add(title="A\0B" + "📚" * 150), label="second")
+    page = note_card()
+    assert page["status"] == "choose"
+    assert page["items"][0]["title"] == "A\0B" + "📚" * 97

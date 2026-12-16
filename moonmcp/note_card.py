@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import codecs
 import hashlib
 import json
 import os
@@ -58,8 +59,16 @@ def _load(db: sqlite3.Connection, project: str, item_id: int | None,
     db.execute("PRAGMA query_only=ON")
     db.execute("PRAGMA trusted_schema=OFF")
     db.execute("BEGIN")
+    # SQLite TEXT substr stops at NUL. Bound the BLOB read by four bytes per
+    # Unicode code point, then slice decoded text. Ignore only an incomplete
+    # trailing character beyond the requested preview.
+    encoding = db.execute("PRAGMA encoding").fetchone()[0]
+
+    def prefix(raw: bytes, limit: int) -> str:
+        return codecs.getincrementaldecoder(encoding)().decode(raw, final=False)[:limit]
+
     rows = db.execute("""
-        SELECT m.id, substr(m.title,1,100) AS title, m.revision
+        SELECT m.id, substr(CAST(m.title AS BLOB),1,400) AS title, m.revision
         FROM memory AS m
         WHERE m.kind='note' AND m.source='memory_add' AND m.finding_id IS NULL
           AND m.run_id='' AND (? IS NULL OR m.id=?) AND (? IS NULL OR m.id<?)
@@ -72,10 +81,11 @@ def _load(db: sqlite3.Connection, project: str, item_id: int | None,
     """, (item_id, item_id, before_id, before_id, project, _PAGE + 1)).fetchall()
     if not rows:
         return {"status": "not_found"}, []
+    items = [dict(row, title=prefix(row["title"], 100)) for row in rows[:_PAGE]]
     if len(rows) > 1 or before_id is not None:
-        return {"status": "choose", "items": [dict(row) for row in rows[:_PAGE]],
+        return {"status": "choose", "items": items,
                 "next_before_id": rows[_PAGE-1]["id"] if len(rows) > _PAGE else None}, []
-    item = dict(rows[0])
+    item = items[0]
     item["subject"] = f"memory:{item['id']}"
     marks = db.execute("""
         SELECT f.id,a.purpose,f.status,f.expires_at,f.evidence,
@@ -85,9 +95,9 @@ def _load(db: sqlite3.Connection, project: str, item_id: int | None,
         WHERE a.active=1 AND a.subject=? AND f.project=? AND f.run_id=''
         ORDER BY f.id LIMIT ?
     """, (item["subject"], project, _MAX_MARKS + 1)).fetchall()
-    body = db.execute("SELECT substr(body,1,?) FROM memory WHERE id=?",
-                      (_PREVIEW + 1, item["id"])).fetchone()[0]
-    return {"item": item, "preview": body}, marks
+    body = db.execute("SELECT substr(CAST(body AS BLOB),1,?) FROM memory WHERE id=?",
+                      (4 * (_PREVIEW + 1), item["id"])).fetchone()[0]
+    return {"item": item, "preview": prefix(body, _PREVIEW + 1)}, marks
 
 
 def _compose(root: Path, selection: dict, rows: list[sqlite3.Row]) -> dict[str, Any]:
