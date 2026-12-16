@@ -175,6 +175,10 @@ tool handles Strix and inline SARIF 2.1.0. It returns counts and status without
 launching other programs or importing findings. See the [folder layout, examples
 and reader contract](docs/EXTERNAL_REPORTS.md).
 
+For a separate [offline check of local Strix module copies](docs/STRIX_INSTALLATION_AUDIT_RU.md),
+use `python -B -m moonmcp.installation_audit` with an explicit file path. It can compare
+a backup and a trusted SHA-256 digest without running or modifying the inspected code.
+
 ### Resumable assessment runs
 
 Set `MOONMCP_STATE_DIR` to retain runs, findings and evidence across restarts. Use
