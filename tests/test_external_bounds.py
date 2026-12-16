@@ -235,11 +235,11 @@ async def test_descendant_pipe_holder_is_killed_after_parent_exit(python_tool):
     assert result.cleanup_confirmed and result.exit_code == 0
     pid = int(result.stdout.strip())
     status = Path(f"/proc/{pid}/stat")
-    # init may reap a zombie between exists() and read_text(). A single read
-    # accepts either disappearance or Z, with no signal sent to a reaped PID.
+    # Reaping before open yields ENOENT. Reaping between open and read
+    # can yield ESRCH on Linux procfs. Both mean the child is gone.
     try:
         state = status.read_text().split()[2]
-    except FileNotFoundError:
+    except (FileNotFoundError, ProcessLookupError):
         return
     if state != "Z":
         try:
