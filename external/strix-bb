@@ -1,0 +1,66 @@
+#!/usr/bin/env python3
+"""Guarded launcher for Strix with bug-bounty proxy injection.
+
+Reads ``~/.strix/cli-config.json`` (schema ``{"env": {...}}``), exports every
+configured variable (so Strix's ``persist_current()`` keeps them) and passes
+the bug-bounty header settings to the sandbox bootstrap:
+
+- ``STRIX_BB_HEADER``  header name to add to every proxied HTTP request
+- ``STRIX_BB_VALUE``   header value
+- ``STRIX_PROXY_MODE`` ``inject`` | ``off`` (default ``inject``)
+
+The container-side injection lives in
+``strix/runtime/caido_bootstrap.py`` (patched by
+``scripts/install_strix_proxy_patch.py``); this wrapper only guarantees the
+environment is present.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+from pathlib import Path
+
+CONFIG = Path.home() / ".strix" / "cli-config.json"
+
+# Variables Strix's persistence layer drops unless explicitly exported.
+_PASSTHROUGH = (
+    "STRIX_LLM",
+    "LLM_API_KEY",
+    "LLM_API_BASE",
+    "STRIX_REASONING_EFFORT",
+    "LLM_TIMEOUT",
+    # bug-bounty header injection (read by the patched caido_bootstrap)
+    "STRIX_BB_HEADER",
+    "STRIX_BB_VALUE",
+    "STRIX_PROXY_MODE",
+)
+
+
+def main() -> int:
+    env: dict[str, str] = {}
+    if CONFIG.is_file():
+        try:
+            env = json.loads(CONFIG.read_text()).get("env", {})
+        except (json.JSONDecodeError, OSError) as exc:
+            print(f"warning: unreadable {CONFIG}: {exc}", file=sys.stderr)
+
+    for key in _PASSTHROUGH:
+        if key in env and env[key] not in (None, ""):
+            os.environ[key] = str(env[key])
+
+    os.environ.setdefault("STRIX_BB_HEADER", "X-Bug-Bounty")
+    os.environ.setdefault("STRIX_BB_VALUE", "MoonWuk")
+    os.environ.setdefault("STRIX_PROXY_MODE", "inject")
+
+    try:
+        os.execvp("strix", ["strix", *sys.argv[1:]])
+    except FileNotFoundError:
+        print("error: strix binary not found on PATH", file=sys.stderr)
+        return 127
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
