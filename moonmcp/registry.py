@@ -12,6 +12,8 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Literal
 
+from .report.external_formats import ADAPTERS as REPORT_FORMATS
+
 
 @dataclass(frozen=True)
 class ToolPolicy:
@@ -432,6 +434,8 @@ _DECLARATIONS = (
     ToolPolicy("triage_findings", "reporting", accounting="local", inherit_run=True),
     ToolPolicy("cvss_score", "reporting", read_only=True, accounting="local"),
     ToolPolicy("export_findings", "reporting", accounting="local", inherit_run=True),
+    ToolPolicy("review_external_report", "reporting", read_only=True, read_hint=True,
+               aliases=" ".join(REPORT_FORMATS) + " стрикс внешний отчёт отчет охват", accounting="local"),
     ToolPolicy("export_obsidian", "reporting"),
     ToolPolicy("surface_diff", "reporting"),
     ToolPolicy("surface_snapshots", "reporting"),
