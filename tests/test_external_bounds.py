@@ -235,15 +235,18 @@ async def test_descendant_pipe_holder_is_killed_after_parent_exit(python_tool):
     assert result.cleanup_confirmed and result.exit_code == 0
     pid = int(result.stdout.strip())
     status = Path(f"/proc/{pid}/stat")
+    # init may reap a zombie between exists() and read_text(). A single read
+    # accepts either disappearance or Z, with no signal sent to a reaped PID.
     try:
-        # A grandchild can be an init-owned zombie before CI's init reaps it;
-        # either absence or Z confirms it can no longer run or hold pipes.
-        assert not status.exists() or status.read_text().split()[2] == "Z"
-    finally:
+        state = status.read_text().split()[2]
+    except FileNotFoundError:
+        return
+    if state != "Z":
         try:
             os.kill(pid, signal.SIGKILL)
         except ProcessLookupError:
             pass
+    assert state == "Z"
 
 
 @pytest.mark.asyncio

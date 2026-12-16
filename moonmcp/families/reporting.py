@@ -149,6 +149,7 @@ def register(mcp: Any, safe_tool: Callable, get_context: Callable[[], AppContext
         """Summarise reviewed rows. For comparable recall, supply one run_id, a dataset_version,
         known_case_ids and a mapping from positive finding IDs (strings) to those cases.
         Repeat matches count once. Counts alone give an estimate only for unmixed data.
+        report_quality separates local reviewer decisions from recorded platform responses.
         """
         ctx = get_context()
         runs: dict[str, int] = {}
@@ -158,17 +159,20 @@ def register(mcp: Any, safe_tool: Callable, get_context: Callable[[], AppContext
             for e in ctx.audit.recent(0):
                 if e.get("decision") == "allow" and e.get("tool"):
                     runs[e["tool"]] = runs.get(e["tool"], 0) + 1
-        return metricsmod.compute_metrics(ctx.findings.list(run_id=run_id or None), runs=runs,
-                                          known_positives=known_positives, run_id=run_id,
-                                          dataset_version=dataset_version, known_case_ids=known_case_ids,
-                                          case_by_finding=case_by_finding)
+        result = metricsmod.compute_metrics(
+            ctx.findings.list(run_id=run_id or None), runs=runs, known_positives=known_positives,
+            run_id=run_id, dataset_version=dataset_version, known_case_ids=known_case_ids,
+            case_by_finding=case_by_finding)
+        result["report_quality"] = ctx.findings.report_quality(run_id or None)
+        return result
 
     @local
     async def list_findings(target: str | None = None, severity: str | None = None,
                             run_id: str | None = None, project: str = "") -> dict:
         """List saved findings and counts for exactly the selected target, severity and run.
-        Pass project and run_id for review.ready and blockers. Project scopes flag
-        metadata only. Readiness measures documentation, without verifying the claim.
+        Pass project and run_id for review.ready, blockers and review.approved.
+        Project scopes flags and review metadata. Readiness measures documentation.
+        Only a current local reviewer confirmation can set approved.
         """
 
         return get_context().finding_view(target, severity, run_id=run_id, project=project)
@@ -283,7 +287,8 @@ def register(mcp: Any, safe_tool: Callable, get_context: Callable[[], AppContext
     async def export_findings(format: str = "sarif", target: str | None = None,
                               severity: str | None = None,
                               enhanced: bool = True, run_id: str | None = None,
-                              project: str = "", ready_only: bool = False) -> dict:
+                              project: str = "", ready_only: bool = False,
+                              approved_only: bool = False) -> dict:
         """Export counts only (summary), or masked copies as json, csv or sarif.
 
         Use summary to exclude all free text. Masking is best effort. Evidence
@@ -291,26 +296,29 @@ def register(mcp: Any, safe_tool: Callable, get_context: Callable[[], AppContext
         or run_id. Set project to include its flag references on the selected rows.
         ready_only requires a project and run_id. It selects attributed true_positive
         decisions with evidence and current dependencies. Check selection.coverage
-        separately. Full exports remember the last selected revision for comparison.
+        separately. Set approved_only for a final copy with a current local human review.
+        It implies ready_only. Neither option submits anything to a platform.
         """
 
         ctx = get_context()
         fmt = format.strip().lower()
         if fmt not in {"summary", "json", "csv", "sarif"}:
             return {"error": "invalid_input", "detail": "Expected summary, json, csv or sarif"}
+        ready_only = ready_only or approved_only
         if ready_only and not (project.strip() and run_id and run_id.strip()):
             raise ValueError("ready_only requires a project and run_id")
         result: dict[str, Any]
         if ready_only:
             assert run_id is not None
             coverage = ctx.runs.get(run_id)["coverage"]
-            project_scope = ctx.flags.project_scope(run_id, project, bind=True)
+            project_scope = ctx.flags.project_scope(run_id, project, bind=not approved_only)
         data = ctx.finding_view(target, severity, run_id=run_id, project=project)
         findings = data["findings"]
         if ready_only:
             assert run_id is not None
             original = findings
-            findings = [row for row in original if row["review"]["ready"]]
+            field = "approved" if approved_only else "ready"
+            findings = [row for row in original if row["review"][field]]
             data = {"summary": counts_only(findings), "findings": findings}
         expected = Counter(str(row["id"]) for row in findings) if fmt != "summary" else None
         if fmt == "summary":
@@ -340,10 +348,12 @@ def register(mcp: Any, safe_tool: Callable, get_context: Callable[[], AppContext
             selection: dict[str, Any] = {"selected": len(findings), "withheld": len(original) - len(findings),
                                          "coverage": coverage_summary(coverage)}
             selection["project_scope"] = project_scope
+            if approved_only:
+                selection["approved_only"] = True
             if project_scope == "mismatch":
                 selection["status"] = "project_mismatch"
-            elif fmt != "summary":
-                scope = fingerprint([run_id, target, severity])
+            elif fmt != "summary" and (not approved_only or project_scope == "bound"):
+                scope = fingerprint([run_id, target, severity] + (["approved"] if approved_only else []))
                 revision = fingerprint([project.strip(), scope, original, coverage])
                 checks = {f["id"]: f.get("source_checks", []) + f.get("review_source_checks", [])
                           for row in original for f in row["flags"] if f.get("purpose") != "bookmark"

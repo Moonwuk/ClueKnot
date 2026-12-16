@@ -122,9 +122,12 @@ The default export remains a journal. Pass `project` and `run_id` to
 `list_findings` for decision metadata and `review.blockers`. Add
 `ready_only=true` to `export_findings` with that same scope to select
 attributed positive decisions with evidence and current linked references.
-Check `selection.coverage` separately. These checks measure documentation.
-The reviewer still has to verify each claim. See [report review and
-reproducible builds](docs/REPORT_REVIEW.md).
+Check `selection.coverage` separately. For a final copy use `approved_only=true`.
+It also requires a current local confirmation via `python -m moonmcp.report.desk`.
+Changed evidence or conflicting group verdicts can hold a record for review.
+Review notes stay local. `metrics(run_id=...).report_quality` separates reviewer
+decisions from manually recorded platform responses. See the [review guide and
+examples](docs/REPORT_REVIEW.md) for scope, trust limits and denominators.
 
 ### Checking a saved journal
 

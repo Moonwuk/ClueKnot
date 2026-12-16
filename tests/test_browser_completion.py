@@ -555,9 +555,14 @@ async def test_wall_timeout_also_covers_non_evaluation_work(fake_browser):
     async def never():
         await asyncio.Event().wait()
     fake_browser.page.title.side_effect = never
+    # The wall clock also includes acquiring both mocks. Leave enough time for
+    # startup under coverage and prove the timeout actually interrupted title().
     result = await asyncio.wait_for(
-        browser.browse("http://fixture.test/", wall_timeout_ms=20), 1)
+        browser.browse("http://fixture.test/", wall_timeout_ms=500), 1)
+    fake_browser.page.title.assert_awaited_once()
     assert "BrowserWallTimeout" in result.error
+    fake_browser.browser.close.assert_awaited_once()
+    fake_browser.playwright.stop.assert_awaited_once()
     assert result.cleanup_confirmed is True
 
 

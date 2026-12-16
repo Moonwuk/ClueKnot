@@ -25,7 +25,9 @@ def _changes(run: dict, event_id: int, project: str, records: list[dict],
     """Compare scoped sections without returning free text or other runs' activity."""
     scope = _fingerprint([run["id"], project.strip()])
     parts = {"run": _fingerprint([run, event_id]),
-             "findings": _fingerprint(sorted((r["id"], r["severity"], r["outcome"], r["review"]["decision_id"]) for r in records)),
+             "findings": _fingerprint(sorted((r["id"], r["severity"], r["outcome"], r["review"]["decision_id"],
+                                                r["review"].get("human_review_id") or 0,
+                                                r["review"].get("platform_status") or "") for r in records)),
              "analysis": _fingerprint([revision, sorted(
                  r["id"] for r in records if r["review"].get("other_project_dependency"))])}
     cursor = ".".join(["v1", scope, *parts.values()])
@@ -247,6 +249,8 @@ def register(mcp: Any, safe_tool: Callable, active_tool: Callable, get_context: 
             out["auth_context"] = ctx.auth.redacted()
         out["report_review"] = {"project_scope": ctx.flags.project_scope(run_id, project),
                                 "ready": sum(r["review"]["ready"] for r in records),
+                                "approved": sum(r["review"]["approved"] for r in records),
+                                "conflicts": sum(bool(r["review"].get("conflicting_verdicts")) for r in records),
                                 "coverage": coverage_summary(run["coverage"])}
         out["flag_context"] = {"status": "project_required"}
         if project:
