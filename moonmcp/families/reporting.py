@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import csv
 import io
 from collections import Counter
@@ -16,6 +17,7 @@ from .. import metrics as metricsmod
 from .. import obsidian as obsidianmod
 from .. import strix_adapted as sa
 from ..context import AppContext, to_dict
+from ..report import external
 from ..report.mirror import sync_finding
 from ..report.privacy import counts_only, export_copy
 from ..report.review import coverage_summary, fingerprint
@@ -200,6 +202,18 @@ def register(mcp: Any, safe_tool: Callable, get_context: Callable[[], AppContext
             out["deduped"] = ctx.findings.dedupe(run_id=run_id, protected=reserved)
         out["triage"] = ctx.findings.triage(run_id=run_id)
         return out
+
+    @local
+    async def review_external_report(source: str = "", report_id: str = "",
+                                     expected_revision: str = "") -> dict:
+        """Review saved external reports offline (Strix, SARIF). Counts only.
+
+        No arguments lists formats and configuration. Give source to list shared
+        aliases in MOONMCP_REPORTS_DIR, then source and report_id for a summary.
+        Pass expected_revision to reject a changed copy. Null means unknown.
+        Process completion does not prove coverage. No execution or journal import.
+        """
+        return await asyncio.to_thread(external.review, source, report_id, expected_revision)
 
     @local
     async def cvss_score(vector: str | None = None, av: str | None = None, ac: str | None = None,

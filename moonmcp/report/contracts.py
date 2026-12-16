@@ -5,7 +5,7 @@ from __future__ import annotations
 from functools import cache
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, TypeAdapter
+from pydantic import BaseModel, ConfigDict, Field, NonNegativeFloat, NonNegativeInt, TypeAdapter
 
 
 class Record(BaseModel):
@@ -260,6 +260,40 @@ class Recorded(Record):
     summary: Counts
 
 
+class ExternalSources(Record):
+    configured: bool
+    sources: list[str]
+
+
+class ExternalCatalog(Record):
+    source: str
+    report_ids: list[str]
+    truncated: bool
+
+
+class ExternalSummary(BaseModel):
+    # A new reader can only expose counts and closed categories.
+    model_config = ConfigDict(strict=True, extra="forbid", allow_inf_nan=False)
+    process_status: Literal["completed", "running", "stopped", "failed", "interrupted", "unknown"]
+    record_complete: bool | None = None
+    reported_items: NonNegativeInt | None = None
+    gaps: NonNegativeInt | None = None
+    reported_findings: NonNegativeInt | None
+    count_source: Literal["index", "summary", "unknown"]
+    levels: dict[Literal["critical", "high", "medium", "low", "info", "unknown",
+                         "none", "note", "warning", "error"], NonNegativeInt]
+    result_kinds: dict[Literal["fail", "review", "open", "pass", "notApplicable", "informational"], NonNegativeInt] = Field(default_factory=dict)
+    reported_cost_usd: NonNegativeFloat | None = None
+
+
+class ExternalReport(Record):
+    source: str
+    report_id: str
+    revision: str
+    trust: Literal["untrusted"]
+    summary: ExternalSummary
+
+
 class Reference(Record):
     source: str
     content_hash: str
@@ -290,6 +324,7 @@ _MODELS: dict[str, Any] = {
     "hypothesis_update": Hypothesis, "analysis_brief": Analysis, "run_brief": Brief,
     "list_findings": Findings, "export_findings": Journal | Summary | Csv | Sarif,
     "add_finding": Recorded, "metrics": Metrics,
+    "review_external_report": ExternalSources | ExternalCatalog | ExternalReport,
     "report_reference": Reference | Comparison | Catalog | Diagnostics,
 }
 

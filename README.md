@@ -162,6 +162,15 @@ Only place material suitable for sharing with the connected host in the selected
 report files. See [saved records and local references](docs/AGENT_WORKFLOW.md#local-references)
 for file formats and limits.
 
+### Saved external reports
+
+Set `MOONMCP_REPORTS_DIR` to a dedicated absolute folder of shareable copies.
+Use `review_external_report()` to discover formats, `review_external_report(source="sarif")`
+to list aliases, then pass `report_id` to read a versioned summary. The same read-only
+tool handles Strix and inline SARIF 2.1.0. It returns counts and status without
+launching other programs or importing findings. See the [folder layout, examples
+and reader contract](docs/EXTERNAL_REPORTS.md).
+
 ### Resumable assessment runs
 
 Set `MOONMCP_STATE_DIR` to retain runs, findings and evidence across restarts. Use
