@@ -61,25 +61,43 @@ _MUTATIONS = {"add", "remove", "exclude", "clear", "set", "configure", "start", 
 
 # Require both a subject and an intent. Only suggest local record tools.
 # Do not expand individual words like "session", "record" or "report".
+_SAVE = {"save", "record", "create", "add", "сохранить", "сохрани", "записать", "запиши",
+         "создать", "создай", "добавить", "добавь", "сохраните", "запишите", "добавьте"}
+_LOOKUP = {"find", "show", "search", "look", "list", "найти", "найди", "поищи", "поискать",
+           "показать", "покажи", "посмотреть", "посмотри", "список", "найдите", "покажите", "выведи"}
+_NOTES = {"note", "notes", "заметка", "заметку", "заметки", "заметок"}
+_HYPOTHESES = {"hypothesis", "hypotheses", "гипотеза", "гипотезу", "гипотезы", "гипотез"}
+_FINDINGS = {"findings", "находки", "находок", "находкам"}
+_EXPORT = {"export", "выгрузить", "выгрузи", "выгрузка", "экспорт", "экспортировать",
+           "экспортируй", "экспортируйте", "выгрузите"}
 _HANDOFF = {
+    "memory_add": (_NOTES | {"память", "памяти"}, _SAVE | {"запомни"}),
+    "memory_search": (_NOTES | {"памяти"}, _LOOKUP | {"поиск"}),
+    "hypothesis_record": (_HYPOTHESES, _SAVE),
+    "hypothesis_get": (_HYPOTHESES, _LOOKUP),
+    "finding_history": (
+        _FINDINGS | {"finding", "находка", "находке", "находку"},
+        {"history", "история", "историю"},
+    ),
+    "list_findings": (_FINDINGS, _LOOKUP),
     "run_brief": (
         {"run", "session", "запуск", "запуска", "запуску", "сессия", "сессию", "сессии"},
         {"resume", "recover", "restore", "previous", "prior", "last", "earlier",
          "продолжить", "возобновить", "предыдущий", "предыдущую", "предыдущего", "предыдущей",
-         "прошлый", "прошлую", "прошлой", "последний", "последнему", "вернуться"},
+         "прошлый", "прошлую", "прошлой", "последний", "последнему", "вернуться",
+         "продолжи", "возобнови", "восстановить", "восстанови", "вернись"},
     ),
     "flag_record": (
         {"observation", "bookmark", "наблюдение", "пометку", "метку", "закладку", "флаг"},
-        {"save", "record", "create", "add", "сохранить", "сохрани", "записать", "запиши",
-         "оставить", "оставь", "поставить", "поставь", "сделай", "добавить", "добавь"},
+        _SAVE | {"оставить", "оставь", "поставить", "поставь", "сделай"},
     ),
     "flag_search": (
         {"bookmarks", "bookmarked", "закладки", "пометки", "метки", "флаги"},
-        {"find", "show", "search", "look", "list", "найти", "найди", "показать", "покажи", "список"},
+        _LOOKUP,
     ),
     "export_findings": (
-        {"report", "findings", "verdict", "outcome", "отчета", "отчёта", "находок", "находкам"},
-        {"counts", "summary", "total", "сводка", "сводку", "итог", "итоги", "сколько"},
+        _FINDINGS | {"report", "verdict", "outcome", "отчета", "отчёта"},
+        _EXPORT | {"counts", "summary", "total", "сводка", "сводку", "итог", "итоги", "сколько"},
     ),
 }
 
@@ -110,11 +128,26 @@ def _query_tokens(query: str) -> set[str]:
     normal = _normalize(query)
     terms = _tokens(normal)
     # Exact identifiers here do not introduce extra mutation tokens.
-    for name, (subjects, intents) in _HANDOFF.items():
-        if terms & subjects and terms & intents:
-            terms.add(name)
-            if name == "flag_record":
-                terms.add("bookmark")
+    matches = {name for name, (subjects, intents) in _HANDOFF.items()
+               if terms & subjects and terms & intents}
+    # Do not boost a write/export when the wording includes a negation.
+    # This only affects alias expansion, not literal words or permissions.
+    if terms & {"не", "not"}:
+        matches.difference_update({"memory_add", "hypothesis_record", "flag_record", "export_findings"})
+    # Prefer a specific read over "previous session" or a generic list.
+    if len(matches) > 1:
+        matches.discard("run_brief")
+    if matches & {"export_findings", "finding_history"}:
+        matches.discard("list_findings")
+    if "hypothesis_get" in matches:
+        matches.discard("hypothesis_record")
+    if "memory_search" in matches:
+        matches.discard("memory_add")
+    if "flag_search" in matches:
+        matches.discard("flag_record")
+    if "flag_record" in matches:
+        terms.add("bookmark")
+    terms.update(matches)
     for phrase, expanded in _QUERY_ALIASES.items():
         cjk_phrase = any("CJK" in unicodedata.name(char, "") for char in phrase)
         for match in re.finditer(re.escape(phrase), normal):
