@@ -149,6 +149,16 @@ def test_refuses_unknown_bootstrap(installed: Path, capsys: pytest.CaptureFixtur
     assert "# >>> moonmcp strix proxy patch >>>" not in installed.read_text()
 
 
+def test_return_stays_outside_if_block(installed: Path, capsys: pytest.CaptureFixture) -> None:
+    """The injected if-block must not swallow the trailing return statement."""
+    _run(capsys=capsys)
+    import ast as _ast
+    src = installed.read_text()
+    tree = _ast.parse(src)
+    fn = next(n for n in tree.body if isinstance(n, _ast.AsyncFunctionDef) and n.name == "bootstrap_caido")
+    assert isinstance(fn.body[-1], _ast.Return)
+
+
 def test_env_gate_in_generated_block(installed: Path, capsys: pytest.CaptureFixture) -> None:
     """The injected call must be a no-op unless both env vars are present."""
     _run(capsys=capsys)
