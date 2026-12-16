@@ -10,7 +10,8 @@ import re
 import sqlite3
 import subprocess
 import sys
-from contextlib import closing
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
 from importlib import metadata
 from pathlib import Path
 from typing import Any
@@ -70,8 +71,27 @@ def checkout() -> dict:
     return unknown
 
 
-def inspect_state(folder: Path) -> dict:
-    """Cross-check two existing databases. Never initialize stores or replay pending writes."""
+def check_location(path: str) -> None:
+    """Optional operator pin. Never fall back to another state directory."""
+    expected = os.getenv("MOONMCP_EXPECTED_LOCATION_ID")
+    if expected is None:
+        return
+    folder = Path(path)
+    if (
+        not folder.is_absolute()
+        or state_info(path)["location_id"] != expected
+        or folder.is_symlink()
+        or any(
+            p.is_symlink() or not p.is_file()
+            for p in (folder / "findings.db", folder / "memory.db")
+        )
+    ):
+        raise ValueError("Expected an existing journal at the configured location")
+
+
+@contextmanager
+def journal_reader(folder: Path) -> Iterator[sqlite3.Connection]:
+    """Never initialize stores or replay pending writes."""
     files = [folder / name for name in ("findings.db", "memory.db")]
     if (
         not folder.is_absolute()
@@ -84,6 +104,13 @@ def inspect_state(folder: Path) -> dict:
         db.execute("ATTACH DATABASE ? AS mem", (files[1].as_uri() + "?mode=ro",))
         db.execute("PRAGMA query_only=ON")
         db.execute("BEGIN")
+
+        yield db
+
+
+def inspect_state(folder: Path) -> dict:
+    """Cross-check two existing databases."""
+    with journal_reader(folder) as db:
 
         def count(sql: str) -> int:
             return int(db.execute(sql).fetchone()[0])

@@ -17,6 +17,7 @@ from pydantic import ValidationError
 from ..catalog import select_profile
 from ..findings import FindingsStore
 from ..flags import FlagStore
+from ..journal_check import check_location
 from .editorial import Decision, Platform, decide, finding_view, history, record_platform
 from .privacy import export_copy
 from .review import fingerprint
@@ -156,6 +157,10 @@ def main() -> None:
     if args.historical and (args.run or args.project or args.review_id is not None or notes is not None):
         parser.error("historical records have no run, project, citations or platform events")
     state = Path(os.getenv("MOONMCP_STATE_DIR", ""))
+    try:
+        check_location(str(state))
+    except ValueError as exc:
+        parser.error(str(exc))
     paths = [state / n for n in ("findings.db", "memory.db")]
     if args.historical:
         paths = paths[:1]
