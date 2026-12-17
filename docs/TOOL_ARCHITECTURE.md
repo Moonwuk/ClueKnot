@@ -17,6 +17,8 @@ flowchart LR
     Live --> Execution
 ```
 
+See the [code map](../CODE-MAP.md) and [architecture review](ARCHITECTURE_V2.md) for entry points, storage and process boundaries.
+
 ## Where to change code
 
 | Module | Responsibility |
@@ -37,13 +39,18 @@ flowchart LR
 | `families/passive.py` | 15 OSINT, public research and reference handlers |
 | `families/network.py` | 6 basic DNS/HTTP/TLS, header, fingerprint and well-known handlers |
 | `families/infrastructure.py` | 7 backend, DNS, host routing, throttling, TLS, edge and raw HTTP handlers |
+| `families/research.py` | One handler for the built-in local research environment |
+| `families/journal_peers.py` | Two optional journal readers, registered only with local peers configured |
 | `agent_tools.py` | Flags, hypotheses, managed dispatch and recovery tools |
 | `server.py` | Composition, authorization wrappers, resources/prompts and remaining network families |
 
-The ten extracted families contain 95 tool handlers in 0.2.0rc2. Their imports do not load
-the server or construct application state. Each `register` binds the supplied
-context getter to that server instance, so separate registrations do not share
-their application context. Network registrations receive the context getter and
+With the default profile and no optional peers, ten modules under `families/`
+provide 96 registered handlers at [97b100e](https://github.com/Moonwuk/MoonMcp/tree/97b100ec222ff9d1416b6ae2208483b444e37ff3).
+The 12 catalog groups classify tools independently of their implementation modules.
+`composition.assemble` also calls the optional peer registrar and `agent_tools.register`.
+Imports of the extracted families do not construct application state. Registrations
+that need application state receive a context getter for that server instance.
+Network registrations receive the context getter and
 scope gates explicitly; imports never pull in `server.py`. Bind gates and clients
 to the same context when composing an additional server. `server.py` re-exports the registered Python callables to
 retain existing imports and internal composite calls.

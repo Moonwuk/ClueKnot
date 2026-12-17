@@ -1,0 +1,58 @@
+# Карта кода MoonMCP
+
+Сначала определите, **какой процесс наблюдает пользователь**. Главный сервер, очередь заметок и читатель сводок принадлежат одному Python-пакету, но у них разные команды, состояния и права.
+
+[Архитектура и решения P0](docs/ARCHITECTURE_V2.md) · [Все Python-файлы](docs/CODE_INVENTORY.md) · [Пользовательская инструкция](README.ru.md) · [Исторические планы по слоям](roadmaps/README.md)
+
+## С какой функции начинается работа
+
+Источником списка установленных команд служит секция `[project.scripts]` в [pyproject.toml](pyproject.toml). Ссылки на символы ведут в файл с их определением. Ищите имя из ссылки, чтобы перейти к коду в своей версии.
+
+| Команда | Точка входа | Что происходит дальше |
+|---|---|---|
+| `moonmcp` | [`main`](moonmcp/__main__.py) | Без подкоманды вызывает [`run`](moonmcp/server.py) и обслуживает MCP по stdio. `python -m moonmcp` приводит в тот же файл. Ветви CLI для списка и вызова используют реестр SDK. |
+| `moonmcp-journal` | [`main`](moonmcp/insights.py) | Ветви `export`, `serve`, `retention` и `federate`. Ветвь чтения сводок других процессов не открывает локальный журнал. |
+| `moonmcp-notes` | [`main`](moonmcp/note_jobs.py) | Команды владельца управляют локальной очередью. `work` обрабатывает готовые пакеты, `publish` обслуживает снимок завершённого пакета. |
+
+У `moonmcp-journal federate --section … --stdio` отдельный MCP-сервер. Его [`Federation`](moonmcp/reader_federation.py) объявляет только `summary_sources` и `summary_read`. Если в клиенте видно два инструмента вместо основного каталога, сначала проверьте, какую команду запускает клиент.
+
+## Где искать поведение
+
+| Вопрос | Откуда начать | Где проверить |
+|---|---|---|
+| Какие настройки реально попали в процесс? | [`load_settings`](moonmcp/config.py) и [`validate_config`](moonmcp/config.py). Главный сервер лениво создаёт [`AppContext`](moonmcp/context.py) через [`get_context`](moonmcp/server.py). | [Конфигурация](tests/test_config_audit.py), [состояние журнала](tests/test_journal_safety.py) |
+| Что зарегистрировано и что увидел клиент? | [`assemble`](moonmcp/families/composition.py) объединяет регистрации с определениями в [server.py](moonmcp/server.py). Потом применяются [`_apply_tool_profile`](moonmcp/server.py) и фильтр выдачи в [`MoonMCPFastMCP`](moonmcp/sdk.py). | [Семейства](tests/test_family_registration.py), [профиль](tests/test_profile_finalization.py), [SDK](tests/test_sdk_adapter.py) |
+| Откуда взялись группа, описание и доступность? | [`ToolPolicy`](moonmcp/registry.py) задаёт политику, [`select_profile`](moonmcp/catalog.py) отбирает имена, [`ToolSpec`](moonmcp/toolspec.py) описывает возможности, [`search`](moonmcp/toolsearch.py) ищет в каталоге. | [Согласованность](tests/test_registry_contract.py), [карточки](tests/test_toolspec.py), [поиск](tests/test_tool_search.py) |
+| Где проходят проверки и обрабатываются ошибки? | [`ScopeManager`](moonmcp/scope.py), [`active_tool`](moonmcp/server.py), [`safe_tool`](moonmcp/outcomes.py) и [`outcome`](moonmcp/outcomes.py). Управляемый вызов дополнительно проходит [`execute_tool`](moonmcp/execution.py). | [Ограничения](tests/test_active_tool_guard.py), [контракт результата](tests/test_outcome_contract.py), [выполнение](tests/test_execution.py) |
+| Где хранится состояние проекта? | [`build_context`](moonmcp/context.py) связывает [`ProgramStore`](moonmcp/programs.py), [`RunStore`](moonmcp/runs.py), память и записи. Путь проверяет [`check_journal_root`](moonmcp/persistence.py). | [Программы](tests/test_programs.py), [восстановление](tests/test_run_recovery.py), [ограничения хранилищ](tests/test_persistence_limits.py) |
+| Почему флаг есть, а решения по нему нет? | Входные функции в [agent_tools.py](moonmcp/agent_tools.py). [`FlagStore`](moonmcp/flags.py) ведёт флаги, связи и гипотезы. [`FindingsStore`](moonmcp/findings.py) отдельно ведёт записи и решения. | [Флаги](tests/test_flags.py), [проверка флагов](tests/test_flags_review.py), [история записей](tests/test_findings.py) |
+| Как запись попадает в память другого клиента? | [`sync_finding`](moonmcp/report/mirror.py) и [`recover_mirrors`](moonmcp/report/mirror.py) связывают запись с [`MemoryStore`](moonmcp/memory.py). Снимки для передачи между клиентами создаёт [`snapshot`](moonmcp/journal_handoff.py). | [Целостность памяти](tests/test_memory_integrity.py), [передача журнала](tests/test_journal_handoff.py) |
+| Где знания, заметки и графы? | [Встроенные каталоги](moonmcp/knowledge/), [`search_knowledge_base`](moonmcp/pipeline.py), [`read`](moonmcp/note_sources.py), [`note_card`](moonmcp/note_card.py). Экспорт Obsidian в [`build_vault`](moonmcp/obsidian.py), отдельный снимок Graphify в [`snapshot`](moonmcp/note_graph.py). | [Каталоги](tests/test_knowledge_validation.py), [заметки](tests/test_note_sources.py), [Obsidian](tests/test_obsidian.py), [граф](tests/test_note_graph.py) |
+| Где разделены оценка, рецензия и ответ площадки? | [`assess`](moonmcp/report/review.py), [`decide`](moonmcp/report/editorial.py) и [`record_platform`](moonmcp/report/editorial.py). Для чтения сохранённой записи есть [`review_record`](moonmcp/report/desk.py). | [Рецензирование](tests/test_report_review.py), [источники](tests/test_report_references.py) |
+| Откуда берутся отчёт и публичная сводка? | [reporting.py](moonmcp/reporting.py) форматирует отчёты. [`inspect`](moonmcp/insights.py) читает журнал, [`aggregate`](moonmcp/insights.py) вычисляет сводку. За копии для передачи отвечает [report/privacy.py](moonmcp/report/privacy.py). | [Экспорт](tests/test_reporting.py), [конфиденциальность](tests/test_report_privacy.py) |
+| Где посмотреть активность по инструментам? | [`record`](moonmcp/usage.py) и [`totals`](moonmcp/usage.py) работают с суточными счётчиками. [`AuditLog`](moonmcp/audit.py) и [`TelemetryCollector`](moonmcp/telemetry/collector.py) решают другие задачи. | [Аудит](tests/test_audit.py), [локальные сводки](tests/test_report_privacy.py) |
+
+## Кто управляет заметками и сводками
+
+| Ситуация | Проверить в коде | Подтверждение |
+|---|---|---|
+| Задача после паузы или перезапуска | [`plan`](moonmcp/note_jobs.py) фиксирует состав пакета. [`control`](moonmcp/note_jobs.py) меняет статус, [`work`](moonmcp/note_jobs.py) ведёт очередь, [`_step`](moonmcp/note_jobs.py) проверяет ревизию перед записью. | [Очередь и сбои](tests/test_note_jobs.py) |
+| На компьютере нельзя обработать Markdown | [`_calculate`](moonmcp/note_jobs.py) вызывает встроенный процесс, [`_confine`](moonmcp/_note_worker.py) устанавливает ограничения Linux до чтения заметки. | [Руководство](docs/NOTE_JOBS_RU.md) |
+| Доступ к сводке закончился | [`AgentAccess`](moonmcp/journal_access.py) и [`console`](moonmcp/journal_access.py) живут у издателя. Запрос обслуживают [`server`](moonmcp/report_transport.py) и [`tool_result`](moonmcp/journal_checks.py). | [Срок и отзыв доступа](tests/test_journal_access.py) |
+| Один из источников перестал отвечать | [`Federation`](moonmcp/reader_federation.py) отвечает за разделы. [`federate`](moonmcp/report_transport.py) читает целые снимки. [`JournalSources`](moonmcp/families/journal_peers.py) относится к опциональным инструментам главного сервера. | [Разделы](tests/test_reader_federation.py), [источники](tests/test_journal_peers.py), [проверка установленного пакета](scripts/note_federation_check.py) |
+
+## Остальные части пакета
+
+- [net](moonmcp/net/), [web](moonmcp/web/), [recon](moonmcp/recon/) и [intel](moonmcp/intel/) содержат транспорт и предметные библиотеки. Наличие модуля в пакете само по себе не означает, что он опубликован как команда MCP.
+- [external](moonmcp/external/) содержит адаптеры известных программ. Тип [`ToolSpec`](moonmcp/external/cli.py) здесь относится к описанию CLI. У одноимённого типа в [toolspec.py](moonmcp/toolspec.py) другая роль.
+- [orchestration](moonmcp/orchestration/) содержит Python-объекты ролей. [`AgentGraph`](moonmcp/strix_adapted.py) хранит связи. [`audit`](moonmcp/installation_audit.py) читает локальные данные установки. Эти механизмы не доказывают запуск внешней платформы.
+- [interface](moonmcp/interface/) содержит [`ViewerServer`](moonmcp/interface/viewer.py) и генераторы конфигураций CI. У локального HTML-экспорта журнала свой [`viewer`](moonmcp/insights.py).
+- [research.py](moonmcp/research.py) и [research_runtime.py](moonmcp/research_runtime.py) относятся к отдельному окружению фиксированных экспериментов. [evaluation.py](moonmcp/evaluation.py) и [bench.py](moonmcp/bench.py) отвечают за измерения. Результаты экспериментов следует читать вместе с условиями их проведения.
+
+## Как обновлять карту
+
+1. При изменении точки входа, владельца данных или границы процесса обновите соответствующую строку здесь и решение в [архитектуре](docs/ARCHITECTURE_V2.md).
+2. После добавления или удаления Python-файлов отметьте пути в Git и запустите `python scripts/code_map.py`. Генератор обновляет только [инвентаризацию](docs/CODE_INVENTORY.md).
+3. Запустите `python scripts/code_map.py --check`. Проверяются состав индекса, три команды из метаданных пакета, относительные ссылки и определения, подписанные в ссылках одиночным именем Python в обратных кавычках. Правильность описания поведения по-прежнему проверяют тесты и ревью.
+
+[Регистрация инструментов](docs/TOOL_ARCHITECTURE.md) · [Формат результата](docs/TOOL_OUTCOMES.md) · [Передача журнала](docs/JOURNAL_HANDOFF.md) · [Конфиденциальность](docs/JOURNAL_PRIVACY.md) · [Проверки CI](.github/workflows/ci.yml)
