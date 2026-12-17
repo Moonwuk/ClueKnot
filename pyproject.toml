@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "moonmcp"
 version = "0.2.0rc2"
-description = "MoonMCP — a scope-aware bug-bounty & reconnaissance MCP server that works out of the box on the Python standard library and augments itself with your favourite CLI tools when present."
+description = "MCP server for AI-assisted penetration testing and bug bounty, with scope controls, web and API checks, resumable tasks and evidence-based reporting."
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
