@@ -97,6 +97,19 @@ including a truncation marker. Review the copy before sharing. Local storage,
 `list_findings`, history and memory may still contain the original sensitive data.
 Use a new or empty destination for each Obsidian export. Nonempty destinations are rejected.
 
+### Journal handoff and private reports
+
+Run `moonmcp validate-config` before connecting a client. After a handoff, read
+`finding_history(finding_id=..., current_only=True)` and pass its `decision_id`
+to `label_finding` as `expected_decision_id` to reject stale writes.
+Use `export_findings(audience="share", format="json")` for a reduced copy
+without target names, evidence or free text. Internal exports remain the default.
+
+With an explicit `MOONMCP_STATE_DIR`, `moonmcp-journal export html --save`
+creates a local dashboard. Optional daily counters use `MOONMCP_USAGE=1`.
+The separate loopback service only exposes aggregate metrics. See the
+[Russian operator guide, limits and reproducible checks](docs/JOURNAL_PRIVACY.md).
+
 ### Editable Markdown notes
 
 Set `MOONMCP_NOTES_DIR` to a dedicated absolute folder of shareable notes.
@@ -232,7 +245,7 @@ Common settings:
 | `MOONMCP_TIMEOUT` | `10` | default request timeout |
 | `MOONMCP_ALLOW_EXTERNAL_TOOLS` | `1` | permit installed CLI integrations |
 | `MOONMCP_STATE_DIR` | `~/.hermes/moonmcp_state` | persistent runs, findings, flags and program/memory state |
-| `HERMES_PIPELINE_KB` | empty | explicit knowledge-base root (overrides the `~/hermes_pipeline` / `~/Desktop/hermes_pipeline` lookup for KB readers and `targets.yaml`) |
+| `HERMES_PIPELINE_KB` | empty | absolute directory for knowledge search and report references. The `targets.yaml` lookup stays separate. |
 | `MOONMCP_COMPACT` | `0` | advertise the run facade when the selected profile supports it |
 
 See the source and documentation for specialised integrations and provider-specific API keys.

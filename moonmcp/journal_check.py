@@ -92,6 +92,9 @@ def check_location(path: str) -> None:
 @contextmanager
 def journal_reader(folder: Path) -> Iterator[sqlite3.Connection]:
     """Never initialize stores or replay pending writes."""
+    from .persistence import check_journal_root
+
+    check_journal_root(str(folder))
     files = [folder / name for name in ("findings.db", "memory.db")]
     if (
         not folder.is_absolute()
@@ -126,7 +129,7 @@ def inspect_state(folder: Path) -> dict:
                 LEFT JOIN main.findings x ON x.id=f.finding_id
                 LEFT JOIN mem.memory m ON m.id=f.memory_id
                 WHERE f.memory_id IS NOT NULL AND (x.id IS NULL OR m.finding_id IS NOT f.finding_id
-                    OR m.run_id IS NOT x.run_id)"""),
+                    OR m.run_id IS NOT x.run_id OR m.kind IS NOT 'finding')"""),
             "unpaired_projections": count("""SELECT count(*) FROM mem.memory m
                 LEFT JOIN main.finding_mirrors f ON f.finding_id=m.finding_id
                 WHERE m.finding_id IS NOT NULL AND f.memory_id IS NOT m.id"""),

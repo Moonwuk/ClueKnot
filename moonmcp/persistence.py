@@ -46,7 +46,7 @@ def path_lock(path: str | os.PathLike[str]) -> Iterator[None]:
         fd = os.open(lock_path, flags, 0o600)
         acquired = False
         try:
-            if not stat.S_ISREG(os.fstat(fd).st_mode):
+            if not stat.S_ISREG(os.fstat(fd).st_mode) or os.fstat(fd).st_nlink != 1:
                 raise OSError(errno.EINVAL, "Persistence lock must be a regular file", lock_path)
             if hasattr(os, "fchmod"):
                 os.fchmod(fd, 0o600)
@@ -113,3 +113,44 @@ def atomic_write(path: str, data: bytes, *, fsync: bool = True) -> None:
             os.close(fd)
         with contextlib.suppress(FileNotFoundError):
             os.unlink(temporary)
+
+
+def check_directory_path(directory: str) -> None:
+    """Validate ancestors even when the requested directory does not yet exist."""
+    from pathlib import Path
+
+    root = Path(directory).absolute()
+    if any(p.is_symlink() for p in (root, *root.parents)):
+        raise ValueError("journal path contains a symbolic link")
+    if root.exists() and not root.is_dir():
+        raise ValueError("invalid journal directory")
+
+
+def check_journal_root(directory: str, *, prepare: bool = False) -> None:
+    """Reject file aliases before opening a journal. The directory owner remains trusted."""
+    from pathlib import Path
+
+    check_directory_path(directory)
+    root = Path(directory).absolute()
+    if prepare:
+        root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if not root.is_dir():
+        raise ValueError("journal directory is unavailable")
+    for base in ("memory.db", "runs.db", "findings.db", "usage.db"):
+        for suffix in ("", "-journal", "-wal", "-shm"):
+            path = root / (base + suffix)
+            try:
+                info = path.lstat()
+            except FileNotFoundError:
+                continue
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                raise ValueError("expected private regular journal files")
+    if prepare:
+        # Never change an existing file's mode via an unvalidated path.
+        for base in ("memory.db", "runs.db", "findings.db"):
+            flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_NOFOLLOW", 0)
+            try:
+                fd = os.open(root / base, flags, 0o600)
+            except FileExistsError:
+                continue
+            os.close(fd)

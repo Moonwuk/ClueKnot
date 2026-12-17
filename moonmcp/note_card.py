@@ -189,7 +189,7 @@ def main() -> None:
         return
     if args.item_id is not None or args.before_id is not None:
         parser.error("Use --read with a selection")
-    from mcp.server.fastmcp import FastMCP
+    from .sdk import FastMCP
 
     server = FastMCP("Editorial notes")
     server.tool()(note_card)
