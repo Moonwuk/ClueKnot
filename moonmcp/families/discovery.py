@@ -7,7 +7,7 @@ import platform
 from collections.abc import Callable
 from typing import Any
 
-from .. import __version__, sdk
+from .. import __version__, toolspec
 from .. import catalog as catalogmod
 from ..external import cli
 from ..journal_check import runtime
@@ -27,13 +27,21 @@ def register(mcp: Any, safe_tool: Callable, get_context: Callable) -> dict[str, 
         Shows the active scope, whether enforcement/intrusive scanning are enabled,
         which optional enhancers (dnspython) are present, and which external security
         CLIs (nuclei, httpx, subfinder, nmap, ...) were detected on PATH. Call this
-        first to understand what the server can do in the current environment.
+        first to compare tool routes and local availability. A route alone does not
+        guarantee that runtime checks will pass.
         """
 
         ctx = get_context()
         s = ctx.settings
         tools = cli.detect_tools()
-        from .. import toolspec
+
+        snapshot = toolspec.capabilities(s)
+        specs = toolspec.registry(s, snapshot=snapshot, server=mcp)
+        routes = {"direct": 0, "managed": 0, "unavailable": 0}
+        availability = {"available": 0, "unknown": 0, "unavailable": 0}
+        for spec in specs.values():
+            routes[spec.route] += 1
+            availability[spec.availability["status"]] += 1
         return {
             "name": TOOL_NAME,
             "version": __version__,
@@ -42,10 +50,13 @@ def register(mcp: Any, safe_tool: Callable, get_context: Callable) -> dict[str, 
             "scope": ctx.scope.entries(),
             "scope_enforced": s.enforce_scope,
             "tool_profile": os.environ.get("MOONMCP_PROFILE") or "full",
-            "tools_exposed": len(sdk.list_registered(mcp)),
+            "tools_exposed": len(specs),
+            "tool_routes": routes,
+            "tool_availability": availability,
+            "compact_requested": mcp.compact_requested,
             "compact_mode": mcp.advertised_tools is not None,
             "tools_advertised": len(await mcp.list_tools()),
-            "capabilities": toolspec.capabilities(s),
+            "capabilities": snapshot,
             "active_program": ctx.programs.active.summary() if ctx.programs.active else None,
             "auth_context": ctx.auth.redacted(),
             "block_private_addresses": s.block_private,
@@ -63,16 +74,14 @@ def register(mcp: Any, safe_tool: Callable, get_context: Callable) -> dict[str, 
 
 
     def _tool_meta() -> dict[str, dict]:
-        """Live name -> {description, gated, intrusive} for every registered tool."""
-
-        out: dict[str, dict] = {}
-        for t in sdk.list_registered(mcp):
-            out[t.name] = {
-                "description": t.description or "",
-                "gated": getattr(t.fn, "__moonmcp_gated__", False),
-                "intrusive": getattr(t.fn, "__moonmcp_intrusive__", False),
-            }
-        return out
+        """Use the same profile, routes and local capability checks as server_status."""
+        specs = toolspec.registry(get_context().settings, server=mcp)
+        return {
+            name: {"description": spec.purpose, "gated": spec.scope_gated,
+                   "intrusive": spec.intrusive, "route": spec.route,
+                   "availability": {"status": spec.availability["status"]}}
+            for name, spec in specs.items()
+        }
 
 
     @local
@@ -82,7 +91,7 @@ def register(mcp: Any, safe_tool: Callable, get_context: Callable) -> dict[str, 
 
         Groups every tool into a family (setup, passive_osint, light_active,
         intrusive, orchestration, knowledge, reporting, external) with a one-line
-        purpose and, crucially, how much each touches the target: `scope_gated`
+        purpose, route, local availability and gate flags: `scope_gated`
         (refuses out-of-scope targets) and `intrusive` (needs MOONMCP_ALLOW_INTRUSIVE
         + consent). Also returns the recommended recon→report `workflow`. Pass a
         `family` to drill into one group. Offline — describes the server itself.

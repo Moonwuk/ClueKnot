@@ -237,7 +237,8 @@ def quality(db: sqlite3.Connection, run_id: str | None) -> dict:
 def finding_view(store: FindingsStore, flags: FlagStore, target: str | None = None,
                  severity: str | None = None, *, run_id: str | None = None,
                  project: str = "", local: bool = False,
-                 citations: dict[int, list[int]] | None = None) -> dict:
+                 citations: dict[int, list[int]] | None = None,
+                 citation_versions: dict[int, dict] | None = None) -> dict:
     """Apply identical report checks to the MCP projection and human review form."""
     project = project.strip()
     data = store.review_view(target, severity, run_id, project=project)
@@ -255,5 +256,8 @@ def finding_view(store: FindingsStore, flags: FlagStore, target: str | None = No
                 row["_note_versions"] = {
                     str(mid): flags.note_version(project, run_id or "", row["id"], mid)
                     for mid in sorted(set(ids))}
+                # Derive the brief cursor from this same read. Keep internal versions out of exports.
+                if citation_versions is not None:
+                    citation_versions[row["id"]] = row["_note_versions"]
             assess_editorial(row, project, local=local)
     return data

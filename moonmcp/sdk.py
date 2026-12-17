@@ -129,6 +129,7 @@ def set_server_version(server: Any, version: str) -> None:
 class MoonMCPFastMCP(FastMCP):
     """Adapt at the protocol boundary so nested Python calls remain compatible."""
 
+    compact_requested: bool = False
     advertised_tools: set[str] | None = None
 
     async def list_tools(self) -> list[Tool]:
