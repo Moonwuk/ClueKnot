@@ -7,6 +7,7 @@ out of date), so an un-gated capability can never ship by accident.
 """
 
 from moonmcp import server as srv
+from moonmcp.registry import JOURNAL_PEERS_ENABLED
 
 # Tools that legitimately need NO scope gate: server meta, scope/program/auth/
 # oast management, keyless OSINT that never touches the *target*, the offline
@@ -70,6 +71,11 @@ PASSIVE = {
     "search_web_security_resources", "list_web_security_categories",
     "check_subdomain_takeover",
 }
+
+
+if JOURNAL_PEERS_ENABLED:
+    # Operator-pinned loopback journal only. No target, URL or tool name arguments.
+    PASSIVE.update({"journal_sources", "journal_check"})
 
 
 def _tools():

@@ -1,4 +1,4 @@
-"""Loopback-only MCP resource for immutable aggregates. No tool dispatch or journal access."""
+"""Loopback-only MCP resource for immutable aggregates. Optional read-only aggregate checks."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ import re
 from http.client import HTTPConnection, HTTPException
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
-from . import __version__
+from . import __version__, journal_checks
 
 URI = "moonmcp://journal/aggregate/v1"
 RESOURCE = {"uri": URI, "name": "journal_counts_v1", "mimeType": "application/json"}
@@ -44,7 +44,7 @@ def token(name: str) -> str:
     return "Bearer " + value
 
 
-def server(report: dict, port: int) -> HTTPServer:
+def server(report: dict, port: int, *, checks: bool = False) -> HTTPServer:
     """Stateless Streamable HTTP subset with JSON replies and one read-only resource."""
     from .insights import aggregate, prometheus
 
@@ -126,10 +126,17 @@ def server(report: dict, port: int) -> HTTPServer:
                 response["result"] = {
                     "protocolVersion": version if version in VERSIONS else VERSIONS[-1],
                     "serverInfo": {"name": "moonmcp-journal", "version": __version__},
-                    "capabilities": {"resources": {}},
+                    "capabilities": {"resources": {}, "tools": {}} if checks else {"resources": {}},
                 }
             elif method == "ping":
                 response["result"] = {}
+            elif checks and method == "tools/list":
+                response["result"] = journal_checks.catalog()
+            elif checks and method == "tools/call":
+                try:
+                    response["result"] = journal_checks.tool_result(data, params)
+                except ValueError:
+                    response["error"] = {"code": -32602, "message": "Invalid journal check"}
             elif method == "resources/list":
                 response["result"] = {"resources": [RESOURCE]}
             elif method == "resources/templates/list":
@@ -145,9 +152,12 @@ def server(report: dict, port: int) -> HTTPServer:
     return HTTPServer(("127.0.0.1", port), Handler)
 
 
-def fetch(port: int, credential: str, pin: str) -> dict:
+def fetch(port: int, credential: str, pin: str, *, section: str | None = None) -> dict:
     """Direct loopback only. No environment proxies, redirects, SSE or auto-repin."""
     from .insights import aggregate
+
+    if section is not None and section not in journal_checks.SECTIONS:
+        raise ValueError("unknown journal section")
 
     def request(method, ident, **params):
         obj = {"jsonrpc": "2.0", "method": method, "params": params}
@@ -197,12 +207,18 @@ def fetch(port: int, credential: str, pin: str) -> dict:
         capabilities={},
         clientInfo={"name": "journal-reader", "version": __version__},
     )
-    if init.get("capabilities") != {"resources": {}} or init.get("protocolVersion") != VERSIONS[-1]:
+    caps = init.get("capabilities")
+    has_checks = caps == {"resources": {}, "tools": {}}
+    if init.get("protocolVersion") != VERSIONS[-1] or not (
+        has_checks or (caps == {"resources": {}} and section is None)
+    ):
         raise ValueError("unexpected capabilities")
     request("notifications/initialized", None)
     if request("resources/list", 2) != {"resources": [RESOURCE]}:
         raise ValueError("resource catalog drift")
-    body = request("resources/read", 3, uri=URI).get("contents")
+    if has_checks and encode(request("tools/list", 3)) != encode(journal_checks.catalog()):
+        raise ValueError("journal check catalog drift")
+    body = request("resources/read", 4, uri=URI).get("contents")
     if (
         type(body) is not list
         or len(body) != 1
@@ -216,15 +232,25 @@ def fetch(port: int, credential: str, pin: str) -> dict:
     data = aggregate(decode(body[0]["text"].encode()))
     if not hmac.compare_digest(hashlib.sha256(encode(data)).hexdigest(), pin):
         raise ValueError("pinned snapshot changed")
-    return data
+    if section is None:
+        return data
+    # Operator-pinned data and compiled schema are both checked before tools/call.
+    reply = request("tools/call", 5, name="journal_check", arguments={"section": section})
+    expected = journal_checks.tool_result(
+        data, {"name": "journal_check", "arguments": {"section": section}}
+    )
+    if encode(reply) != encode(expected):
+        raise ValueError("inconsistent journal check")
+    return expected["structuredContent"]
 
 
-def federate(peers: list[str]) -> dict:
-    """All-or-nothing namespace mapping. No summing possibly overlapping journals."""
+def peer_plans(peers: list[str]) -> dict[str, tuple[int, str, str]]:
+    """Validate all operator inputs before connecting to any source."""
     if not 1 <= len(peers) <= 8:
         raise ValueError("expected one to eight peers")
     plans = {}
     seen = set()
+    ports: set[int] = set()
     for spec in peers:
         match = re.fullmatch(r"([A-Z][A-Z0-9_]{0,23})=([0-9]{1,5}),([a-f0-9]{64})", spec)
         if not match:
@@ -232,10 +258,17 @@ def federate(peers: list[str]) -> dict:
         name, number, pin = match.groups()
         port = int(number)
         secret = token("MOONMCP_PEER_" + name)
-        if name in plans or secret in seen or not 1024 <= port <= 65535:
+        if name in plans or secret in seen or port in ports or not 1024 <= port <= 65535:
             raise ValueError("ambiguous peer configuration")
         seen.add(secret)
+        ports.add(port)
         plans[name] = (port, secret, pin)
+    return plans
+
+
+def federate(peers: list[str]) -> dict:
+    """All-or-nothing namespace mapping. No summing possibly overlapping journals."""
+    plans = peer_plans(peers)
     try:
         return {name: fetch(*plan) for name, plan in plans.items()}
     except (OSError, HTTPException, ValueError, RecursionError) as exc:
