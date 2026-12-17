@@ -114,10 +114,8 @@ class Settings:
     # --- Networking -------------------------------------------------------
     # Global default request timeout in seconds.
     timeout: float = 10.0
-    # Token-bucket rate limit: max outbound requests per second (0 = unlimited).
-    # Default 10 — the safe floor across targets.yaml RoE (konsolpro=5, tochka=10,
-    # gosuslugi=30). A run without the launcher must not exceed the lowest
-    # program's limit (audit 2026-07-27, debt #5).
+    # Environment-based launches keep the default bound for a legacy zero.
+    # Direct Python fixtures can still supply their own Settings object.
     rate_limit: float = 10.0
     # Max concurrent outbound connections.
     max_concurrency: int = 20
@@ -163,7 +161,7 @@ def load_settings() -> Settings:
         allow_intrusive=_env_bool("MOONMCP_ALLOW_INTRUSIVE", False),
         block_private=_env_bool("MOONMCP_BLOCK_PRIVATE", True),
         timeout=_env_float("MOONMCP_TIMEOUT", 10.0),
-        rate_limit=_env_float("MOONMCP_RATE_LIMIT", 10.0),
+        rate_limit=_env_float("MOONMCP_RATE_LIMIT", Settings.rate_limit) or Settings.rate_limit,
         max_concurrency=_env_int("MOONMCP_MAX_CONCURRENCY", 20),
         user_agent=os.environ.get(
             "MOONMCP_USER_AGENT",
@@ -216,6 +214,9 @@ def validate_config() -> dict:
             continue
         try:
             number = (float if key in ("TIMEOUT", "RATE_LIMIT", "EXTERNAL_TIMEOUT") else int)(env[field_name])
+            if key == "RATE_LIMIT" and number == 0:
+                warnings.append("default_rate_limit_applied")
+                continue
             lower = {"MAX_REDIRECTS":0, "AUDIT_BACKUPS":0, "AUDIT_MAX_BYTES":512}.get(key)
             if not math.isfinite(number) or (number <= 0 if lower is None else number < lower):
                 raise ValueError

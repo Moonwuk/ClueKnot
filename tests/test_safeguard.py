@@ -13,7 +13,7 @@ import pytest
 
 from moonmcp import note_graph, note_jobs, note_sources, persistence, pipeline, safeguard
 from moonmcp.audit import AuditLog, setup_logging
-from moonmcp.config import Settings
+from moonmcp.config import Settings, load_settings
 from moonmcp.context import build_context
 from moonmcp.memory import MemoryStore
 from moonmcp.outcomes import safe_tool
@@ -66,6 +66,18 @@ def test_configuration_rejected_before_creation(monkeypatch, tmp_path):
     result = cli("status", expected=2)
     assert result["configuration"]["invalid"] == ["MOONMCP_RATE_LIMIT"]
     assert not (tmp_path / "live").exists()
+
+
+async def test_legacy_zero_rate_still_starts_with_default_bound(tmp_path, monkeypatch):
+    monkeypatch.setenv("MOONMCP_RATE_LIMIT", "0")
+    status = cli("status")
+    assert "default_rate_limit_applied" in status["configuration"]["warnings"]
+    assert load_settings().rate_limit == Settings.rate_limit > 0
+    assert cli("call", "memory_stats", module="moonmcp")["total"] == 0
+    async with _session(tmp_path / "live", MOONMCP_RATE_LIMIT="0") as c:
+        assert (await _ok(c, "memory_stats"))["total"] == 0
+    monkeypatch.setenv("MOONMCP_RATE_LIMIT", "-1")
+    assert "MOONMCP_RATE_LIMIT" in cli("status", expected=2)["configuration"]["invalid"]
 
 
 @POSIX

@@ -172,10 +172,14 @@ def main(argv: list[str] | None = None) -> int:
         from .config import validate_config
 
         # Preserve the existing orientation-only response for unknown profiles.
-        invalid = set(validate_config()["invalid"]) - {"MOONMCP_PROFILE"}
+        validation = validate_config()
+        invalid = set(validation["invalid"]) - {"MOONMCP_PROFILE"}
         if invalid:
             print("Invalid configuration: " + ", ".join(sorted(invalid)), file=sys.stderr)
             return 2
+
+        if "default_rate_limit_applied" in validation["warnings"]:
+            print("MOONMCP_RATE_LIMIT: using the default rate limit.", file=sys.stderr)
 
     if args.cmd == "tools":
         return _cmd_tools(args.json)

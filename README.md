@@ -342,7 +342,7 @@ Set these variables in the server process. Restart it after changing the configu
 | `MOONMCP_ENFORCE_SCOPE` | `1` | enforce active-tool scope checks |
 | `MOONMCP_BLOCK_PRIVATE` | `1` | block private/reserved destinations |
 | `MOONMCP_ALLOW_INTRUSIVE` | `0` | enable separately gated intrusive tools |
-| `MOONMCP_RATE_LIMIT` | `10` | requests per second through the shared HTTP client |
+| `MOONMCP_RATE_LIMIT` | `10` | requests per second through the shared HTTP client. Legacy `0` applies the default with a warning |
 | `MOONMCP_MAX_CONCURRENCY` | `20` | concurrent connections through the shared HTTP client |
 | `MOONMCP_TIMEOUT` | `10` | default request timeout in seconds |
 | `MOONMCP_ALLOW_EXTERNAL_TOOLS` | `1` | permit installed CLI integrations |

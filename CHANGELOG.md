@@ -8,6 +8,7 @@ All notable changes to MoonMCP are documented here. The format loosely follows
 ### Security
 - Validate settings before stdio and CLI calls, refuse shared write access to
   POSIX journal files, and support optional private state and pinned note versions.
+- Legacy `MOONMCP_RATE_LIMIT=0` now starts with the default bound and a warning.
 - Treat MCP memory submissions as untrusted. Remove `trust="curated"` from
   `memory_add` calls. The automatic lesson list now uses reviewed sources only.
 - Mask common credentials in report copies and diagnostics. Add owner-only
