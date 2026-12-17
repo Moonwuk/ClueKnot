@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from http.server import HTTPServer
 from threading import Lock, Thread
 
-from .journal_checks import SECTIONS
+from .journal_checks import NOTE_FIELDS, SECTIONS
 
 PREFIX = "MOONMCP_READER_"
 
@@ -38,7 +38,11 @@ class Grant:
 class AgentAccess:
     """The owner controls grants on stdin. The HTTP handler can only spend them."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, note_kind: str | None = None) -> None:
+        if note_kind is not None and note_kind not in NOTE_FIELDS:
+            raise ValueError("unknown note section")
+        self.note_kind = note_kind
+        self.available = (note_kind,) if note_kind else SECTIONS
         self._keys: dict[str, bytes] = {}
         self._grants: dict[str, Grant] = {}
         self._lock = Lock()
@@ -89,7 +93,7 @@ class AgentAccess:
                 or grant.status(time.monotonic()) != "active"
                 or section not in grant.sections
             ):
-                self._record(name, "read_denied", section if section in SECTIONS else None)
+                self._record(name, "read_denied", section if section in self.available else None)
                 return False
             grant.remaining -= 1
             self._record(name, "read_granted", section)
@@ -131,7 +135,7 @@ class AgentAccess:
             if action == "grant" and len(options) == 3 and not grant:
                 sections = tuple(options[0].split(","))
                 if (
-                    not set(sections) <= set(SECTIONS)
+                    not set(sections) <= set(self.available)
                     or len(sections) != len(set(sections))
                     or not all(re.fullmatch(r"[1-9][0-9]{0,4}", n) for n in options[1:])
                     or int(options[1]) > 86400

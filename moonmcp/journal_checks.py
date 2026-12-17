@@ -7,15 +7,40 @@ from typing import Literal, get_args
 
 Section = Literal["integrity", "completeness", "usage"]
 SECTIONS = get_args(Section)
+COMPLETENESS = (
+    "linked",
+    "classified",
+    "attributed",
+    "explained",
+    "evidence",
+    "labelled",
+    "reviewed",
+)
+NOTE_FIELDS = {"outline": ("words", "headings"), "wiki": ("wikilinks", "open_tasks")}
+
+
+def note_counts(data: dict, section: str) -> dict:
+    fields = {"documents", *NOTE_FIELDS[section]}
+    if (
+        type(data) is not dict
+        or set(data) != fields
+        or any(type(n) is not int or not 0 <= n <= 64 * 262144 for n in data.values())
+        or not 1 <= data["documents"] <= 64
+    ):
+        raise ValueError("invalid note totals")
+    return dict(data)
 
 
 def catalog(sections: tuple[str, ...] = SECTIONS) -> dict:
     """Return a fresh local descriptor limited to the reader’s sections."""
+    description = "Check integrity, field completeness or usage on the published journal snapshot."
+    if len(sections) == 1 and sections[0] in NOTE_FIELDS:
+        description = "Read summary counts for a completed batch of local Markdown notes."
     return {
         "tools": [
             {
                 "name": "journal_check",
-                "description": "Check integrity, field completeness or usage on the published journal snapshot.",
+                "description": description,
                 "inputSchema": {
                     "type": "object",
                     "properties": {"section": {"type": "string", "enum": list(sections)}},
@@ -49,16 +74,7 @@ def calculate(data: dict, section: str) -> dict:
         }
     elif section == "completeness":
         total = counts["findings"]
-        fields = (
-            "linked",
-            "classified",
-            "attributed",
-            "explained",
-            "evidence",
-            "labelled",
-            "reviewed",
-        )
-        result = {"total": total, "missing": {key: total - counts[key] for key in fields}}
+        result = {"total": total, "missing": {key: total - counts[key] for key in COMPLETENESS}}
     elif section == "usage":
         calls = counts["calls"]
         result = {
@@ -76,7 +92,7 @@ def calculate(data: dict, section: str) -> dict:
     }
 
 
-def request_section(params: dict) -> str:
+def request_section(params: dict, sections: tuple[str, ...] = SECTIONS) -> str:
     """Only the fixed section enum reaches the calculation."""
 
     args = params.get("arguments")
@@ -85,7 +101,7 @@ def request_section(params: dict) -> str:
         or params.get("name") != "journal_check"
         or type(args) is not dict
         or set(args) != {"section"}
-        or args["section"] not in SECTIONS
+        or args["section"] not in sections
     ):
         raise ValueError("invalid journal check")
     return args["section"]
@@ -94,10 +110,13 @@ def request_section(params: dict) -> str:
 def tool_result(data: dict, section: str, *, restricted: bool = False) -> dict:
     from .report_transport import encode
 
-    value = calculate(data, section)
-    if restricted:
-        # Even the full snapshot fingerprint can reveal changes in hidden sections.
-        del value["snapshot_sha256"]
+    if section in NOTE_FIELDS and restricted:
+        value = {"section": section, "result": note_counts(data, section)}
+    else:
+        value = calculate(data, section)
+        if restricted:
+            # Even the full snapshot fingerprint can reveal changes in hidden sections.
+            del value["snapshot_sha256"]
     return {
         "content": [{"type": "text", "text": encode(value).decode()}],
         "structuredContent": value,

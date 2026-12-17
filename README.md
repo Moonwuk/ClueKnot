@@ -192,6 +192,8 @@ completeness or usage. Both tools stay out of the default catalog. See the
 
 To manage independent local MCP clients, use [`moonmcp-journal serve --agents`](docs/JOURNAL_PRIVACY.md#agent-access). The owner can grant specific checks, cap reads, pause, resume or revoke a reader from the terminal. Only aggregate checks are available. These controls apply to this snapshot service and leave the clients' own processes running.
 
+[Local Markdown batches](docs/NOTE_JOBS_RU.md) support approval, pause, recovery and emergency stop through `moonmcp-notes`. Linux workers count headings, words, wiki links and open tasks under a shared isolation policy. `moonmcp-journal federate --section` reads separately authorized summaries from local publishers. Add `--stdio` to expose the selected summaries to a local MCP client.
+
 ### Editable Markdown notes
 
 Set `MOONMCP_NOTES_DIR` to a dedicated absolute folder of shareable notes.

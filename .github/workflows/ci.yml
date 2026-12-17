@@ -135,3 +135,4 @@ jobs:
         run: |
           env -u PYTHONPATH python -I scripts/journal_benchmark.py
           env -u PYTHONPATH python -I scripts/journal_transport_check.py
+          env -u PYTHONPATH python -I scripts/note_federation_check.py
