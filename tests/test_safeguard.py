@@ -104,7 +104,7 @@ def test_permissions_and_settings(live, monkeypatch):
 @pytest.mark.parametrize("name", ["programs.json", "scope.json", "note-jobs.db-wal", "usage.db"])
 def test_settings_and_sidecar_links_fail_before_open(tmp_path, name):
     root = tmp_path / "live"
-    root.mkdir()
+    root.mkdir(mode=0o700)
     (root / name).symlink_to(tmp_path / MARK)
     assert "MOONMCP_STATE_DIR" in cli(module="moonmcp", expected=2)
     assert not (root / "runs.db").exists()
@@ -190,7 +190,7 @@ async def test_redact_exception_details():
 
 def test_note_policy_applies_to_the_bytes_read(tmp_path, monkeypatch):
     root = tmp_path / "notes"
-    root.mkdir()
+    root.mkdir(mode=0o700)
     path = root / "One.md"
     path.write_text("First edition")
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
@@ -265,7 +265,7 @@ def test_fail_before_creating_restored_files(tmp_path, live, change):
 def test_cold_copy_rejects_sidecars_and_unfinished_output(tmp_path, live, monkeypatch):
     dest = tmp_path / "copy"
     wal = live / "memory.db-wal"
-    wal.touch()
+    wal.touch(mode=0o600)
     assert cli("backup", dest, expected=2)["error"] == "close_journal_writers"
     with pytest.raises(ValueError):
         safeguard.copy_journal(live, dest)

@@ -452,7 +452,7 @@ _DECLARATIONS = (
     ToolPolicy("surface_snapshots", "reporting"),
     # memory
     ToolPolicy("memory_add", "memory", accounting="local"),
-    ToolPolicy("memory_search", "memory", read_only=True, read_hint=True, accounting="local", inherit_run=True),
+    ToolPolicy("memory_search", "memory", aliases="заметки сессия сохранённые", read_only=True, read_hint=True, accounting="local", inherit_run=True),
     ToolPolicy("memory_get", "memory", read_only=True, read_hint=True, accounting="local", inherit_run=True),
     ToolPolicy("memory_stats", "memory", read_only=True, read_hint=True, accounting="local"),
     ToolPolicy("memory_link", "memory", accounting="local"),
