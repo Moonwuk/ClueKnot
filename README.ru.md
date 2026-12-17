@@ -284,9 +284,16 @@ moonmcp --version
 Из корня репозитория в активированном виртуальном окружении выполните следующие команды.
 
 ```bash
-uv pip install -e ".[dev,enhanced]"
+uv pip install -e ".[dev,enhanced]" "mcp<2"
 pytest -q
 ruff check .
+```
+
+Для полного набора тестов и mypy нужен SDK 1.x, поскольку часть тестов зависит от FastMCP. Для отдельной проверки SDK 2.x выполните в новом окружении
+
+```bash
+uv pip install -e ".[dev]" "mcp>=2.3,<3"
+python -m pytest -q tests/test_sdk_adapter.py tests/test_protocol_errors.py tests/test_safeguard.py
 ```
 
 ## Лицензия
