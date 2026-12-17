@@ -1,5 +1,6 @@
 """Defensive checks use synthetic local records and no external connections."""
 
+import asyncio
 import hashlib
 import json
 import os
@@ -11,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from moonmcp import note_graph, note_jobs, note_sources, persistence, pipeline, safeguard
+from moonmcp import note_graph, note_jobs, note_sources, persistence, pipeline, safeguard, sdk
 from moonmcp.audit import AuditLog, setup_logging
 from moonmcp.config import Settings, load_settings
 from moonmcp.context import build_context
@@ -144,6 +145,38 @@ def test_private_text_in_exports_and_logging(capsys):
     logger.warning("key %s, Authorization: %s", fake_key, MARK)
     line = capsys.readouterr().err
     assert "[redacted]" in line and MARK not in line and fake_key not in line
+
+
+async def test_only_schema_derived_typo_hint_can_be_echoed(monkeypatch, capsys):
+    from moonmcp import server
+    from moonmcp.__main__ import main
+
+    application = sdk.MoonMCPFastMCP("privacy")
+    monkeypatch.setattr(server, "mcp", application)
+    calls = []
+
+    @application.tool()
+    async def record(title: str, password: str = "") -> dict:
+        calls.append(True)
+        return {}
+
+    for name in ("tilte", "passwrod", MARK, "api_key", "normal", "title"):
+        value = [MARK] if name == "title" else MARK
+        response = await application.call_tool("record", {name: value})
+        wire = response.model_dump(by_alias=True)
+        assert wire["isError"] and MARK not in str(wire)
+        detail = wire["structuredContent"]["detail"]
+        if name == "tilte":
+            assert "tilte" in detail and "title" in detail
+        else:
+            assert name not in detail
+        code = await asyncio.to_thread(
+            main, ["call", "record", "--json", json.dumps({name: value})])
+        assert code == 2
+        captured = capsys.readouterr()
+        assert MARK not in captured.out + captured.err
+        assert json.loads(captured.out)["detail"] == detail
+    assert not calls
 
 
 async def test_redact_exception_details():

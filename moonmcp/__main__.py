@@ -102,7 +102,7 @@ def _cmd_call(tool: str, json_args: str | None, kv_args: list[str], *,
         result = asyncio.run(sdk.call_registered(mcp, tool, kwargs))
     except sdk.ToolError as exc:
         invalid = isinstance(exc.__cause__, (ValidationError, sdk.ArgumentError))
-        emit({"error": "invalid_input" if invalid else "internal_error", "detail": "Tool call rejected."})
+        emit({"error": "invalid_input" if invalid else "internal_error", "detail": sdk.rejection_detail(exc)})
         return 2 if invalid else 1
     except Exception:
         emit({"error": "internal_error", "detail": "Tool call failed."})

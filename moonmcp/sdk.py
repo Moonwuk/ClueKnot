@@ -8,12 +8,14 @@ validation and conversion take precedence over local record contracts.
 from __future__ import annotations
 
 import json
+import re
 import time
 from dataclasses import asdict
 from typing import Any
 
 from mcp.types import CallToolResult, TextContent, Tool, ToolAnnotations
 
+from .redaction import sensitive_field
 from .registry import policy
 from .report import contracts
 
@@ -69,9 +71,26 @@ class ArgumentError(ValueError):
 
 
 def validate_argument_names(tool: Any, arguments: dict[str, Any]) -> None:
-    unknown = set(arguments) - set(tool.parameters.get("properties", {}))
-    if unknown:
-        raise ArgumentError("unknown tool arguments: " + ", ".join(sorted(unknown)))
+    fields = tool.parameters.get("properties", {})
+    unknown = set(arguments) - set(fields)
+    if not unknown:
+        return
+    # Suggest a common typo only when the entire message can be generated from
+    # a short public schema key. Never interpolate arbitrary client keys or values.
+    if len(unknown) == 1:
+        for field in fields:
+            if sensitive_field(field) or not re.fullmatch(r"[a-z][a-z_]{1,23}", field):
+                continue
+            for i in range(len(field) - 1):
+                typo = field[:i] + field[i + 1] + field[i] + field[i + 2:]
+                if typo in unknown and not sensitive_field(typo):
+                    raise ArgumentError(f"Unknown argument '{typo}'. Did you mean '{field}'?")
+    raise ArgumentError("Unknown argument. Check the tool schema.")
+
+
+def rejection_detail(exc: ToolError) -> str:
+    """Only our schema-derived diagnostics are intended for the client."""
+    return str(exc.__cause__) if isinstance(exc.__cause__, ArgumentError) else "Tool call rejected."
 
 
 async def call_registered(server: Any, name: str, arguments: dict[str, Any], *,
@@ -177,7 +196,7 @@ class MoonMCPFastMCP(FastMCP):
                 result = await call_registered(self, name, arguments, context=context if SDK2 else self.get_context())
             except ToolError as exc:
                 result = {"error": "invalid_input" if isinstance(exc.__cause__, (ValidationError, ArgumentError))
-                          else "internal_error", "detail": "Tool call rejected."}
+                          else "internal_error", "detail": rejection_detail(exc)}
 
         status = outcome(result)
         if isinstance(result, CallToolResult):
