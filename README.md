@@ -253,6 +253,7 @@ Common settings:
 | `MOONMCP_TIMEOUT` | `10` | default request timeout |
 | `MOONMCP_ALLOW_EXTERNAL_TOOLS` | `1` | permit installed CLI integrations |
 | `MOONMCP_STATE_DIR` | `~/.hermes/moonmcp_state` | persistent runs, findings, flags and program/memory state |
+| `HERMES_PIPELINE_KB` | empty | absolute directory for knowledge search and report references. The `targets.yaml` lookup stays separate. |
 | `MOONMCP_COMPACT` | `0` | advertise the run facade when the selected profile supports it |
 
 See the source and documentation for specialised integrations and provider-specific API keys.
