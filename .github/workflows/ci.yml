@@ -111,6 +111,9 @@ jobs:
         run: pytest -q tests/test_research_live.py
 
   smoke:
+    strategy:
+      matrix:
+        sdk: ["mcp==1.30.0", "mcp>=2.3,<3"]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -121,10 +124,14 @@ jobs:
       - name: Verify two isolated builds of the committed tree
         run: bash scripts/verify_dist.sh
       - name: Install built wheel with runtime dependencies
-        run: uv pip install --system dist/*.whl
+        run: uv pip install --system dist/*.whl "${{ matrix.sdk }}"
       - name: Verify dependency resolution
         run: uv pip check --system
       - name: Server capability check
         run: moonmcp --check
       - name: Exercise installed wheel over MCP stdio
         run: env -u PYTHONPATH python -I scripts/mcp_smoke.py
+      - name: Check offline journal metrics and loopback MCP resource
+        run: |
+          env -u PYTHONPATH python -I scripts/journal_benchmark.py
+          env -u PYTHONPATH python -I scripts/journal_transport_check.py

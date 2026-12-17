@@ -22,6 +22,7 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, Field
 
+from .report.citations import note_version as resolve_note_version
 from .report.references import SourceChecks, selector
 
 MarkPurpose = Literal["legacy", "bookmark", "evidence", "contradiction"]
@@ -278,20 +279,7 @@ class FlagStore:
     def note_version(self, project: str, run_id: str, finding_id: int, note_id: int) -> list | None:
         """Only explicit evidence marks shared in the same project and run qualify."""
         with self._lock:
-            if not self._db.execute("SELECT 1 FROM sqlite_master WHERE type='table' "
-                                    "AND name='memory_revisions'").fetchone():
-                return None
-            row = self._db.execute("""
-                SELECT m.revision,r.content_hash FROM memory m JOIN memory_revisions r
-                  ON r.item_type='memory' AND r.item_id=m.id AND r.revision=m.revision AND r.accepted=1
-                WHERE m.id=? AND m.kind='note' AND m.finding_id IS NULL AND m.run_id=?
-                AND EXISTS (SELECT 1 FROM flag_marks a JOIN flag_marks b USING(flag_id)
-                    JOIN observation_flags f ON f.id=a.flag_id
-                    WHERE f.project=? AND f.run_id=? AND a.active=1 AND b.active=1
-                    AND a.purpose='evidence' AND b.purpose='evidence'
-                    AND a.subject=? AND b.subject=?)
-                """, (note_id, run_id, project, run_id, f"finding:{finding_id}", f"memory:{note_id}")).fetchone()
-            return list(row) if row else None
+            return resolve_note_version(self._db, project, run_id, finding_id, note_id)
 
     def _check_binding(self, project: str, run_id: str) -> None:
         if run_id and self._db.execute(

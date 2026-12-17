@@ -133,6 +133,14 @@ CREATE INDEX IF NOT EXISTS idx_artifacts_run ON artifacts(run_id, id);
 """
 
 
+def verified_artifact(row: sqlite3.Row) -> dict:
+    """Verify the complete saved body before exposing any text, including a slice."""
+    body = row["content"]
+    if not isinstance(body, str) or hashlib.sha256(body.encode()).hexdigest() != row["sha256"]:
+        raise ValueError("artifact integrity check failed")
+    return dict(row)
+
+
 class RunStore:
     """SQLite-backed run state that can be resumed by another process/session."""
 
@@ -836,7 +844,7 @@ class RunStore:
         rows = self._db.execute(
             f"SELECT {columns} FROM artifacts WHERE run_id=? ORDER BY id LIMIT ? OFFSET ?",
             (run_id, max(1, min(int(limit), 500)), offset)).fetchall()
-        return {"artifacts": [dict(row) for row in rows],
+        return {"artifacts": [verified_artifact(row) if include_content else dict(row) for row in rows],
                 "artifact_page": self._page(total, offset, len(rows))}
 
     def artifact_page(self, run_id: str, *, include_content: bool = False,
@@ -862,7 +870,7 @@ class RunStore:
                                    (artifact_id, run_id)).fetchone()
         if row is None:
             raise ValueError(f"unknown artifact {artifact_id} for run {run_id}")
-        return {**dict(row), "uri": f"moonmcp://runs/{run_id}/artifacts/{artifact_id}"}
+        return {**verified_artifact(row), "uri": f"moonmcp://runs/{run_id}/artifacts/{artifact_id}"}
 
     def artifact_read(self, run_id: str, artifact_id: int, *, offset: int = 0,
                       limit: int = 8192) -> dict:

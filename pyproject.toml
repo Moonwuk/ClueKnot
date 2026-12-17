@@ -33,11 +33,11 @@ classifiers = [
 ]
 # The whole point of MoonMCP is to work with (almost) zero dependencies.
 # MCP 1.30 is the tested floor for structured outcomes and current Pydantic;
-# MCP 2.x changes the FastMCP API, so retain the supported 1.x line until migration.
+# Support the original SDK and the migrated MCPServer API from 2.3.
 # defusedxml is required by the SAML
 # parser to reject entity-expansion attacks safely.
 dependencies = [
-    "mcp>=1.30.0,<2",
+    "mcp>=1.30.0,!=2.0.*,!=2.1.*,!=2.2.*,<3",
     "defusedxml>=0.7.1,<1",
 ]
 
@@ -53,6 +53,7 @@ screenshots = [
     "playwright>=1.40",
 ]
 dev = [
+    "mcp<2",  # private FastMCP fixtures in the legacy test suite
     "pytest>=7.4",
     "pytest-asyncio>=0.23",
     "pytest-cov>=4.1",
@@ -62,6 +63,7 @@ dev = [
 
 [project.scripts]
 moonmcp = "moonmcp.__main__:main"
+moonmcp-journal = "moonmcp.insights:main"
 
 [project.urls]
 # Intentionally empty — no public repository URL is published to avoid

@@ -94,6 +94,8 @@ def select_profile(all_names, *, profile: str | None = None,
     prof = (profile or "").strip().lower()
     expose = {str(e).strip() for e in expose if str(e).strip()}
     hide = {str(h).strip() for h in hide if str(h).strip()}
+    if profile and not prof:  # An explicit whitespace-only profile is invalid.
+        return names & _ALWAYS_ON
     if not prof and not expose and not hide:
         return names
 
@@ -106,7 +108,7 @@ def select_profile(all_names, *, profile: str | None = None,
         # Fail closed (AGENT_NAVIGATION_PLAN.md stage 1): an unknown profile is a
         # configuration error, not license to expose everything. Only the
         # orientation tools stay reachable so a client can diagnose and fix.
-        allowed = set()
+        return names & _ALWAYS_ON
     elif expose:  # an explicit expose-list with no profile → whitelist
         allowed = set()
     else:  # hide-only → start from everything
@@ -157,6 +159,7 @@ def build_catalog(meta: dict[str, dict], *, family: str | None = None) -> dict:
                 "purpose": _first_sentence(info.get("description", "")),
                 "scope_gated": bool(info.get("gated")),
                 "intrusive": bool(info.get("intrusive")),
+                **{key: info[key] for key in ("route", "availability") if key in info},
             })
         families_out.append({"family": fam, "title": title, "blurb": blurb,
                              "count": len(tools), "tools": tools})

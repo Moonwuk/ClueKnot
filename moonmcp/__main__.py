@@ -65,7 +65,6 @@ def _cmd_call(tool: str, json_args: str | None, kv_args: list[str], *,
     import asyncio
     import json
 
-    from mcp.server.fastmcp.exceptions import ToolError
     from pydantic import ValidationError
 
     from .outcomes import envelope, failure
@@ -101,7 +100,7 @@ def _cmd_call(tool: str, json_args: str | None, kv_args: list[str], *,
 
     try:
         result = asyncio.run(sdk.call_registered(mcp, tool, kwargs))
-    except ToolError as exc:
+    except sdk.ToolError as exc:
         invalid = isinstance(exc.__cause__, (ValidationError, sdk.ArgumentError))
         emit({"error": "invalid_input" if invalid else "internal_error", "detail": str(exc)})
         return 2 if invalid else 1
@@ -123,6 +122,7 @@ def main(argv: list[str] | None = None) -> int:
         help="Print detected capabilities and exit (does not start the server).",
     )
     sub = parser.add_subparsers(dest="cmd")
+    sub.add_parser("validate-config", help="Check configuration without opening the journal.")
     p_tools = sub.add_parser("tools", help="List the exposed MCP tools (respects MOONMCP_PROFILE).")
     p_tools.add_argument("--json", action="store_true", help="Emit JSON.")
     p_call = sub.add_parser("call", help="Invoke one tool non-interactively and print JSON.")
@@ -134,6 +134,15 @@ def main(argv: list[str] | None = None) -> int:
     p_call.add_argument("--arg", action="append", default=[], metavar="K=V",
                         help="A single argument as key=value (repeatable).")
     args = parser.parse_args(argv)
+
+    if args.cmd == "validate-config":
+        import json
+
+        from .config import validate_config
+
+        validation = validate_config()
+        print(json.dumps(validation, indent=2))
+        return 0 if validation["ok"] else 2
 
     if args.check:
         import json

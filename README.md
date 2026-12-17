@@ -23,7 +23,7 @@ An agent in another session can retrieve the saved flag, supporting material and
 
 ## Tool surface
 
-**236 tools in 12 families** in the full profile at commit `b5481bb`. The table follows the [registry](moonmcp/registry.py), sorted by tool count. It shows representative examples. Some tools perform multiple checks, while others help the agent search, save and review results.
+**236 tools in 12 families** in the default `full` profile at commit `3a68d59`. The table follows the [registry](moonmcp/registry.py), sorted by tool count. It shows representative examples. Some tools perform multiple checks, while others help the agent search, save and review results.
 
 | Family and identifier | Tools | Purpose and examples |
 | --- | ---: | --- |
@@ -133,7 +133,7 @@ In a new session, ask the agent to retrieve the flags for project `demo` and exp
 2. Try `tool_search` with “find my saved notes” or “найди мои заметки” to locate `memory_search`.
 3. Check arguments and prerequisites with `tool_describe`.
 
-On the tested `0.2.0rc2` build, the `full` profile advertised 236 tools, or 27 with compact mode enabled. Individual checks depend on configuration and installed components.
+In the `full` profile, MCP `tools/list` returned 236 tools by default and 27 in compact mode. With [local journal checks](docs/JOURNAL_PRIVACY.md) configured through `MOONMCP_JOURNAL_PEERS`, the counts rose to 238 and 29. Listing a tool does not verify its prerequisites or the availability of a peer.
 
 For client-specific syntax, see the notebook examples for [Hermes](examples/notes/hermes.yaml) and [OpenCode](examples/notes/opencode.json). These examples use a narrower list of tools. Copy only the services you need. See also the [Claude Desktop example](examples/claude_desktop_config.json).
 
@@ -172,6 +172,23 @@ common credentials and email addresses and limits evidence to 2,000 characters
 including a truncation marker. Review the copy before sharing. Local storage,
 `list_findings`, history and memory may still contain the original sensitive data.
 Use a new or empty destination for each Obsidian export. Nonempty destinations are rejected.
+
+### Journal handoff and private reports
+
+Run `moonmcp validate-config` before connecting a client. After a handoff, read
+`finding_history(finding_id=..., current_only=True)` and pass its `decision_id`
+to `label_finding` as `expected_decision_id` to reject stale writes.
+Use `export_findings(audience="share", format="json")` for a reduced copy
+without target names, evidence or free text. Internal exports remain the default.
+
+With an explicit `MOONMCP_STATE_DIR`, `moonmcp-journal export html --save`
+creates a local dashboard. Optional daily counters use `MOONMCP_USAGE=1`.
+The loopback service publishes a fixed snapshot. To let another local MoonMCP
+process check the snapshot, opt in with `moonmcp-journal serve --checks`.
+After the operator configures `MOONMCP_JOURNAL_PEERS`, an agent can list
+aliases with `journal_sources` and call `journal_check` for integrity, field
+completeness or usage. Both tools stay out of the default catalog. See the
+[Russian operator guide, limits and reproducible checks](docs/JOURNAL_PRIVACY.md).
 
 ### Editable Markdown notes
 
@@ -255,6 +272,10 @@ to list aliases, then pass `report_id` to read a versioned summary. The same rea
 tool handles Strix and inline SARIF 2.1.0. It returns counts and status without
 launching other programs or importing findings. See the [folder layout, examples
 and reader contract](docs/EXTERNAL_REPORTS.md).
+
+For a separate [offline check of local Strix module copies](docs/STRIX_INSTALLATION_AUDIT_RU.md),
+use `python -B -m moonmcp.installation_audit` with an explicit file path. It can compare
+a backup and a trusted SHA-256 digest without running or modifying the inspected code.
 
 ### Resumable assessment runs
 

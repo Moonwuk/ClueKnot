@@ -107,6 +107,10 @@ class Row(Record):
 
 
 class Finding(Row):
+    cwe: str = ""
+    source_tool: str = ""
+    confidence: str = ""
+    confidence_reason: str = ""
     outcome: str
     review: Review
 
@@ -189,6 +193,8 @@ class Unscoped(Record):
 
 
 class ReportReview(Record):
+    stale: int = 0
+    missing_citations: int = 0
     approved: int = 0
     conflicts: int = 0
     project_scope: str
@@ -222,6 +228,43 @@ class Brief(Record):
     changes: Cursor
     report_review: ReportReview
     flag_context: Scoped | Unscoped
+
+
+class Redacted(BaseModel):
+    # A mismatch must never validate as a partial response containing record data.
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+
+class EmptyWindow(Redacted):
+    total: Literal[0] = 0
+    returned: Literal[0] = 0
+    next_offset: None = None
+    ids: list[int] = Field(default_factory=list, max_length=0)
+
+
+class EmptyContext(Redacted):
+    status: Literal["complete"] = "complete"
+    pages: dict[Literal["flags", "hypotheses"], EmptyWindow]
+
+
+class MismatchReview(Redacted):
+    project_scope: Literal["mismatch"] = "mismatch"
+    ready: Literal[0] = 0
+    approved: Literal[0] = 0
+
+
+class UnavailableCursor(Redacted):
+    status: Literal["unavailable"] = "unavailable"
+    sections: list[Literal["analysis"]] = Field(max_length=1)
+
+
+class ProjectMismatch(Redacted):
+    status: Literal["project_mismatch"]
+    summary_only: bool
+    changes: UnavailableCursor
+    report_review: MismatchReview
+    flag_context: EmptyContext
+    analysis: dict[Literal["flags", "hypotheses"], dict[Literal["total"], Literal[0]]] | None = None
 
 
 class ReportQuality(Record):
@@ -321,7 +364,7 @@ class Diagnostics(Record):
 _MODELS: dict[str, Any] = {
     "flag_get": FlagResult, "flag_update": Flag, "flag_record": FlagResult, "flag_search": Flags,
     "hypothesis_get": Hypothesis | Hypotheses, "hypothesis_record": Hypothesis,
-    "hypothesis_update": Hypothesis, "analysis_brief": Analysis, "run_brief": Brief,
+    "hypothesis_update": Hypothesis, "analysis_brief": Analysis, "run_brief": Brief | ProjectMismatch,
     "list_findings": Findings, "export_findings": Journal | Summary | Csv | Sarif,
     "add_finding": Recorded, "metrics": Metrics,
     "review_external_report": ExternalSources | ExternalCatalog | ExternalReport,
@@ -337,4 +380,13 @@ def adapter(name: str) -> TypeAdapter | None:
 @cache
 def schema(name: str) -> dict | None:
     model = adapter(name)
-    return {"type": "object", **model.json_schema()} if model else None
+    if model is None:
+        return None
+    result = {"type": "object", **model.json_schema()}
+    if name == "run_brief":
+        # Keep the common required keys visible to clients inspecting the outer schema.
+        result["required"] = sorted(
+            key for key, field in Brief.model_fields.items() if field.is_required()
+            and key in ProjectMismatch.model_fields and ProjectMismatch.model_fields[key].is_required()
+        )
+    return result

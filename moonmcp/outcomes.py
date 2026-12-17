@@ -119,12 +119,14 @@ def outcome(result: object) -> Outcome:
     if isinstance(result, TextFailure):
         return Outcome("blocked" if result.error.code in _BLOCKED else "failed", result.error)
     if isinstance(result, CallToolResult):
+        error_flag = getattr(result, "is_error", getattr(result, "isError", False))
+        structured = getattr(result, "structured_content", getattr(result, "structuredContent", None))
         status = _from_metadata((result.meta or {}).get(RESULT_META))
-        if status is not None and result.isError == (not status.ok):
+        if status is not None and error_flag == (not status.ok):
             return status
-        if result.isError:
-            if result.structuredContent:
-                status = outcome(result.structuredContent)
+        if error_flag:
+            if structured:
+                status = outcome(structured)
                 if not status.ok:
                     return status
             return Outcome("failed", _failure("tool_error"))

@@ -70,3 +70,24 @@ def counts_only(findings: list[dict]) -> dict:
         severity[level if level in severities else "other"] += 1
         outcome[verdict if verdict in OUTCOMES else ("other" if verdict else "unlabelled")] += 1
     return {"total": len(findings), "by_severity": dict(severity), "by_outcome": dict(outcome)}
+
+def share_row(row: dict) -> dict:
+    """Versioned allowlist. Never derive output strings from untrusted free text."""
+    identifier = row["id"]
+    if type(identifier) is not int or identifier <= 0:
+        raise ValueError("invalid record identifier")
+    severity = row.get("severity")
+    outcome = row.get("outcome")
+    cwe = row.get("cwe", "")
+    confidence = row.get("confidence")
+    return {
+        "id": identifier,
+        "type": "finding",
+        "run_id": "",
+        "target": "redacted.invalid",
+        "title": f"Finding {identifier}",
+        "severity": severity if severity in ("info", "low", "medium", "high", "critical") else "info",
+        "outcome": outcome if outcome in OUTCOMES else "",
+        "cwe": cwe if isinstance(cwe, str) and re.fullmatch(r"CWE-[1-9][0-9]{0,5}", cwe) else "",
+        "confidence": confidence if confidence in ("low", "medium", "high") else "",
+    }
