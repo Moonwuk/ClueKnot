@@ -11,6 +11,7 @@ from http.client import HTTPConnection, HTTPException
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 from . import __version__, journal_checks
+from .journal_access import AgentAccess
 
 URI = "moonmcp://journal/aggregate/v1"
 RESOURCE = {"uri": URI, "name": "journal_counts_v1", "mimeType": "application/json"}
@@ -44,14 +45,24 @@ def token(name: str) -> str:
     return "Bearer " + value
 
 
-def server(report: dict, port: int, *, checks: bool = False) -> HTTPServer:
-    """Stateless Streamable HTTP subset with JSON replies and one read-only resource."""
+def server(
+    report: dict, port: int, *, checks: bool = False, access: AgentAccess | None = None
+) -> HTTPServer:
+    """Serve a full snapshot to peers or restricted checks to individually managed readers."""
     from .insights import aggregate, prometheus
 
+    if access is not None and checks:
+        raise ValueError("choose one access model")
     data = aggregate(report)
-    payload = encode(data).decode()
-    metrics = prometheus(data).encode()
-    credential = token("MOONMCP_REPORT_TOKEN")
+    if access is None:
+        payload = encode(data).decode()
+        metrics = prometheus(data).encode()
+        credential = token("MOONMCP_REPORT_TOKEN")
+        capabilities: dict = {"resources": {}}
+        if checks:
+            capabilities["tools"] = {}
+    else:
+        capabilities = {"tools": {}}
 
     class Handler(BaseHTTPRequestHandler):
         timeout = 3
@@ -83,6 +94,15 @@ def server(report: dict, port: int, *, checks: bool = False) -> HTTPServer:
                 self.reply(403)
                 return False
             auth = self.headers.get_all("Authorization", [])
+            if access is not None:
+                self.reader = access.authenticate(auth[0] if len(auth) == 1 else "")
+                if self.reader is None:
+                    self.reply(401)
+                    return False
+                if not access.sections(self.reader):
+                    self.reply(403)
+                    return False
+                return True
             if len(auth) != 1 or not hmac.compare_digest(auth[0].encode(), credential.encode()):
                 self.reply(401)
                 return False
@@ -90,7 +110,9 @@ def server(report: dict, port: int, *, checks: bool = False) -> HTTPServer:
 
         def do_GET(self):
             if self.allowed():
-                if self.path == "/metrics":
+                if self.path == "/metrics" and access is not None:
+                    self.reply(403)
+                elif self.path == "/metrics":
                     self.reply(200, metrics, "text/plain; version=0.0.4; charset=utf-8")
                 else:
                     self.reply(405 if self.path == "/mcp" else 404)
@@ -126,22 +148,33 @@ def server(report: dict, port: int, *, checks: bool = False) -> HTTPServer:
                 response["result"] = {
                     "protocolVersion": version if version in VERSIONS else VERSIONS[-1],
                     "serverInfo": {"name": "moonmcp-journal", "version": __version__},
-                    "capabilities": {"resources": {}, "tools": {}} if checks else {"resources": {}},
+                    "capabilities": capabilities,
                 }
             elif method == "ping":
                 response["result"] = {}
-            elif checks and method == "tools/list":
-                response["result"] = journal_checks.catalog()
-            elif checks and method == "tools/call":
+            elif (checks or access is not None) and method == "tools/list":
+                if access is None:
+                    response["result"] = journal_checks.catalog()
+                else:
+                    sections = access.sections(self.reader)
+                    if not sections:
+                        return self.reply(403)
+                    response["result"] = journal_checks.catalog(sections)
+            elif (checks or access is not None) and method == "tools/call":
                 try:
-                    response["result"] = journal_checks.tool_result(data, params)
+                    section = journal_checks.request_section(params)
+                    if access is not None and not access.spend(self.reader, section):
+                        return self.reply(403)
+                    response["result"] = journal_checks.tool_result(
+                        data, section, restricted=access is not None
+                    )
                 except ValueError:
                     response["error"] = {"code": -32602, "message": "Invalid journal check"}
             elif method == "resources/list":
-                response["result"] = {"resources": [RESOURCE]}
+                response["result"] = {"resources": [RESOURCE] if access is None else []}
             elif method == "resources/templates/list":
                 response["result"] = {"resourceTemplates": []}
-            elif method == "resources/read" and params.get("uri") == URI:
+            elif access is None and method == "resources/read" and params.get("uri") == URI:
                 response["result"] = {
                     "contents": [{"uri": URI, "mimeType": "application/json", "text": payload}]
                 }
@@ -236,9 +269,7 @@ def fetch(port: int, credential: str, pin: str, *, section: str | None = None) -
         return data
     # Operator-pinned data and compiled schema are both checked before tools/call.
     reply = request("tools/call", 5, name="journal_check", arguments={"section": section})
-    expected = journal_checks.tool_result(
-        data, {"name": "journal_check", "arguments": {"section": section}}
-    )
+    expected = journal_checks.tool_result(data, section)
     if encode(reply) != encode(expected):
         raise ValueError("inconsistent journal check")
     return expected["structuredContent"]

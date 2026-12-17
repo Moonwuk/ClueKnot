@@ -239,7 +239,7 @@ border-bottom:1px solid #dfe6e2;overflow-wrap:anywhere}}th{{color:#10685f}}p{{co
 def main() -> int:
     import hashlib
 
-    from . import report_retention, report_transport
+    from . import journal_access, report_retention, report_transport
 
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -250,7 +250,14 @@ def main() -> int:
     )
     serve = commands.add_parser("serve", help="serve one fixed aggregate until stopped")
     serve.add_argument("--port", type=int, default=0)
-    serve.add_argument(
+    modes = serve.add_mutually_exclusive_group()
+    modes.add_argument(
+        "--agents",
+        action="store_true",
+        help="manage local readers with MOONMCP_READER_NAME credentials. Use grant NAME "
+        "SECTIONS SECONDS READS, pause NAME, resume NAME, revoke NAME, status, events or quit",
+    )
+    modes.add_argument(
         "--checks", action="store_true", help="enable the fixed read-only journal_check tool"
     )
     peers = commands.add_parser("federate", help="read pinned snapshots from local peers")
@@ -274,7 +281,12 @@ def main() -> int:
         if args.command == "serve":
             if args.port != 0 and not 1024 <= args.port <= 65535:
                 raise ValueError("invalid port")
-            with report_transport.server(report, args.port, checks=args.checks) as http:
+            access = journal_access.AgentAccess() if args.agents else None
+            with report_transport.server(report, args.port, checks=args.checks, access=access) as http:
+                if access is not None:
+                    print(json.dumps({"port": http.server_port, "mode": "agents"}), flush=True)
+                    journal_access.console(http, access)
+                    return 0
                 digest = hashlib.sha256(report_transport.encode(report)).hexdigest()
                 print(json.dumps({"port": http.server_port, "sha256": digest}), flush=True)
                 http.serve_forever()
