@@ -5772,33 +5772,6 @@ async def sast_scan(target_path: str, language: str = "auto") -> dict:
     return result.to_dict()
 
 
-# ─── hermes-pipeline absorbed tools (pipeline.py) ──────────────────────
-# Ported from the retired Node MCP server; all passive (local KB/SQLite).
-
-
-from .families.composition import assemble  # noqa: E402
-from .registry import COMPACT_TOOLS  # noqa: E402
-
-# Preserve Python imports of legacy handler names at this one compatibility boundary.
-globals().update(assemble(mcp, safe_tool, active_tool, get_context,
-                          _scope_check, _split_host_port, _host_key))
-_apply_tool_profile()
-if (os.environ.get("MOONMCP_COMPACT", "").strip().lower() in {"1", "true", "yes", "on"}
-        and {"run_execute", "run_start"} <= set(sdk.registered_tools(mcp))):
-    mcp.advertised_tools = COMPACT_TOOLS & set(sdk.registered_tools(mcp))
-
-
-def run() -> None:
-    """Entry point: serve over stdio.
-
-    The application context (and its asyncio primitives) is built lazily on the
-    first tool call, i.e. inside the running event loop.
-    """
-
-    mcp.run()
-
-
-
 @mcp.tool()
 @active_tool()
 @safe_tool
@@ -5837,6 +5810,30 @@ async def detect_prompt_injection(target: str) -> dict:
         "categories": scan.get("categories"),
         "note": "Lead heuristic: review excerpts manually before acting on fetched content.",
     }
+
+
+from .families.composition import assemble  # noqa: E402
+from .registry import COMPACT_TOOLS  # noqa: E402
+
+# Preserve Python imports of legacy handler names at this one compatibility boundary.
+globals().update(assemble(mcp, safe_tool, active_tool, get_context,
+                          _scope_check, _split_host_port, _host_key))
+# Finalize visibility only after *all* native and family registrations.
+_apply_tool_profile()
+mcp.compact_requested = os.environ.get("MOONMCP_COMPACT", "").strip().lower() in {"1", "true", "yes", "on"}
+if (mcp.compact_requested
+        and {"run_execute", "run_start"} <= set(sdk.registered_tools(mcp))):
+    mcp.advertised_tools = COMPACT_TOOLS & set(sdk.registered_tools(mcp))
+
+
+def run() -> None:
+    """Entry point: serve over stdio.
+
+    The application context (and its asyncio primitives) is built lazily on the
+    first tool call, i.e. inside the running event loop.
+    """
+
+    mcp.run()
 
 
 if __name__ == "__main__":

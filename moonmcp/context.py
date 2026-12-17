@@ -74,10 +74,11 @@ class AppContext:
         return subject
 
     def finding_view(self, target: str | None = None, severity: str | None = None, *,
-                     run_id: str | None = None, project: str = "") -> dict:
+                     run_id: str | None = None, project: str = "",
+                     citation_versions: dict[int, dict] | None = None) -> dict:
         """One filtered snapshot for the list, summaries and offline exports."""
         return finding_view(self.findings, self.flags, target, severity,
-                            run_id=run_id, project=project)
+                            run_id=run_id, project=project, citation_versions=citation_versions)
 
     def memory_brief(self, target: str, *, project: str = "", run_id: str | None = None) -> dict:
         data = self.memory.brief(target, run_id=run_id)

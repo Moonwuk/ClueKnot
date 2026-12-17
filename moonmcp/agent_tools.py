@@ -20,6 +20,31 @@ def _fingerprint(value: object) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
 
 
+def _validate_cursor(scope: str, since: str) -> None:
+    if since and (not re.fullmatch(r"v1(?:\.[a-f0-9]{64}){4}", since) or since.split(".")[1] != scope):
+        raise ValueError("Use a cursor for the same run and project or omit since")
+
+
+def _project_mismatch(summary_only: bool, since: str) -> dict:
+    """Preserve the empty page shapes expected by clients, without any saved material."""
+    from .report.contracts import (
+        EmptyContext,
+        EmptyWindow,
+        MismatchReview,
+        ProjectMismatch,
+        UnavailableCursor,
+    )
+
+    brief = ProjectMismatch(
+        status="project_mismatch", summary_only=summary_only,
+        changes=UnavailableCursor(sections=["analysis"] if since else []),
+        report_review=MismatchReview(),
+        flag_context=EmptyContext(pages={"flags": EmptyWindow(), "hypotheses": EmptyWindow()}),
+        analysis=None if summary_only else {"flags": {"total": 0}, "hypotheses": {"total": 0}},
+    )
+    return brief.model_dump(exclude={"analysis"} if summary_only else set())
+
+
 def _changes(run: dict, event_id: int, project: str, records: list[dict],
              revision: str | None, since: str) -> dict:
     """Compare scoped sections without returning free text or other runs' activity."""
@@ -33,8 +58,6 @@ def _changes(run: dict, event_id: int, project: str, records: list[dict],
     cursor = ".".join(["v1", scope, *parts.values()])
     if not since:
         return {"cursor": cursor, "status": "baseline", "sections": []}
-    if not re.fullmatch(r"v1(?:\.[a-f0-9]{64}){4}", since) or since.split(".")[1] != scope:
-        raise ValueError("Use a cursor for the same run and project or omit since")
     previous = since.split(".")[2:]
     sections = [key for key, old in zip(parts, previous, strict=True) if parts[key] != old]
     return {"cursor": cursor, "status": "changed" if sections else "unchanged", "sections": sections}
@@ -221,41 +244,56 @@ def register(mcp: Any, safe_tool: Callable, active_tool: Callable, get_context: 
         summary_only omits record text and returns counts and first-page IDs.
         Check flag_context.pages for each snapshot and next_offset. Use changes.cursor
         as since to compare run activity, finding verdicts and project-scoped analysis.
-        Hashed report references and Markdown citations are rechecked when permitted. Other KB
-        files, memory and auth are excluded. Separate stores are sampled independently.
+        Includes current versions of notes cited in a saved review. Hashed report references
+        and Markdown citations are rechecked when permitted. Other KB files, uncited memory
+        and auth are excluded. Separate stores are sampled independently. An explicit project
+        mismatch returns no session material or cursor.
         """
         ctx = get_context()
+        project = project.strip()
+        _validate_cursor(_fingerprint([run_id, project]), since)
+        if project and ctx.flags.project_scope(run_id, project) == "mismatch":
+            return _project_mismatch(summary_only, since)
         packet, event_id = ctx.runs.continuation(
             run_id, summary_only=summary_only, artifact_offset=artifact_offset,
             invocation_offset=invocation_offset)
         with ctx.flags.source_view(project, run_id):
+            # Recheck within the pinned view in case a previously unbound run was bound.
+            if project and ctx.flags.project_scope(run_id, project) == "mismatch":
+                return _project_mismatch(summary_only, since)
             return read_brief(ctx, run_id, project, summary_only, since, event_id, packet)
 
     def read_brief(ctx: Any, run_id: str, project: str, summary_only: bool,
                    since: str, event_id: int, packet: dict) -> dict:
         out: dict[str, Any]
         revision = None
+        citations: dict[int, dict] = {}
+        findings = ctx.finding_view(run_id=run_id, project=project, citation_versions=citations)
+        records = findings["findings"]
         if summary_only:
             run = packet["run"]
-            records = ctx.finding_view(run_id=run_id, project=project)["findings"]
             out = {"summary_only": True, "run": {"id": run["id"], "state": run["state"]},
                    "findings": {"summary": counts_only(records)}}
         else:
             out = packet
             run = out["run"]
-            out["findings"] = ctx.finding_view(run_id=run_id, project=project)
-            records = out["findings"]["findings"]
+            out["findings"] = findings
             out["memory"] = ctx.memory_brief(out["run"]["target"], project=project, run_id=run_id)
             out["auth_context"] = ctx.auth.redacted()
         out["report_review"] = {"project_scope": ctx.flags.project_scope(run_id, project),
                                 "ready": sum(r["review"]["ready"] for r in records),
                                 "approved": sum(r["review"]["approved"] for r in records),
+                                "stale": sum(r["review"]["human_status"] == "stale" for r in records),
+                                "missing_citations": sum("missing_note_version" in r["review"]["blockers"]
+                                                         for r in records),
                                 "conflicts": sum(bool(r["review"].get("conflicting_verdicts")) for r in records),
                                 "coverage": coverage_summary(run["coverage"])}
         out["flag_context"] = {"status": "project_required"}
         if project:
             analysis = ctx.flags.brief(project, run_id=run_id)
             revision = analysis["revision"]
+            if citations:
+                revision = _fingerprint([revision, citations])
             pages = {}
             for name in ("flags", "hypotheses"):
                 page = analysis[name]
