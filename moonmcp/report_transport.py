@@ -53,7 +53,11 @@ def server(
 
     if access is not None and checks:
         raise ValueError("choose one access model")
-    data = aggregate(report)
+    data = (
+        journal_checks.note_counts(report, access.note_kind)
+        if access is not None and access.note_kind
+        else aggregate(report)
+    )
     if access is None:
         payload = encode(data).decode()
         metrics = prometheus(data).encode()
@@ -162,7 +166,9 @@ def server(
                     response["result"] = journal_checks.catalog(sections)
             elif (checks or access is not None) and method == "tools/call":
                 try:
-                    section = journal_checks.request_section(params)
+                    section = journal_checks.request_section(
+                        params, access.available if access else journal_checks.SECTIONS
+                    )
                     if access is not None and not access.spend(self.reader, section):
                         return self.reply(403)
                     response["result"] = journal_checks.tool_result(
@@ -185,12 +191,12 @@ def server(
     return HTTPServer(("127.0.0.1", port), Handler)
 
 
-def fetch(port: int, credential: str, pin: str, *, section: str | None = None) -> dict:
-    """Direct loopback only. No environment proxies, redirects, SSE or auto-repin."""
-    from .insights import aggregate
+class ReaderDenied(ValueError):
+    """The publishing operator has not granted this reader access."""
 
-    if section is not None and section not in journal_checks.SECTIONS:
-        raise ValueError("unknown journal section")
+
+def local_requester(port: int, credential: str):
+    """Loopback HTTP with bounded messages. No proxies or redirects."""
 
     def request(method, ident, **params):
         obj = {"jsonrpc": "2.0", "method": method, "params": params}
@@ -210,6 +216,8 @@ def fetch(port: int, credential: str, pin: str, *, section: str | None = None) -
                 },
             )
             res = conn.getresponse()
+            if res.status in (401, 403):
+                raise ReaderDenied("access unavailable")
             if ident is None and res.status == 202:
                 return {}
             if (
@@ -233,6 +241,17 @@ def fetch(port: int, credential: str, pin: str, *, section: str | None = None) -
         finally:
             conn.close()
 
+    return request
+
+
+def fetch(port: int, credential: str, pin: str, *, section: str | None = None) -> dict:
+    """Direct loopback only. No environment proxies, redirects, SSE or auto-repin."""
+    from .insights import aggregate
+
+    if section is not None and section not in journal_checks.SECTIONS:
+        raise ValueError("unknown journal section")
+
+    request = local_requester(port, credential)
     init = request(
         "initialize",
         1,

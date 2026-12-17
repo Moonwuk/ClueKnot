@@ -239,7 +239,13 @@ border-bottom:1px solid #dfe6e2;overflow-wrap:anywhere}}th{{color:#10685f}}p{{co
 def main() -> int:
     import hashlib
 
-    from . import journal_access, report_retention, report_transport
+    from . import (
+        journal_access,
+        journal_checks,
+        reader_federation,
+        report_retention,
+        report_transport,
+    )
 
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -262,12 +268,30 @@ def main() -> int:
     )
     peers = commands.add_parser("federate", help="read pinned snapshots from local peers")
     peers.add_argument("peer", nargs="+", metavar="NAME=PORT,SHA256")
+    peers.add_argument(
+        "--section",
+        choices=(*journal_checks.SECTIONS, *journal_checks.NOTE_FIELDS),
+        help="read one pinned section from each independently managed source",
+    )
+    peers.add_argument(
+        "--stdio", action="store_true", help="publish this fixed reader over MCP stdio"
+    )
     prune = commands.add_parser("retention", help="preview expiry of reports and usage counters")
     prune.add_argument("--days", type=int, default=30)
     prune.add_argument("--apply", metavar="PLAN_SHA256")
     args = parser.parse_args()
     try:
         if args.command == "federate":
+            if args.section:
+                federation = reader_federation.Federation(args.peer, args.section)
+                if args.stdio:
+                    federation.stdio()
+                    return 0
+                snapshot = federation.snapshot()
+                print(json.dumps(snapshot))
+                return 0 if snapshot["complete"] else 2
+            if args.stdio:
+                raise ValueError("a fixed section is required")
             print(json.dumps(report_transport.federate(args.peer)))
             return 0
         root = Path(os.getenv("MOONMCP_STATE_DIR", ""))
@@ -282,9 +306,20 @@ def main() -> int:
             if args.port != 0 and not 1024 <= args.port <= 65535:
                 raise ValueError("invalid port")
             access = journal_access.AgentAccess() if args.agents else None
-            with report_transport.server(report, args.port, checks=args.checks, access=access) as http:
+            with report_transport.server(
+                report, args.port, checks=args.checks, access=access
+            ) as http:
                 if access is not None:
-                    print(json.dumps({"port": http.server_port, "mode": "agents"}), flush=True)
+                    print(
+                        json.dumps(
+                            {
+                                "port": http.server_port,
+                                "mode": "agents",
+                                "pins": reader_federation.pins(report, access),
+                            }
+                        ),
+                        flush=True,
+                    )
                     journal_access.console(http, access)
                     return 0
                 digest = hashlib.sha256(report_transport.encode(report)).hexdigest()
