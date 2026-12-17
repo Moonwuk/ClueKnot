@@ -53,7 +53,7 @@ screenshots = [
     "playwright>=1.40",
 ]
 dev = [
-    "mcp<2",  # private FastMCP fixtures in the legacy test suite
+    "mcp<3",  # private FastMCP fixtures in the legacy test suite
     "pytest>=7.4",
     "pytest-asyncio>=0.23",
     "pytest-cov>=4.1",
