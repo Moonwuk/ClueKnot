@@ -11,7 +11,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .persistence import check_journal_root
-from .registry import POLICIES
+from .registry import JOURNAL_POLICIES, POLICIES
+
+# Historical counters remain visible when an operator disables optional tools.
+_RECORDED_NAMES = set(POLICIES) | {item.name for item in JOURNAL_POLICIES} | {"other"}
 
 
 def record(tool: str, ok: bool, started: float) -> None:
@@ -62,5 +65,5 @@ def totals(root: Path) -> list[dict]:
         return [
             dict(tool=tool, calls=calls, errors=errors, elapsed_ms=ms)
             for tool, calls, errors, ms in rows
-            if tool in POLICIES or tool == "other"
+            if tool in _RECORDED_NAMES
         ]

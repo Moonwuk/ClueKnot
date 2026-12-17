@@ -5833,6 +5833,10 @@ def run() -> None:
     first tool call, i.e. inside the running event loop.
     """
 
+    # Credentials have been captured by the isolated journal readers. Do not
+    # pass per-source tokens to programs later launched by this stdio process.
+    for spec in os.environ.get("MOONMCP_JOURNAL_PEERS", "").split():
+        os.environ.pop("MOONMCP_PEER_" + spec.partition("=")[0], None)
     mcp.run()
 
 

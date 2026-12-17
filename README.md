@@ -107,7 +107,11 @@ without target names, evidence or free text. Internal exports remain the default
 
 With an explicit `MOONMCP_STATE_DIR`, `moonmcp-journal export html --save`
 creates a local dashboard. Optional daily counters use `MOONMCP_USAGE=1`.
-The separate loopback service only exposes aggregate metrics. See the
+The loopback service publishes a fixed snapshot. To let another local MoonMCP
+process check the snapshot, opt in with `moonmcp-journal serve --checks`.
+After the operator configures `MOONMCP_JOURNAL_PEERS`, an agent can list
+aliases with `journal_sources` and call `journal_check` for integrity, field
+completeness or usage. Both tools stay out of the default catalog. See the
 [Russian operator guide, limits and reproducible checks](docs/JOURNAL_PRIVACY.md).
 
 ### Editable Markdown notes

@@ -227,6 +227,13 @@ def validate_config() -> dict:
     for option in ("MOONMCP_HIDE_TOOLS", "MOONMCP_EXPOSE_TOOLS"):
         if any(name not in POLICIES and name not in FAMILIES for name in env.get(option, "").replace(",", " ").split()):
             errors.append(option)
+    if env.get("MOONMCP_JOURNAL_PEERS", "").strip():
+        from .report_transport import peer_plans
+
+        try:
+            peer_plans(env["MOONMCP_JOURNAL_PEERS"].split())
+        except ValueError:
+            errors.append("MOONMCP_JOURNAL_PEERS")
     root = env.get("MOONMCP_STATE_DIR","").strip()
     if not root and "MOONMCP_EXPECTED_LOCATION_ID" not in env and env.get("MOONMCP_USAGE") != "1":
         warnings.append("implicit_state_directory")

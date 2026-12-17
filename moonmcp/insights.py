@@ -250,6 +250,9 @@ def main() -> int:
     )
     serve = commands.add_parser("serve", help="serve one fixed aggregate until stopped")
     serve.add_argument("--port", type=int, default=0)
+    serve.add_argument(
+        "--checks", action="store_true", help="enable the fixed read-only journal_check tool"
+    )
     peers = commands.add_parser("federate", help="read pinned snapshots from local peers")
     peers.add_argument("peer", nargs="+", metavar="NAME=PORT,SHA256")
     prune = commands.add_parser("retention", help="preview expiry of reports and usage counters")
@@ -271,7 +274,7 @@ def main() -> int:
         if args.command == "serve":
             if args.port != 0 and not 1024 <= args.port <= 65535:
                 raise ValueError("invalid port")
-            with report_transport.server(report, args.port) as http:
+            with report_transport.server(report, args.port, checks=args.checks) as http:
                 digest = hashlib.sha256(report_transport.encode(report)).hexdigest()
                 print(json.dumps({"port": http.server_port, "sha256": digest}), flush=True)
                 http.serve_forever()

@@ -7,6 +7,7 @@ Unknown tools default to unmetered; family membership never grants execution.
 
 from __future__ import annotations
 
+import os
 from collections import OrderedDict
 from dataclasses import dataclass
 from types import MappingProxyType
@@ -89,6 +90,15 @@ FAMILY_INFO = {
         "The retired Node server's local data tools, now served natively: engagement queue, targets.yaml scope/config, HackerOne report calibration, knowledge-base grep, airecon FTS5 datasets, nuclei CVE index, web-security catalog, takeover fingerprints.",
     ),
 }
+
+# Membership is fixed for the process, just like startup profile selection.
+JOURNAL_PEERS_ENABLED = bool(os.environ.get("MOONMCP_JOURNAL_PEERS", "").strip())
+JOURNAL_POLICIES = (
+    ToolPolicy("journal_sources", "reporting", aliases="источники журналов сводки",
+               read_only=True, accounting="local", compact=True, execution_control=True),
+    ToolPolicy("journal_check", "reporting", aliases="проверка журнала целостность полнота статистика",
+               read_only=True, accounting="unmetered", compact=True, execution_control=True),
+)
 
 _DECLARATIONS = (
     # setup
@@ -423,6 +433,7 @@ _DECLARATIONS = (
     ToolPolicy("waf_info", "knowledge", read_only=True, accounting="local", static_reference=True),
     ToolPolicy("identify_waf", "knowledge", accounting="local"),
     # reporting
+    *(JOURNAL_POLICIES if JOURNAL_PEERS_ENABLED else ()),
     ToolPolicy("add_finding", "reporting", accounting="local"),
     ToolPolicy("promote_lead", "reporting", accounting="local"),
     ToolPolicy("label_finding", "reporting", accounting="local"),

@@ -83,6 +83,9 @@ def _public_fields(event: str, fields: dict[str, Any]) -> dict[str, Any]:
         ("severity", {"critical", "high", "medium", "low", "info"}),
         ("format", {"json", "csv", "summary", "sarif"}),
         ("audience", {"internal", "share"}),
+        ("section", {"integrity", "completeness", "usage"}),
+        ("check_status", {"ok", "journal_quarantined", "journal_unavailable",
+                          "invalid_input", "journal_busy", "timeout"}),
     ):
         value = fields.get(key)
         if isinstance(value, str) and value in choices:
