@@ -107,6 +107,10 @@ class Row(Record):
 
 
 class Finding(Row):
+    cwe: str = ""
+    source_tool: str = ""
+    confidence: str = ""
+    confidence_reason: str = ""
     outcome: str
     review: Review
 

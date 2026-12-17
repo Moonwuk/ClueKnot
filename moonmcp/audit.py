@@ -6,6 +6,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import stat
 import sys
 import threading
@@ -70,6 +71,33 @@ def _env_bool(name: str, default: bool) -> bool:
     return default
 
 
+def _public_fields(event: str, fields: dict[str, Any]) -> dict[str, Any]:
+    """Closed event projection shared by stderr, memory and disk."""
+    from .registry import POLICIES
+
+    clean: dict[str, Any] = {key: value for key, value in fields.items()
+             if key in {"index", "count", "expected_count", "finding_id", "worker", "sequence"}
+             and type(value) is int and value >= 0}
+    for key, choices in (
+        ("decision", {"allow", "deny", "start", "write", "partial", "record", "export", "run"}),
+        ("severity", {"critical", "high", "medium", "low", "info"}),
+        ("format", {"json", "csv", "summary", "sarif"}),
+        ("audience", {"internal", "share"}),
+    ):
+        value = fields.get(key)
+        if isinstance(value, str) and value in choices:
+            clean[key] = value
+    if "tool" in fields:
+        name = fields["tool"]
+        clean["tool"] = name if isinstance(name, str) and name in POLICIES else "other"
+    if clean.get("decision") == "deny":
+        clean["reason"] = {"scope_check": "scope_denied", "ssrf_blocked": "address_denied",
+                           "intrusive_blocked": "policy_denied"}.get(event, "denied")
+    if fields.keys() - clean.keys():
+        clean.update(redacted=True, policy_version=1, withheld_fields=len(fields.keys() - clean.keys()))
+    return clean
+
+
 @dataclass
 class AuditLog:
     """Bounded memory plus rotating JSONL; persistence errors remain observable."""
@@ -128,11 +156,13 @@ class AuditLog:
         assert self.path is not None
         flags = (os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0)
                  | getattr(os, "O_NONBLOCK", 0))
+        if os.path.islink(self.path):
+            raise OSError("audit path must not be a symlink")
         with path_lock(self.path):
             fd = os.open(self.path, flags, 0o600)
             try:
                 info = os.fstat(fd)
-                if not stat.S_ISREG(info.st_mode):
+                if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
                     raise OSError("audit path must be a regular file")
                 if hasattr(os, "fchmod"):
                     os.fchmod(fd, 0o600)
@@ -141,7 +171,8 @@ class AuditLog:
                     fd = -1
                     self._rotate()
                     fd = os.open(self.path, flags, 0o600)
-                    if not stat.S_ISREG(os.fstat(fd).st_mode):
+                    info = os.fstat(fd)
+                    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
                         raise OSError("audit path must be a regular file")
                 with os.fdopen(fd, "ab") as stream:
                     fd = -1
@@ -162,23 +193,30 @@ class AuditLog:
             event_name = fields.pop("event", None)
         if not isinstance(event_name, str) or not event_name:
             raise ValueError("audit event must be a nonempty string")
+        if not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", event_name):
+            event_name = "other"
+        safe = _public_fields(event_name, fields)
         entry = {**fields, "ts": _now(), "event": event_name}
         line = (json.dumps(entry, ensure_ascii=False, separators=(",", ":"),
                            allow_nan=False) + "\n").encode("utf-8")
         if len(line) > min(self.max_bytes, _MAX_RECORD_BYTES):
             entry = {"ts": entry["ts"], "event": event_name[:16], "oversized": True,
                      "original_bytes": len(line), "sha256": hashlib.sha256(line).hexdigest()}
-            line = (json.dumps(entry, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
+            if safe.get("decision") == "deny":
+                entry.update(decision="deny", reason=safe["reason"], tool=safe.get("tool","other"))
+        else:
+            entry = {**safe, "ts": entry["ts"], "event": event_name}
+        line = (json.dumps(entry, separators=(",", ":")) + "\n").encode("utf-8")
         with self._lock:
             self._events.append(dict(entry))
             if self.path:
                 try:
                     self._append(line)
                 except OSError as exc:
-                    self._write_error = str(exc)
-                    get_logger().warning("audit write to %s failed: %s", self.path, exc)
-        get_logger().info("audit %s tool=%s target=%s decision=%s",
-                          event_name, fields.get("tool"), fields.get("target"), fields.get("decision"))
+                    self._write_error = type(exc).__name__
+                    get_logger().warning("audit write failed: %s", self._write_error)
+        get_logger().info("audit %s tool=%s decision=%s",
+                          event_name, safe.get("tool"), safe.get("decision"))
         return entry
 
     def recent(self, limit: int = 100) -> list[dict]:
@@ -193,7 +231,7 @@ class AuditLog:
             for entry in self._events:
                 counts[entry["event"]] = counts.get(entry["event"], 0) + 1
             return {"total": len(self._events), "by_event": counts,
-                    "persisted_to": self.path or None, "write_error": self._write_error,
+                    "persisted_to": "configured" if self.path else None, "write_error": self._write_error,
                     "retention": {"max_bytes": self.max_bytes, "backup_count": self.backup_count,
                                   "max_record_bytes": min(self.max_bytes, _MAX_RECORD_BYTES),
                                   "fsync": self.fsync}}

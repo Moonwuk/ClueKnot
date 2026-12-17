@@ -89,6 +89,9 @@ class AppContext:
 
 def build_context(settings: Settings | None = None) -> AppContext:
     settings = settings or load_settings()
+    if settings.state_dir and settings.state_dir != ":memory:":
+        from .persistence import check_journal_root
+        check_journal_root(settings.state_dir, prepare=True)
     setup_logging()
     scope = ScopeManager(enforce=settings.enforce_scope, block_private=settings.block_private)
     for entry in settings.scope:

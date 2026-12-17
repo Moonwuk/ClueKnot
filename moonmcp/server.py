@@ -4925,7 +4925,7 @@ async def run_scanner(tool: str, args: list[str], target: str | None = None) -> 
     for t in to_check:
         await _require_scope(t, tool="run_scanner")
     ctx.audit.record("external_tool", tool=tool, target=(target or ",".join(to_check)),
-                     decision="run", args=args[:20])
+                     decision="run")
     # Auto-inject bug-bounty header for tools that support custom headers.
     # nuclei: -H "X-BugBounty: value", httpx: -H, ffuf: -H, sqlmap: --header,
     # nikto: -header, wpscan: --headers "X-BugBounty: value"
@@ -5799,7 +5799,7 @@ async def detect_prompt_injection(target: str) -> dict:
     scan = scan_text(body)
     leads = scan.get("total_leads", 0)
     if leads:
-        ctx.audit.record("pi_scan", f"{r.status}; leads={leads}; severity={scan['severity']}")
+        ctx.audit.record("pi_scan", tool="detect_prompt_injection", count=leads)
     return {
         "requested_url": r.url if hasattr(r, "url") else url,
         "host": raw_host,

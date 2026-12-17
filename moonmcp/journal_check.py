@@ -92,6 +92,9 @@ def check_location(path: str) -> None:
 @contextmanager
 def journal_reader(folder: Path) -> Iterator[sqlite3.Connection]:
     """Never initialize stores or replay pending writes."""
+    from .persistence import check_journal_root
+
+    check_journal_root(str(folder))
     files = [folder / name for name in ("findings.db", "memory.db")]
     if (
         not folder.is_absolute()

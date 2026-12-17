@@ -61,6 +61,8 @@ def _default_state_dir() -> str:
     chosen, also sets MOONMCP_STATE_DIR in os.environ so downstream modules
     (MemoryStore.from_env, ProgramStore.from_env) pick it up automatically.
     """
+    from .persistence import check_directory_path
+
     env = os.environ.get("MOONMCP_STATE_DIR", "").strip()
     if "MOONMCP_EXPECTED_LOCATION_ID" in os.environ:
         from .journal_check import check_location
@@ -68,13 +70,15 @@ def _default_state_dir() -> str:
         os.environ["MOONMCP_STATE_DIR"] = env
         return env
     if env:
-        os.makedirs(env, exist_ok=True)
+        check_directory_path(env)
+        os.makedirs(env, mode=0o700, exist_ok=True)
         return env
     home = os.path.expanduser("~")
     if home and home != "~":
         d = os.path.join(home, ".hermes", "moonmcp_state")
         try:
-            os.makedirs(d, exist_ok=True)
+            check_directory_path(d)
+            os.makedirs(d, mode=0o700, exist_ok=True)
             # Set env so MemoryStore.from_env / ProgramStore.from_env see it
             os.environ["MOONMCP_STATE_DIR"] = d
             return d
@@ -175,3 +179,75 @@ def load_settings() -> Settings:
         screenshot_dir=os.environ.get("MOONMCP_SCREENSHOT_DIR", ""),
         state_dir=_default_state_dir(),
     )
+
+
+def validate_config() -> dict:
+    """Preflight settings without creating stores, resolving names or printing values."""
+    import math
+    from pathlib import Path
+
+    from .catalog import PROFILES
+    from .journal_check import check_location
+    from .persistence import check_directory_path, check_journal_root
+    from .registry import FAMILIES, POLICIES
+
+    errors: list[str] = []
+    warnings: list[str] = []
+    env = os.environ
+    for key in ("ENFORCE_SCOPE", "BLOCK_PRIVATE", "ALLOW_EXTERNAL_TOOLS", "ALLOW_INTRUSIVE",
+                "FOLLOW_REDIRECTS", "AUDIT_FSYNC", "COMPACT", "USAGE"):
+        field_name = "MOONMCP_" + key
+        raw = env.get(field_name)
+        if raw is None:
+            continue
+        if key == "USAGE":
+            valid = raw in ("0", "1")
+        elif key in ("COMPACT", "AUDIT_FSYNC"):
+            valid = raw.strip().lower() in {"yes","no","true","false","0","1","on","off"}
+        else:
+            valid = _env_bool(field_name, True) == _env_bool(field_name, False)
+        if not valid:
+            errors.append(field_name)
+    for key in ("TIMEOUT", "RATE_LIMIT", "MAX_CONCURRENCY", "MAX_REDIRECTS", "EXTERNAL_TIMEOUT",
+                "AUDIT_BACKUPS", "AUDIT_MAX_BYTES"):
+        field_name = "MOONMCP_" + key
+        if field_name not in env:
+            continue
+        try:
+            number = (float if key in ("TIMEOUT", "RATE_LIMIT", "EXTERNAL_TIMEOUT") else int)(env[field_name])
+            lower = {"MAX_REDIRECTS":0, "AUDIT_BACKUPS":0, "AUDIT_MAX_BYTES":512}.get(key)
+            if not math.isfinite(number) or (number <= 0 if lower is None else number < lower):
+                raise ValueError
+            if key == "AUDIT_BACKUPS" and number > 20:
+                raise ValueError
+        except (ValueError, OverflowError):
+            errors.append(field_name)
+    if env.get("MOONMCP_PROFILE","full").strip().lower() not in PROFILES:
+        errors.append("MOONMCP_PROFILE")
+    for option in ("MOONMCP_HIDE_TOOLS", "MOONMCP_EXPOSE_TOOLS"):
+        if any(name not in POLICIES and name not in FAMILIES for name in env.get(option, "").replace(",", " ").split()):
+            errors.append(option)
+    root = env.get("MOONMCP_STATE_DIR","").strip()
+    if not root and "MOONMCP_EXPECTED_LOCATION_ID" not in env and env.get("MOONMCP_USAGE") != "1":
+        warnings.append("implicit_state_directory")
+    else:
+        try:
+            if not os.path.isabs(root):
+                raise ValueError
+            check_location(root)
+            check_directory_path(root)
+            if Path(root).exists() or Path(root).is_symlink():
+                check_journal_root(root)
+                if Path(root).stat().st_mode & 0o077:
+                    warnings.append("journal_directory_permissions")
+                if any(p.exists() and p.stat().st_mode & 0o077 for p in
+                       (Path(root)/name for name in ("runs.db","memory.db","findings.db","usage.db"))):
+                    warnings.append("journal_file_permissions")
+            else:
+                warnings.append("new_journal")
+        except (ValueError, OSError):
+            errors.append("MOONMCP_STATE_DIR")
+    for key, default in [("ENFORCE_SCOPE",True),("BLOCK_PRIVATE",True),("ALLOW_INTRUSIVE",False)]:
+        if _env_bool("MOONMCP_"+key,default) != default:
+            warnings.append("MOONMCP_"+key)
+    return {"ok": not errors, "invalid": sorted(errors), "warnings": sorted(warnings)}
