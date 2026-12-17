@@ -8,12 +8,14 @@ validation and conversion take precedence over local record contracts.
 from __future__ import annotations
 
 import json
+import re
 import time
 from dataclasses import asdict
 from typing import Any
 
 from mcp.types import CallToolResult, TextContent, Tool, ToolAnnotations
 
+from .redaction import sensitive_field
 from .registry import policy
 from .report import contracts
 
@@ -69,9 +71,26 @@ class ArgumentError(ValueError):
 
 
 def validate_argument_names(tool: Any, arguments: dict[str, Any]) -> None:
-    unknown = set(arguments) - set(tool.parameters.get("properties", {}))
-    if unknown:
-        raise ArgumentError("unknown tool arguments: " + ", ".join(sorted(unknown)))
+    fields = tool.parameters.get("properties", {})
+    unknown = set(arguments) - set(fields)
+    if not unknown:
+        return
+    # Suggest a common typo only when the entire message can be generated from
+    # a short public schema key. Never interpolate arbitrary client keys or values.
+    if len(unknown) == 1:
+        for field in fields:
+            if sensitive_field(field) or not re.fullmatch(r"[a-z][a-z_]{1,23}", field):
+                continue
+            for i in range(len(field) - 1):
+                typo = field[:i] + field[i + 1] + field[i] + field[i + 2:]
+                if typo in unknown and not sensitive_field(typo):
+                    raise ArgumentError(f"Unknown argument '{typo}'. Did you mean '{field}'?")
+    raise ArgumentError("Unknown argument. Check the tool schema.")
+
+
+def rejection_detail(exc: ToolError) -> str:
+    """Only our schema-derived diagnostics are intended for the client."""
+    return str(exc.__cause__) if isinstance(exc.__cause__, ArgumentError) else "Tool call rejected."
 
 
 async def call_registered(server: Any, name: str, arguments: dict[str, Any], *,
@@ -121,10 +140,8 @@ def checked_result(tool: Any, result: Any) -> Any:
             model.validate_python(result, strict=True)
         else:
             convert_result(tool, result)
-    except ValueError as exc:
-        if _metadata(tool).output_schema is None:
-            return {"error": "output_validation_error", "detail": "Record does not match the output schema."}
-        return {"error": "output_validation_error", "detail": str(exc)}
+    except ValueError:
+        return {"error": "output_validation_error", "detail": "Record does not match the output schema."}
     return result
 
 
@@ -171,15 +188,15 @@ class MoonMCPFastMCP(FastMCP):
         tool = get_registered(self, name)
         if self.advertised_tools is not None and name not in self.advertised_tools:
             result = {"error": "tool_not_advertised",
-                      "detail": f"Tool {name!r} is not advertised; use the execution facade."}
+                      "detail": "Tool is not advertised."}
         elif tool is None:
-            result = {"error": "unknown_tool", "detail": f"Unknown tool: {name}"}
+            result = {"error": "unknown_tool", "detail": "Unknown tool."}
         else:
             try:
                 result = await call_registered(self, name, arguments, context=context if SDK2 else self.get_context())
             except ToolError as exc:
                 result = {"error": "invalid_input" if isinstance(exc.__cause__, (ValidationError, ArgumentError))
-                          else "internal_error", "detail": str(exc)}
+                          else "internal_error", "detail": rejection_detail(exc)}
 
         status = outcome(result)
         if isinstance(result, CallToolResult):
@@ -199,8 +216,8 @@ class MoonMCPFastMCP(FastMCP):
                     protocol = CallToolResult(content=converted[0], structuredContent=converted[1])
                 else:
                     protocol = CallToolResult(content=converted)
-            except (ValidationError, ValueError) as exc:
-                payload = {"error": "output_validation_error", "detail": str(exc)}
+            except (ValidationError, ValueError):
+                payload = {"error": "output_validation_error", "detail": "Invalid output schema."}
                 status = outcome(payload)
                 protocol = CallToolResult(
                     content=[TextContent(type="text", text=json.dumps(payload))],

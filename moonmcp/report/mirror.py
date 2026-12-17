@@ -36,11 +36,11 @@ def sync_finding(store: FindingsStore, memory: MemoryStore, finding: Finding,
                          created_at=finding.created_at, finding=finding)
         host = host_for(finding.target)
         if host:
-            memory.add_entity(kind="host", name=host, target=host, trust="curated")
+            memory.add_entity(kind="host", name=host, target=host, trust="untrusted")
             memory.add_relation(f"finding:{mid}", "affects", f"host:{host}", target=host)
             if "://" in finding.target:
                 path = urlsplit(finding.target).path or "/"
-                memory.add_entity(kind="endpoint", name=path, target=host, trust="curated")
+                memory.add_entity(kind="endpoint", name=path, target=host, trust="untrusted")
                 memory.add_relation(f"finding:{mid}", "on", f"endpoint:{path}", target=host)
         store.mirror_done(finding.id, mid)
         return mid

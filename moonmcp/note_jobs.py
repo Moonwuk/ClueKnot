@@ -60,7 +60,7 @@ def _source() -> Path:
 def _read(folder: Path, name: str) -> tuple[bytes, str]:
     if not note_sources.valid_name(name) or (folder / name).lstat().st_nlink != 1:
         raise ValueError("invalid note")
-    raw, _ = note_sources.read(folder, Path(name), LIMIT)
+    raw, _ = note_sources.read_note(folder, Path(name), LIMIT)
     if b"\0" in raw:
         raise ValueError("binary note")
     raw.decode("utf-8")
@@ -73,6 +73,7 @@ def _open(root: Path) -> sqlite3.Connection:
     check_location(str(root))
     persistence.check_directory_path(str(root))
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    persistence.check_journal_root(str(root))
     file = root / "note-jobs.db"
     with persistence.path_lock(file):
         for suffix in ("", "-journal", "-wal", "-shm"):

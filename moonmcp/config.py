@@ -114,10 +114,8 @@ class Settings:
     # --- Networking -------------------------------------------------------
     # Global default request timeout in seconds.
     timeout: float = 10.0
-    # Token-bucket rate limit: max outbound requests per second (0 = unlimited).
-    # Default 10 — the safe floor across targets.yaml RoE (konsolpro=5, tochka=10,
-    # gosuslugi=30). A run without the launcher must not exceed the lowest
-    # program's limit (audit 2026-07-27, debt #5).
+    # Environment-based launches keep the default bound for a legacy zero.
+    # Direct Python fixtures can still supply their own Settings object.
     rate_limit: float = 10.0
     # Max concurrent outbound connections.
     max_concurrency: int = 20
@@ -163,7 +161,7 @@ def load_settings() -> Settings:
         allow_intrusive=_env_bool("MOONMCP_ALLOW_INTRUSIVE", False),
         block_private=_env_bool("MOONMCP_BLOCK_PRIVATE", True),
         timeout=_env_float("MOONMCP_TIMEOUT", 10.0),
-        rate_limit=_env_float("MOONMCP_RATE_LIMIT", 10.0),
+        rate_limit=_env_float("MOONMCP_RATE_LIMIT", Settings.rate_limit) or Settings.rate_limit,
         max_concurrency=_env_int("MOONMCP_MAX_CONCURRENCY", 20),
         user_agent=os.environ.get(
             "MOONMCP_USER_AGENT",
@@ -188,7 +186,8 @@ def validate_config() -> dict:
 
     from .catalog import PROFILES
     from .journal_check import check_location
-    from .persistence import check_directory_path, check_journal_root
+    from .note_sources import note_pins
+    from .persistence import JOURNAL_FILES, check_directory_path, check_journal_root
     from .registry import FAMILIES, POLICIES
 
     errors: list[str] = []
@@ -215,6 +214,9 @@ def validate_config() -> dict:
             continue
         try:
             number = (float if key in ("TIMEOUT", "RATE_LIMIT", "EXTERNAL_TIMEOUT") else int)(env[field_name])
+            if key == "RATE_LIMIT" and number == 0:
+                warnings.append("default_rate_limit_applied")
+                continue
             lower = {"MAX_REDIRECTS":0, "AUDIT_BACKUPS":0, "AUDIT_MAX_BYTES":512}.get(key)
             if not math.isfinite(number) or (number <= 0 if lower is None else number < lower):
                 raise ValueError
@@ -234,9 +236,19 @@ def validate_config() -> dict:
             peer_plans(env["MOONMCP_JOURNAL_PEERS"].split())
         except ValueError:
             errors.append("MOONMCP_JOURNAL_PEERS")
+    try:
+        note_pins()
+    except ValueError:
+        errors.append("MOONMCP_NOTE_PINS")
+    strict = env.get("MOONMCP_STRICT_STATE", "0")
+    if strict not in ("0", "1") or (strict == "1" and os.name != "posix"):
+        errors.append("MOONMCP_STRICT_STATE")
     root = env.get("MOONMCP_STATE_DIR","").strip()
     if not root and "MOONMCP_EXPECTED_LOCATION_ID" not in env and env.get("MOONMCP_USAGE") != "1":
         warnings.append("implicit_state_directory")
+        root = os.path.expanduser("~/.hermes/moonmcp_state")
+    if not root or (strict == "1" and "implicit_state_directory" in warnings):
+        errors.append("MOONMCP_STATE_DIR")
     else:
         try:
             if not os.path.isabs(root):
@@ -248,7 +260,7 @@ def validate_config() -> dict:
                 if Path(root).stat().st_mode & 0o077:
                     warnings.append("journal_directory_permissions")
                 if any(p.exists() and p.stat().st_mode & 0o077 for p in
-                       (Path(root)/name for name in ("runs.db","memory.db","findings.db","usage.db"))):
+                       (Path(root)/name for name in JOURNAL_FILES)):
                     warnings.append("journal_file_permissions")
             else:
                 warnings.append("new_journal")

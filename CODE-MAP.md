@@ -13,6 +13,7 @@
 | `moonmcp` | [`main`](moonmcp/__main__.py) | Без подкоманды вызывает [`run`](moonmcp/server.py) и обслуживает MCP по stdio. `python -m moonmcp` приводит в тот же файл. Ветви CLI для списка и вызова используют реестр SDK. |
 | `moonmcp-journal` | [`main`](moonmcp/insights.py) | Ветви `export`, `serve`, `retention` и `federate`. Ветвь чтения сводок других процессов не открывает локальный журнал. |
 | `moonmcp-notes` | [`main`](moonmcp/note_jobs.py) | Команды владельца управляют локальной очередью. `work` обрабатывает готовые пакеты, `publish` обслуживает снимок завершённого пакета. |
+| `python -m moonmcp.safeguard` | [`main`](moonmcp/safeguard.py) | Локальные команды владельца для диагностики, холодного копирования, восстановления и сверки аудита. [Порядок работы](docs/SECURITY_ROADMAP.md) и [проверки](docs/SECURITY_INVARIANTS.md) |
 
 У `moonmcp-journal federate --section … --stdio` отдельный MCP-сервер. Его [`Federation`](moonmcp/reader_federation.py) объявляет только `summary_sources` и `summary_read`. Если в клиенте видно два инструмента вместо основного каталога, сначала проверьте, какую команду запускает клиент.
 

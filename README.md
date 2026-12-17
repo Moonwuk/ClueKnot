@@ -10,6 +10,10 @@ MoonMCP runs locally as a [Model Context Protocol](https://modelcontextprotocol.
 
 [Code map](CODE-MAP.md) · [Architecture V2](docs/ARCHITECTURE_V2.md) · [Python inventory](docs/CODE_INVENTORY.md) (in Russian)
 
+[Security roadmap and recovery](docs/SECURITY_ROADMAP.md) · [Incident response](SECURITY.md) (in Russian)
+
+Run `python -m moonmcp.safeguard status` in the server environment before connecting a client. Client-written memory is untrusted. Remove any `trust="curated"` argument from `memory_add`. Strict POSIX permissions and notebook version checks are opt-in.
+
 ## How it works
 
 Suppose your team shipped a new release. You ask your agent to compare the security settings of the last two versions.
@@ -338,7 +342,7 @@ Set these variables in the server process. Restart it after changing the configu
 | `MOONMCP_ENFORCE_SCOPE` | `1` | enforce active-tool scope checks |
 | `MOONMCP_BLOCK_PRIVATE` | `1` | block private/reserved destinations |
 | `MOONMCP_ALLOW_INTRUSIVE` | `0` | enable separately gated intrusive tools |
-| `MOONMCP_RATE_LIMIT` | `10` | requests per second through the shared HTTP client |
+| `MOONMCP_RATE_LIMIT` | `10` | requests per second through the shared HTTP client. Legacy `0` applies the default with a warning |
 | `MOONMCP_MAX_CONCURRENCY` | `20` | concurrent connections through the shared HTTP client |
 | `MOONMCP_TIMEOUT` | `10` | default request timeout in seconds |
 | `MOONMCP_ALLOW_EXTERNAL_TOOLS` | `1` | permit installed CLI integrations |

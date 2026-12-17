@@ -3712,7 +3712,7 @@ async def confirm_finding(target: str, payload: str, param: str | None = None,
                              type="confirmed", source="confirm_finding", created_at=ts)
         ctx.memory.add(kind="finding", title=ftitle, body="; ".join(verdict["signals"]),
                        target=normalize_target(url), severity=f.severity, source="confirm_finding",
-                       trust="curated", provenance="manual", tags="finding,confirmed", created_at=ts,
+                       trust="untrusted", provenance="inferred", tags="finding,confirmed", created_at=ts,
                        finding=f)
         out["recorded_finding_id"] = f.id
     return out
@@ -5286,7 +5286,7 @@ def _apply_tool_profile() -> None:
     all_names = set(sdk.registered_tools(mcp))
     if profile and profile.strip().lower() not in catalogmod.PROFILES:
         import sys
-        print(f"[moonmcp] unknown MOONMCP_PROFILE={profile!r}; known: "
+        print("[moonmcp] unknown MOONMCP_PROFILE; known: "
               f"{catalogmod.profile_names()} — FAILING CLOSED: only orientation "
               f"tools (server_status, tool_catalog, scope_list) are exposed. "
               f"Fix the profile name and restart.", file=sys.stderr)

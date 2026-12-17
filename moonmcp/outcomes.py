@@ -15,6 +15,7 @@ from typing import Any, Literal, cast
 
 from mcp.types import CallToolResult
 
+from .redaction import redact
 from .scope import ScopeError
 
 RESULT_META = "moonmcp.result"
@@ -182,16 +183,16 @@ def safe_tool(func: Callable[..., Awaitable[Any]]) -> Callable[..., Awaitable[An
         try:
             return await func(*args, **kwargs)
         except ScopeError as exc:
-            return {"error": "out_of_scope", "detail": str(exc),
+            return {"error": "out_of_scope", "detail": redact(str(exc)),
                     "hint": "Add the target to scope with scope_add, or check scope_list."}
         except ToolBlocked as exc:
-            return {"error": "disabled", "detail": str(exc)}
+            return {"error": "disabled", "detail": redact(str(exc))}
         except TimeoutError as exc:
-            return {"error": "timeout", "detail": str(exc), "retryable": False}
+            return {"error": "timeout", "detail": redact(str(exc)), "retryable": False}
         except ValueError as exc:
-            return {"error": getattr(exc, "code", "invalid_input"), "detail": str(exc)}
+            return {"error": getattr(exc, "code", "invalid_input"), "detail": redact(str(exc))}
         except Exception as exc:  # never surface an opaque crash to the MCP client
-            return {"error": "internal_error", "detail": f"{type(exc).__name__}: {exc}"}
+            return {"error": "internal_error", "detail": redact(f"{type(exc).__name__}: {exc}")}
     return wrapper
 
 

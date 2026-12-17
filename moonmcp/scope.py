@@ -454,7 +454,6 @@ def persisted_scope_path(state_dir: str | None) -> str | None:
 def save_persisted_scope(path: str | None, allow: list[str], deny: list[str]) -> bool:
     """Write the runtime allow/deny lists to *path*; best-effort (safe_tool)."""
     import json
-    import os
     from datetime import datetime, timezone
     if not path:
         return False
@@ -463,11 +462,9 @@ def save_persisted_scope(path: str | None, allow: list[str], deny: list[str]) ->
             {"allow": allow, "deny": deny, "savedAt": datetime.now(timezone.utc).isoformat()},
             indent=1,
         )
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        tmp = f"{path}.{os.getpid()}.tmp"
-        with open(tmp, "w", encoding="utf-8") as fh:
-            fh.write(data)
-        os.replace(tmp, path)
+        from .persistence import atomic_write
+
+        atomic_write(path, data.encode())
         return True
     except OSError:
         return False

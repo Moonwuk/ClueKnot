@@ -25,23 +25,25 @@ async def _session(state_dir, **configuration):
     async with stdio_client(params) as (reader, writer):
         async with ClientSession(reader, writer) as client:
             initialized = await client.initialize()
-            assert initialized.serverInfo.name == "moonmcp"
+            assert initialized.model_dump(by_alias=True)["serverInfo"]["name"] == "moonmcp"
             yield client
 
 
 async def _ok(client, _tool, **arguments):
     result = await client.call_tool(_tool, arguments)
-    assert result.isError is False, (_tool, result)
-    assert isinstance(result.structuredContent, dict), (_tool, result)
-    assert json.loads(result.content[0].text) == result.structuredContent
-    return result.structuredContent
+    wire = result.model_dump(by_alias=True)
+    assert wire["isError"] is False, (_tool, result)
+    assert isinstance(wire["structuredContent"], dict), (_tool, result)
+    assert json.loads(result.content[0].text) == wire["structuredContent"]
+    return wire["structuredContent"]
 
 
 async def _error(client, _tool, code=None, **arguments):
     result = await client.call_tool(_tool, arguments)
-    assert result.isError is True, (_tool, result)
+    wire = result.model_dump(by_alias=True)
+    assert wire["isError"] is True, (_tool, result)
     if code:
-        assert result.structuredContent["error"] == code, (_tool, result)
+        assert wire["structuredContent"]["error"] == code, (_tool, result)
     return result
 
 
@@ -56,7 +58,7 @@ def _observation(**extra):
 
 async def _inventory(client):
     listed = await client.list_tools()
-    assert listed.nextCursor is None
+    assert listed.model_dump(by_alias=True)["nextCursor"] is None
     names = {tool.name for tool in listed.tools}
     assert len(names) == len(listed.tools)
     schemas = [tool.model_dump(mode="json", by_alias=True, exclude_none=True) for tool in listed.tools]

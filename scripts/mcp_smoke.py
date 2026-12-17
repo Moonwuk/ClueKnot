@@ -53,6 +53,14 @@ async def smoke(workdir: Path) -> dict:
             assert len(names) == len(listed.tools), "duplicate tool names"
             assert field(listed, "nextCursor", "next_cursor") is None, "smoke must cover all advertised tools"
 
+            refused = await session.call_tool("memory_add", {
+                "kind": "note", "title": "Synthetic client proposal", "trust": "curated",
+            })
+            wire = refused.model_dump(by_alias=True)
+            assert wire["isError"] and wire["structuredContent"]["error"] == "invalid_input"
+            counts = await session.call_tool("memory_stats", {})
+            assert counts.model_dump(by_alias=True)["structuredContent"]["total"] == 0
+
             reference = await session.call_tool("injection_info", {"injection_class": "ssti"})
             assert field(reference, "isError", "is_error") is False, reference
             assert field(reference, "structuredContent", "structured_content") is not None

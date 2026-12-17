@@ -131,8 +131,9 @@ class ProgramStore:
                 "active": self._active,
                 "programs": [asdict(p) for p in self._programs.values()],
             }
-            with open(path, "w") as fh:
-                json.dump(payload, fh, indent=2)
+            from .persistence import atomic_write
+
+            atomic_write(path, json.dumps(payload, indent=2).encode())
         except OSError:
             pass
 

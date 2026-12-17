@@ -16,9 +16,16 @@ from datetime import datetime, timezone
 from typing import Any
 
 from .persistence import fsync_directory, path_lock
+from .redaction import redact
 
 _LOGGER_NAME = "moonmcp"
 _MAX_RECORD_BYTES = 65_536
+
+
+class _PrivateFormatter(logging.Formatter):
+    def format(self, record: logging.LogRecord) -> str:
+        # Redact after interpolation, including any exception detail.
+        return redact(super().format(record))
 
 
 def get_logger() -> logging.Logger:
@@ -42,7 +49,7 @@ def setup_logging(level: str | None = None) -> logging.Logger:
             except (OSError, ValueError):
                 # A previous test/client capture stream may already be closed.
                 managed_handler.stream = sys.stderr
-            managed_handler.setFormatter(logging.Formatter(
+            managed_handler.setFormatter(_PrivateFormatter(
                 "%(asctime)s moonmcp[%(levelname)s] %(message)s"))
     lvl = (level or os.environ.get("MOONMCP_LOG_LEVEL", "WARNING")).upper()
     logger.setLevel(getattr(logging, lvl, logging.WARNING))

@@ -233,7 +233,8 @@ def note_version(ref: str) -> str | None:
     if folder is None:
         return None
     try:
-        raw, _ = note_sources.read(folder, Path(file), _MAX_FILE_BYTES)
+        read = note_sources.read_note if source == "obsidian" else note_sources.read
+        raw, _ = read(folder, Path(file), _MAX_FILE_BYTES)
         if b"\0" in raw or line > len(raw.decode("utf-8").splitlines()):
             return None
         return hashlib.sha256(raw).hexdigest()
@@ -258,7 +259,8 @@ def _grep_kb(source_dir: Path, keyword: str,
         if source == "obsidian" and not note_sources.valid_name(relative.as_posix()):
             continue
         try:
-            raw, mtime = note_sources.read(source_dir, relative, max_file_bytes)
+            read = note_sources.read_note if source == "obsidian" else note_sources.read
+            raw, mtime = read(source_dir, relative, max_file_bytes)
         except OSError:
             skipped += 1
             continue
