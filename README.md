@@ -6,7 +6,7 @@
 
 MoonMCP runs locally as a [Model Context Protocol](https://modelcontextprotocol.io/) (MCP) server. Connect it to Hermes, OpenCode or another MCP client and choose your model in the client. You can also call individual tools from the command line without a model.
 
-[Capabilities](#what-it-provides) · [Quick start](#quick-start) · [Client setup](#mcp-client-configuration) · [Journal](#bookmarking-saved-work) · [Report review](#reviewing-saved-records) · [Configuration](#configuration) · [Documentation](#documentation)
+[How it works](#how-it-works) · [Tools](#tool-surface) · [Quick start](#quick-start) · [Client setup](#mcp-client-configuration) · [Journal](#bookmarking-saved-work) · [Report review](#reviewing-saved-records) · [Configuration](#configuration) · [Documentation](#documentation)
 
 ## How it works
 
@@ -19,21 +19,54 @@ Suppose your team shipped a new release. You ask your agent to compare the secur
 
 An agent in another session can retrieve the saved flag, supporting material and decision history by opening the same project journal. Chat history stays with the client.
 
-## What it provides
+<a id="what-it-provides"></a>
 
-| Task | What the agent gets through MoonMCP |
-| --- | --- |
-| In-scope reconnaissance | Public sources, domain information, DNS, HTTP and TLS data, page inventories and API descriptions. |
-| Web application and API testing | Checks for configuration, authentication, access control and browser behaviour. Individual results still need verification. |
-| Source code review | Local, rule-based checks with the file, line and code excerpt for manual review. |
-| Hypothesis review | Flags on specific locations, supporting and conflicting evidence, references and a separate decision on each finding. |
-| Reference lookup | Built-in catalogs, search over configured Markdown notes and local CVE data, and export to Obsidian. |
-| Task coordination | Task dependencies, request accounting for supported tools, saved results and resumable assessments. |
-| Reporting | Duplicate grouping, CVSS scoring, review history and JSON, CSV or SARIF exports. |
+## Tool surface
 
-**Who drives the assessment?** The model in your client chooses the next action. MoonMCP executes tool calls, applies the configured scope to active checks and keeps the records the agent saves. You verify the evidence and decide what to submit to a bug bounty program.
+**236 tools in 12 families** in the full profile at commit `b5481bb`. The table follows the [registry](moonmcp/registry.py), sorted by tool count. It shows representative examples. Some tools perform multiple checks, while others help the agent search, save and review results.
 
-Many checks run in Python without external scanners. The installation requires the MCP SDK and `defusedxml`. Some capabilities also need a browser, external utilities or access to a data provider. Use `tool_catalog` in your client or `moonmcp tools` in a shell to see the tools in your installation. Check `server_status` for the current profile and detected dependencies.
+| Family and identifier | Tools | Purpose and examples |
+| --- | ---: | --- |
+| Web applications and APIs (`light_active`) | 51 | DNS, TLS, HTTP headers, pages and API schemas. `analyze_headers`, `tls_inspect` |
+| Setup and controls (`setup`) | 29 | Program profiles, scope, tool discovery, audit log and local source checks. `server_status`, `scope_list`, `tool_search`, `sast_scan` |
+| Assessment coordination (`orchestration`) | 24 | Tasks, dependencies, budgets, saved artifacts and resuming work. `run_status`, `run_brief`, `run_artifacts` |
+| Knowledge and review (`knowledge`) | 23 | Root causes, reference material, duplicate grouping and report drafts. `rootcause_info`, `report_reference`, `deduplicate_findings` |
+| Checks requiring extra authorization (`intrusive`) | 23 | Active web tests that can affect the system. Disabled by default. |
+| Public sources (`passive_osint`) | 17 | Third-party catalogs, archives and CVE databases. These tools can contact external services. `web_search`, `cve_lookup` |
+| Memory and hypotheses (`memory`) | 17 | Notes, relationships, flags and evidence for or against a hypothesis. `memory_search`, `memory_graph`, `flag_record`, `hypothesis_get` |
+| HTTP traffic review (`intercept`) | 14 | Exchange history, response comparisons and evaluation of observations. `http_history`, `confirm_finding` |
+| Findings and reports (`reporting`) | 14 | Release changes, decisions, CVSS, Strix and SARIF summaries, exports. `surface_diff`, `finding_history`, `cvss_score`, `export_findings` |
+| Local project data (`pipeline`) | 13 | Task queue, knowledge bases, report collections and Markdown notes. `list_queue`, `search_knowledge_base`, `search_datasets` |
+| Infrastructure (`infra`) | 8 | Variations in DNS, TLS and HTTP behaviour. `tls_behavior`, `http_behavior` |
+| External utilities (`external`) | 3 | Installed utility detection and coverage information. `external_tools`, `scan_coverage` |
+
+Use `tool_catalog` for the complete list in your installation. Pass an identifier from the table to inspect one family, for example `tool_catalog(family="memory")`. Clients can also use two other MCP features.
+
+- **10 prompts** give the agent guidance. For example, `review_saved_report` outlines a review of a saved draft.
+- **12 resources** expose data for reading. For example, `moonmcp://scope` shows the assessment scope and `findings://current` lists saved findings.
+
+### Built-in features and optional components
+
+- **Core checks** run in Python. The package requires the MCP SDK and `defusedxml`. Some browser features also need Playwright and Chromium.
+- **External utilities** are installed separately. The [utility registry](moonmcp/external/cli.py) lists 57 programs, including `httpx`, `nmap`, `nuclei` and `sslyze`. This is a separate inventory. The three tools in the `external` family connect MoonMCP to installed utilities.
+- **Memory and reference sources** serve different purposes. An agent retrieves previous project observations from memory and checks them against built-in catalogs, configured notes and CVE data. The built-in graph records relationships between entries. Graphify can produce a separate snapshot of notes.
+
+### How a tool call is processed
+
+```text
+You → agent in Hermes or OpenCode
+              ⇅ MCP over stdio
+           MoonMCP ← command line
+              ├── catalog and access rules
+              ├── built-in functions and external utilities
+              └── project journal and saved artifacts
+```
+
+1. **Selection.** The client receives tool names and argument schemas. The agent picks the next action. `tool_search` ranks candidates without invoking them.
+2. **Authorization.** The server checks arguments and applies scope and exclusions to active checks. The shared HTTP client enforces rate and concurrency limits.
+3. **Execution.** The agent receives data and execution status. A `completed` status means the tool finished. Confirming a vulnerability still requires a separate evaluation of the evidence.
+4. **Persistence.** In a managed assessment, `run_execute` associates a supported call with a run or task and accounts for its budget. Direct calls store data according to each tool's contract. For example, `surface_diff` updates the comparison baseline. The agent explicitly saves notes and flags.
+5. **Handoff and reporting.** The next agent can read the brief and flags, compare evidence, update a hypothesis and prepare a report. A person reviews the evidence and decides what to submit.
 
 > **Authorized use only.** Stay within the owner's permission and the program rules. Remove sensitive data before sharing a report.
 
@@ -66,7 +99,7 @@ Here are the two header lists from the example above. The commands work entirely
 )
 ```
 
-The first `surface_diff` call saves the baseline. A second process reads it, returns `"removed": ["Content-Security-Policy"]` and stores the latest list for the next comparison. The `list_findings` response still shows zero under `summary.total`. Run the entire block again for a fresh journal. Its temporary path is printed at the start.
+The first `surface_diff` call saves the baseline. A second process reads it, returns `"removed": ["Content-Security-Policy"]` and stores the latest list for the next comparison. The `list_findings` response still shows zero under `summary.total`. Run the entire block again for a fresh journal. Its temporary path is printed at the start. To see the same data in your client, set `MOONMCP_STATE_DIR` to that path.
 
 ### MCP client configuration
 
@@ -100,7 +133,7 @@ In a new session, ask the agent to retrieve the flags for project `demo` and exp
 2. Try `tool_search` with “find my saved notes” or “найди мои заметки” to locate `memory_search`.
 3. Check arguments and prerequisites with `tool_describe`.
 
-On build `0.2.0rc2` (commit `b5481bb`), the `full` profile advertised 236 tools, or 27 with compact mode enabled. These totals include catalog search, task management and record keeping. Individual checks depend on configuration and installed components.
+On the tested `0.2.0rc2` build, the `full` profile advertised 236 tools, or 27 with compact mode enabled. Individual checks depend on configuration and installed components.
 
 For client-specific syntax, see the notebook examples for [Hermes](examples/notes/hermes.yaml) and [OpenCode](examples/notes/opencode.json). These examples use a narrower list of tools. Copy only the services you need. See also the [Claude Desktop example](examples/claude_desktop_config.json).
 
