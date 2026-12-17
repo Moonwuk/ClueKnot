@@ -9,8 +9,11 @@ false-positive rate down.  Findings are redacted before they leave the process.
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import hmac
 import math
 import re
+import secrets
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
@@ -103,11 +106,12 @@ def _shannon_entropy(s: str) -> float:
     return -sum((c / n) * math.log2(c / n) for c in counts.values())
 
 
+# Ephemeral key prevents offline guessing and correlation across server restarts.
+_FINGERPRINT_KEY = secrets.token_bytes(32)
+
+
 def _redact(value: str) -> str:
-    value = value.strip()
-    if len(value) <= 8:
-        return value[0] + "***"
-    return f"{value[:4]}…{value[-4:]} ({len(value)} chars)"
+    return hmac.new(_FINGERPRINT_KEY, value.encode("utf-8", "replace"), hashlib.sha256).hexdigest()[:24]
 
 
 def _looks_placeholder(value: str) -> bool:
@@ -144,6 +148,8 @@ class SecretHit:
     redacted: str
     context: str
     source: str = ""
+    length: int = 0
+    offset: int = 0
 
 
 @dataclass
@@ -181,17 +187,11 @@ def scan_text(text: str, source: str = "") -> list[SecretHit]:
             if key in seen:
                 continue
             seen.add(key)
-            start = max(0, m.start() - 25)
-            ctx = text[start:m.start() + len(m.group(0)) + 15].replace("\n", " ").strip()
-            # The context window spans the full match, so it used to carry the secret
-            # in CLEARTEXT — defeating the module's own "redacted before it leaves the
-            # process" contract (the value then flowed into the LLM context, audit log,
-            # exported reports and the shared memory hub). Mask the captured value
-            # inside the window before returning, keeping the surrounding context
-            # (e.g. `api_key="…"`) useful.
-            ctx = ctx.replace(value, _redact(value))
+            # Use constant labels only. Adjacent text and the URL can contain other secrets.
+            label = "api_key" if name == "Generic Secret Assignment" else "token"
             hits.append(SecretHit(type=name, fp_risk=risk, redacted=_redact(value),
-                                  context=ctx[:120], source=source))
+                                  context=label, source=_redact(source) if source else "",
+                                  length=len(value), offset=m.start(grp)))
     return hits
 
 
@@ -208,10 +208,10 @@ async def scan_secrets(
     scan = SecretScan()
     page = await client.fetch(url, follow_redirects=True, timeout=12.0, scope_check=scope_check)
     if page.status is None:
-        scan.errors[url] = page.error or "unreachable"
+        scan.errors[_redact(url)] = "unreachable"
         return scan
     html = page.text(limit=500_000)
-    scan.scanned_sources.append(page.final_url or url)
+    scan.scanned_sources.append(_redact(page.final_url or url))
     # Run the regex scan off the event loop — a large attacker-controlled body must
     # never block every other concurrent MCP tool sharing this process.
     scan.hits.extend(await asyncio.to_thread(scan_text, html, page.final_url or url))
@@ -229,6 +229,6 @@ async def scan_secrets(
             jr = await client.fetch(jurl, follow_redirects=True, timeout=12.0, scope_check=scope_check)
             if jr.status is None or not jr.body:
                 continue
-            scan.scanned_sources.append(jurl)
+            scan.scanned_sources.append(_redact(jurl))
             scan.hits.extend(await asyncio.to_thread(scan_text, jr.text(limit=800_000), jurl))
     return scan

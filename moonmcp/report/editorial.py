@@ -101,6 +101,9 @@ def assess_editorial(row: dict, project: str, *, local: bool = False) -> None:
             row["severity"], row["outcome"], review["decision_id"], group,
             sorted(flags, key=lambda f: f["id"]), review.get("other_project_dependency", False),
         ])
+        claims = [row.get(k, "") for k in ("cwe", "confidence", "confidence_reason", "source_tool")]
+        if any(claims):
+            basis = fingerprint([basis, claims])
         if versions:
             basis = fingerprint([basis, versions])
     status = "pending"

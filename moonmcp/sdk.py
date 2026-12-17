@@ -1,4 +1,4 @@
-"""The single compatibility boundary for the supported MCP 1.x SDK.
+"""The single compatibility boundary for the supported MCP SDK lines.
 
 Application modules use these functions rather than SDK private managers or
 function metadata. Filtering uses the SDK's public remove_tool API. Native
@@ -8,15 +8,23 @@ validation and conversion take precedence over local record contracts.
 from __future__ import annotations
 
 import json
+import time
 from dataclasses import asdict
 from typing import Any
 
-from mcp.server.fastmcp import FastMCP
-from mcp.server.fastmcp.exceptions import ToolError
 from mcp.types import CallToolResult, TextContent, Tool, ToolAnnotations
 
 from .registry import policy
 from .report import contracts
+
+SDK2 = "is_error" in CallToolResult.model_fields
+if SDK2:
+    from mcp.server.mcpserver import MCPServer as FastMCP
+    from mcp.server.mcpserver.context import Context as SDKContext
+    from mcp.server.mcpserver.exceptions import ToolError as ToolError
+else:
+    from mcp.server.fastmcp import FastMCP
+    from mcp.server.fastmcp.exceptions import ToolError as ToolError
 
 
 def _local(tool: Any) -> bool:
@@ -27,7 +35,7 @@ def _local(tool: Any) -> bool:
 def _manager(server: Any) -> Any:
     manager = getattr(server, "_tool_manager", None)
     if manager is None:
-        raise RuntimeError("Unsupported MCP SDK: missing tool manager; MoonMCP requires mcp>=1.30,<2")
+        raise RuntimeError("Unsupported MCP SDK: missing tool manager")
     return manager
 
 
@@ -75,6 +83,8 @@ async def call_registered(server: Any, name: str, arguments: dict[str, Any], *,
             validate_argument_names(tool, arguments)
         except ArgumentError as exc:
             raise ToolError(str(exc)) from exc
+    if SDK2 and context is None:
+        context = SDKContext(mcp_server=server)
     result = await _manager(server).call_tool(name, arguments, context=context, convert_result=False)
     return checked_result(tool, result)
 
@@ -123,7 +133,8 @@ def requires_context(tool: Any) -> bool:
 
 
 def set_server_version(server: Any, version: str) -> None:
-    server._mcp_server.version = version
+    lowlevel = server._lowlevel_server if SDK2 else server._mcp_server
+    lowlevel.version = version
 
 
 class MoonMCPFastMCP(FastMCP):
@@ -140,7 +151,7 @@ class MoonMCPFastMCP(FastMCP):
                 continue
             registered = get_registered(self, tool.name)
             if _local(registered):
-                updates: dict[str, Any] = {"outputSchema": output_schema(registered)}
+                updates: dict[str, Any] = {"output_schema" if SDK2 else "outputSchema": output_schema(registered)}
                 rule = policy(tool.name)
                 if (tool.annotations is None and rule.read_hint
                         and rule.read_only and rule.accounting == "local"):
@@ -150,11 +161,13 @@ class MoonMCPFastMCP(FastMCP):
             advertised.append(tool)
         return advertised
 
-    async def call_tool(self, name: str, arguments: dict[str, Any]) -> Any:
+    async def call_tool(self, name: str, arguments: dict[str, Any], context: Any = None) -> Any:
         from pydantic import ValidationError
 
+        from . import usage
         from .outcomes import RESULT_META, outcome
 
+        started = time.monotonic()
         tool = get_registered(self, name)
         if self.advertised_tools is not None and name not in self.advertised_tools:
             result = {"error": "tool_not_advertised",
@@ -163,7 +176,7 @@ class MoonMCPFastMCP(FastMCP):
             result = {"error": "unknown_tool", "detail": f"Unknown tool: {name}"}
         else:
             try:
-                result = await call_registered(self, name, arguments, context=self.get_context())
+                result = await call_registered(self, name, arguments, context=context if SDK2 else self.get_context())
             except ToolError as exc:
                 result = {"error": "invalid_input" if isinstance(exc.__cause__, (ValidationError, ArgumentError))
                           else "internal_error", "detail": str(exc)}
@@ -199,5 +212,6 @@ class MoonMCPFastMCP(FastMCP):
         if status.error:
             metadata["moonmcp.outcome"] = asdict(status.error)
         protocol.meta = metadata
-        protocol.isError = not status.ok
+        protocol = protocol.model_copy(update={"is_error" if SDK2 else "isError": not status.ok})
+        usage.record(name, status.ok, started)
         return protocol

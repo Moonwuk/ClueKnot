@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import re
 import sqlite3
 import threading
 from collections.abc import Callable, Iterator, Sequence
@@ -52,6 +53,14 @@ class Finding:
     created_at: str = ""
     outcome: str = ""  # set by label_finding once triaged (see OUTCOMES)
     run_id: str = ""  # empty for historical/unassociated findings
+    cwe: str = ""
+    confidence: str = ""
+    confidence_reason: str = ""
+    source_tool: str = ""  # attribution supplied by the reporter, not an execution receipt
+
+
+class StaleDecisionError(ValueError):
+    """The supplied decision reference no longer identifies the current verdict."""
 
 
 class FindingsStore:
@@ -86,6 +95,9 @@ class FindingsStore:
         with self._db:
             self._db.execute("BEGIN IMMEDIATE")
             columns = {row[1] for row in self._db.execute("PRAGMA table_info(findings)")}
+            for field in ("cwe", "confidence", "confidence_reason", "source_tool"):
+                if field not in columns:
+                    self._db.execute(f"ALTER TABLE findings ADD COLUMN {field} TEXT NOT NULL DEFAULT ''")
             if "run_id" not in columns:
                 self._db.execute("ALTER TABLE findings ADD COLUMN run_id TEXT NOT NULL DEFAULT ''")
             self._db.execute("CREATE INDEX IF NOT EXISTS idx_findings_run ON findings(run_id,id)")
@@ -126,7 +138,8 @@ class FindingsStore:
 
     def add(self, *, target: str, severity: str, title: str, type: str = "manual",
             detail: str = "", evidence: str = "", source: str = "", created_at: str = "",
-            run_id: str | None = None, mirror: bool = False, idempotency_key: str = "") -> Finding:
+            run_id: str | None = None, mirror: bool = False, idempotency_key: str = "",
+            cwe: str = "", confidence: str = "", confidence_reason: str = "", source_tool: str = "") -> Finding:
         """Record evidence, inferring run association only when not explicitly supplied."""
         if run_id is None:
             run_id = self.run_id_provider() if self.run_id_provider is not None else ""
@@ -139,11 +152,23 @@ class FindingsStore:
             sev = "info"
         if len(idempotency_key) > 200 or (idempotency_key and not idempotency_key.strip()):
             raise ValueError("use a nonblank idempotency key of at most 200 characters")
+        cwe = cwe.strip().upper()
+        if cwe and not re.fullmatch(r"CWE-[1-9][0-9]{0,5}", cwe):
+            raise ValueError("invalid CWE identifier")
+        confidence_reason = confidence_reason.strip()
+        if confidence not in ("", "low", "medium", "high") or len(confidence_reason) > 1000:
+            raise ValueError("invalid confidence or reason")
+        if bool(confidence) != bool(confidence_reason):
+            raise ValueError("supply confidence and its reason together")
+        if source_tool and not re.fullmatch(r"[a-zA-Z0-9_.-]{1,80}", source_tool):
+            raise ValueError("invalid source tool label")
+        extra = (cwe, confidence, confidence_reason, source_tool)
         values = (target, sev, title, type, detail, evidence, source, run_id)
         with self._lock, self._db:
             self._db.execute("BEGIN IMMEDIATE")
             if mirror:
-                payload = hashlib.sha256(json.dumps(values).encode()).hexdigest()
+                # Keep retries against legacy records stable when no metadata was supplied.
+                payload = hashlib.sha256(json.dumps((*values, *extra) if any(extra) else values).encode()).hexdigest()
                 key = (hashlib.sha256(json.dumps([run_id, idempotency_key]).encode()).hexdigest()
                        if idempotency_key else None)
                 previous = self._db.execute("""
@@ -157,12 +182,14 @@ class FindingsStore:
                     assert existing is not None
                     return existing
             cur = self._db.execute(
-                """INSERT INTO findings(target,severity,title,type,detail,evidence,source,run_id,created_at)
-                   VALUES(?,?,?,?,?,?,?,?,?)""", (*values, created_at))
+                """INSERT INTO findings(target,severity,title,type,detail,evidence,source,run_id,created_at,
+                   cwe,confidence,confidence_reason,source_tool)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""", (*values, created_at, *extra))
             assert cur.lastrowid is not None
             finding = Finding(id=int(cur.lastrowid), target=target, severity=sev, title=title,
                               type=type, detail=detail, evidence=evidence, source=source,
-                              created_at=created_at, run_id=run_id)
+                              created_at=created_at, run_id=run_id, cwe=cwe, confidence=confidence,
+                              confidence_reason=confidence_reason, source_tool=source_tool)
             if mirror:
                 self._db.execute("""INSERT INTO finding_mirrors(finding_id,request_hash,payload_hash)
                     VALUES(?,?,?)""", (finding.id, key, payload))
@@ -199,7 +226,7 @@ class FindingsStore:
                              (memory_id, finding_id))
 
     def set_outcome(self, finding_id: int, outcome: str, *, actor: str = "",
-                    reason: str = "") -> Finding | None:
+                    reason: str = "", expected_decision_id: int | None = None) -> Finding | None:
         """Record a transition atomically. An identical retry is a no-op."""
         oc = str(outcome).strip().lower()
         if oc not in OUTCOMES:
@@ -212,6 +239,11 @@ class FindingsStore:
             finding = self.get(finding_id)
             if finding is None:
                 return None
+            if expected_decision_id is not None:
+                current = self._db.execute("""SELECT COALESCE(MAX(id),0) FROM finding_decisions
+                    WHERE finding_id=?""", (finding_id,)).fetchone()[0]
+                if type(expected_decision_id) is not int or current != expected_decision_id:
+                    raise StaleDecisionError("stale decision, refresh finding_history before updating")
             # A verdict always applies to the original row, never to a grouped preview.
             self._db.execute("DELETE FROM archived_drafts WHERE finding_id=? OR grouped_under=?",
                              (finding_id, finding_id))
@@ -230,7 +262,7 @@ class FindingsStore:
             return finding
 
     def history(self, finding_id: int, *, before_id: int | None = None,
-                limit: int = 20) -> dict:
+                limit: int = 20, current_only: bool = False) -> dict:
         """Read one verdict timeline. Never infer earlier decisions from flag reviews."""
         if not 1 <= limit <= 100 or (before_id is not None and not 0 < before_id < 2**63):
             raise ValueError("use limit 1..100 and a positive decision ID")
@@ -239,6 +271,13 @@ class FindingsStore:
             finding = self.get(finding_id)
             if finding is None:
                 return {"error": "not_found", "finding_id": finding_id}
+            if current_only:
+                if before_id is not None:
+                    return {"error": "invalid_input", "detail": "current_only cannot use a cursor"}
+                latest = self._db.execute("""SELECT COALESCE(MAX(id),0) FROM finding_decisions
+                    WHERE finding_id=?""", (finding_id,)).fetchone()[0]
+                return {"finding_id": finding_id, "decision_id": latest,
+                        "outcome": finding.outcome if finding.outcome in OUTCOMES else ""}
             rows = self._db.execute("""SELECT id,previous,outcome,changed_at,actor,reason
                 FROM finding_decisions WHERE finding_id=? AND id<?
                 ORDER BY id DESC LIMIT ?""", (finding_id, before_id or 2**63 - 1, limit + 1)).fetchall()
@@ -349,6 +388,7 @@ class FindingsStore:
                     continue
                 first = group[0]
                 if any(f.run_id or f.outcome or f.source == "manual" or f.id in reserved
+                       or f.cwe or f.source_tool or f.confidence
                        or (f.severity, f.detail, f.target) != (first.severity, first.detail, first.target)
                        for f in group):
                     skipped += 1
