@@ -190,6 +190,8 @@ aliases with `journal_sources` and call `journal_check` for integrity, field
 completeness or usage. Both tools stay out of the default catalog. See the
 [Russian operator guide, limits and reproducible checks](docs/JOURNAL_PRIVACY.md).
 
+To manage independent local MCP clients, use [`moonmcp-journal serve --agents`](docs/JOURNAL_PRIVACY.md#agent-access). The owner can grant specific checks, cap reads, pause, resume or revoke a reader from the terminal. Only aggregate checks are available. These controls apply to this snapshot service and leave the clients' own processes running.
+
 ### Editable Markdown notes
 
 Set `MOONMCP_NOTES_DIR` to a dedicated absolute folder of shareable notes.

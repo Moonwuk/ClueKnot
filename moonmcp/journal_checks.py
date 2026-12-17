@@ -9,8 +9,8 @@ Section = Literal["integrity", "completeness", "usage"]
 SECTIONS = get_args(Section)
 
 
-def catalog() -> dict:
-    """Both ends use this closed descriptor. Never import descriptions from a peer."""
+def catalog(sections: tuple[str, ...] = SECTIONS) -> dict:
+    """Return a fresh local descriptor limited to the reader’s sections."""
     return {
         "tools": [
             {
@@ -18,7 +18,7 @@ def catalog() -> dict:
                 "description": "Check integrity, field completeness or usage on the published journal snapshot.",
                 "inputSchema": {
                     "type": "object",
-                    "properties": {"section": {"type": "string", "enum": list(SECTIONS)}},
+                    "properties": {"section": {"type": "string", "enum": list(sections)}},
                     "required": ["section"],
                     "additionalProperties": False,
                 },
@@ -76,9 +76,8 @@ def calculate(data: dict, section: str) -> dict:
     }
 
 
-def tool_result(data: dict, params: dict) -> dict:
+def request_section(params: dict) -> str:
     """Only the fixed section enum reaches the calculation."""
-    from .report_transport import encode
 
     args = params.get("arguments")
     if (
@@ -89,7 +88,16 @@ def tool_result(data: dict, params: dict) -> dict:
         or args["section"] not in SECTIONS
     ):
         raise ValueError("invalid journal check")
-    value = calculate(data, args["section"])
+    return args["section"]
+
+
+def tool_result(data: dict, section: str, *, restricted: bool = False) -> dict:
+    from .report_transport import encode
+
+    value = calculate(data, section)
+    if restricted:
+        # Even the full snapshot fingerprint can reveal changes in hidden sections.
+        del value["snapshot_sha256"]
     return {
         "content": [{"type": "text", "text": encode(value).decode()}],
         "structuredContent": value,
