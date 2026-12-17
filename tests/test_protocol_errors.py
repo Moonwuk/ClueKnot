@@ -38,13 +38,15 @@ async def test_adapter_preserves_payload_and_negative_verdict():
     original = await bad()
     assert isinstance(original, dict)
     result = await mcp.call_tool("bad", {})
-    assert isinstance(result, CallToolResult) and result.isError
-    assert result.structuredContent == original
+    assert isinstance(result, CallToolResult)
+    wire = result.model_dump(by_alias=True)
+    assert wire["isError"]
+    assert wire["structuredContent"] == original
     assert json.loads(result.content[0].text) == original
     assert result.meta["moonmcp.outcome"]["code"] == "invalid_input"
-    negative_result = await mcp.call_tool("negative", {})
-    assert not negative_result.isError
-    assert negative_result.structuredContent == await negative()
+    negative_result = (await mcp.call_tool("negative", {})).model_dump(by_alias=True)
+    assert not negative_result["isError"]
+    assert negative_result["structuredContent"] == await negative()
 
 
 async def test_compact_filter_keeps_hidden_tool_out_of_direct_protocol():
@@ -60,11 +62,11 @@ async def test_compact_filter_keeps_hidden_tool_out_of_direct_protocol():
 
     mcp.advertised_tools = {"facade"}
     assert [t.name for t in await mcp.list_tools()] == ["facade"]
-    blocked = await mcp.call_tool("direct", {})
-    assert blocked.isError
-    assert blocked.structuredContent["error"] == "tool_not_advertised"
+    blocked = (await mcp.call_tool("direct", {})).model_dump(by_alias=True)
+    assert blocked["isError"]
+    assert blocked["structuredContent"]["error"] == "tool_not_advertised"
     assert mcp._tool_manager.get_tool("direct") is not None
-    assert not (await mcp.call_tool("facade", {})).isError
+    assert not (await mcp.call_tool("facade", {})).model_dump(by_alias=True)["isError"]
 
 
 def test_cli_application_failure_is_nonzero_and_keeps_json(capsys, monkeypatch, tmp_path):
@@ -96,14 +98,17 @@ async def test_real_stdio_execution_errors_and_structured_content(tmp_path):
             async with ClientSession(reader, writer) as session:
                 await session.initialize()
                 result = await session.call_tool("run_status", {"run_id": "does-not-exist"})
-                assert result.isError is True
-                assert result.structuredContent["error"] == "invalid_input"
-                assert json.loads(result.content[0].text) == result.structuredContent
+                wire = result.model_dump(by_alias=True)
+                assert wire["isError"] is True
+                assert wire["structuredContent"]["error"] == "invalid_input"
+                assert json.loads(result.content[0].text) == wire["structuredContent"]
                 blocked = await session.call_tool("http_probe", {"target": "https://not-authorised.test"})
-                assert blocked.isError is True
-                assert blocked.structuredContent["error"] == "out_of_scope"
+                blocked = blocked.model_dump(by_alias=True)
+                assert blocked["isError"] is True
+                assert blocked["structuredContent"]["error"] == "out_of_scope"
                 success = await session.call_tool("injection_info", {"injection_class": "ssti"})
-                assert success.isError is False
-                assert success.structuredContent["id"] == "ssti"
+                success = success.model_dump(by_alias=True)
+                assert success["isError"] is False
+                assert success["structuredContent"]["id"] == "ssti"
 
     await asyncio.wait_for(check(), timeout=30)

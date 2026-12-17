@@ -25,4 +25,4 @@ python scripts/code_map.py --check
 python -m pytest -q tests/test_safeguard.py tests/test_journal_safety.py tests/test_reader_federation.py tests/test_journal_access.py
 ```
 
-Для [CI](../.github/workflows/ci.yml) проверяется появление отдельного файла CycloneDX. Для [выпуска](../.github/workflows/release.yml) проверка прав и синтаксиса дополняется сверкой аттестаций только при фактической поставке. Подробности и критерии приёмки приведены в [дорожной карте](SECURITY_ROADMAP.md).
+В [CI](../.github/workflows/ci.yml) проверяется появление отдельного файла CycloneDX. [Проверка установленного wheel](../scripts/mcp_smoke.py) на обеих поддерживаемых ветках SDK включает попытку клиентской записи с `curated` и проверку пустой памяти после отказа. Для [выпуска](../.github/workflows/release.yml) проверка прав и синтаксиса дополняется сверкой аттестаций только при фактической поставке. Подробности и критерии приёмки приведены в [дорожной карте](SECURITY_ROADMAP.md).

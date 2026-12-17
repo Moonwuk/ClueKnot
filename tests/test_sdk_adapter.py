@@ -3,7 +3,6 @@
 from types import SimpleNamespace
 
 import pytest
-from mcp.server.fastmcp.exceptions import ToolError
 from pydantic import BaseModel, ValidationError
 
 from moonmcp import sdk
@@ -36,7 +35,7 @@ async def test_filtering_removes_tools_from_validation_and_invocation():
 
     sdk.retain_tools(application, {"allowed"})
     assert set(sdk.registered_tools(application)) == {"allowed"}
-    with pytest.raises(ToolError):
+    with pytest.raises(sdk.ToolError):
         await sdk.call_registered(application, "hidden", {})
     tool = sdk.get_registered(application, "allowed")
     with pytest.raises(ValidationError):
@@ -58,5 +57,7 @@ async def test_structured_output_validation_survives_protocol_adapter():
     typed.__annotations__["return"] = Answer
     application.add_tool(typed)
     result = await application.call_tool("typed", {})
-    assert result.isError
-    assert result.structuredContent["error"] == "output_validation_error"
+    wire = result.model_dump(by_alias=True)
+    assert wire["isError"]
+    assert wire["structuredContent"]["error"] == "output_validation_error"
+    assert "wrong" not in str(wire)
