@@ -398,9 +398,16 @@ The [implementation priorities](docs/IMPLEMENTATION_PRIORITIES.md) distinguish c
 ```bash
 uv venv
 source .venv/bin/activate
-uv pip install -e ".[dev,enhanced]"
+uv pip install -e ".[dev,enhanced]" "mcp<2"
 pytest -q
 ruff check .
+```
+
+The full suite and mypy still use SDK 1.x because some fixtures require FastMCP. To test SDK 2.x separately, use a fresh environment and run
+
+```bash
+uv pip install -e ".[dev]" "mcp>=2.3,<3"
+python -m pytest -q tests/test_sdk_adapter.py tests/test_protocol_errors.py tests/test_safeguard.py
 ```
 
 ## Design notes

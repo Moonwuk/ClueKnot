@@ -53,7 +53,7 @@ screenshots = [
     "playwright>=1.40",
 ]
 dev = [
-    "mcp<3",  # private FastMCP fixtures in the legacy test suite
+    # The runtime dependency already selects supported MCP versions.
     "pytest>=7.4",
     "pytest-asyncio>=0.23",
     "pytest-cov>=4.1",
