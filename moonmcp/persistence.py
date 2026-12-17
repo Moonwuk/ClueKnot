@@ -126,6 +126,22 @@ def check_directory_path(directory: str) -> None:
         raise ValueError("invalid journal directory")
 
 
+CORE_DATABASES = ("memory.db", "runs.db", "findings.db")
+JOURNAL_DATABASES = (*CORE_DATABASES, "usage.db", "note-jobs.db")
+JOURNAL_FILES = (
+    "programs.json", "scope.json",
+    *(base + suffix for base in JOURNAL_DATABASES for suffix in ("", "-journal", "-wal", "-shm")),
+)
+
+
+def check_owner(info: os.stat_result, *, private: bool = False) -> None:
+    """Refuse foreign ownership or writable sharing. ACLs require separate host policy."""
+    if os.name == "posix" and (
+        info.st_uid != os.geteuid() or info.st_mode & (0o077 if private else 0o022)
+    ):
+        raise ValueError("unsafe owner or permissions")
+
+
 def check_journal_root(directory: str, *, prepare: bool = False) -> None:
     """Reject file aliases before opening a journal. The directory owner remains trusted."""
     from pathlib import Path
@@ -136,18 +152,23 @@ def check_journal_root(directory: str, *, prepare: bool = False) -> None:
         root.mkdir(mode=0o700, parents=True, exist_ok=True)
     if not root.is_dir():
         raise ValueError("journal directory is unavailable")
-    for base in ("memory.db", "runs.db", "findings.db", "usage.db"):
-        for suffix in ("", "-journal", "-wal", "-shm"):
-            path = root / (base + suffix)
-            try:
-                info = path.lstat()
-            except FileNotFoundError:
-                continue
-            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
-                raise ValueError("expected private regular journal files")
+    if os.path.lexists(root / ".moonmcp-incomplete"):
+        raise ValueError("incomplete journal copy")
+    strict = os.getenv("MOONMCP_STRICT_STATE", "0")
+    if strict not in ("0", "1") or (strict == "1" and os.name != "posix"):
+        raise ValueError("invalid or unsupported strict state policy")
+    check_owner(root.lstat(), private=strict == "1")
+    for name in JOURNAL_FILES:
+        try:
+            info = (root / name).lstat()
+        except FileNotFoundError:
+            continue
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise ValueError("expected private regular journal files")
+        check_owner(info, private=strict == "1")
     if prepare:
         # Never change an existing file's mode via an unvalidated path.
-        for base in ("memory.db", "runs.db", "findings.db"):
+        for base in CORE_DATABASES:
             flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_NOFOLLOW", 0)
             try:
                 fd = os.open(root / base, flags, 0o600)

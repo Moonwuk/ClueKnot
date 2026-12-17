@@ -82,7 +82,8 @@ def verify_references(files: list[Path]) -> list[str]:
             node.name for node in tree.body
             if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))
         }
-    for doc in (MAP, DESIGN):
+    for doc in (MAP, DESIGN, ROOT / "SECURITY.md", ROOT / "docs" / "SECURITY_ROADMAP.md",
+                ROOT / "docs" / "THREAT_MODEL.md", ROOT / "docs" / "SECURITY_INVARIANTS.md"):
         text = doc.read_text(encoding="utf-8")
         for label, href in re.findall(r"\[([^\]\n]+)\]\(([^)\n]+)\)", text):
             if href.startswith(("https://", "#")):

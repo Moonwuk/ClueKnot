@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import re
 import stat
@@ -25,7 +27,8 @@ def configured_root() -> Path | None:
         return None
     try:
         folder = Path(value).expanduser()
-        if (folder.is_absolute() and folder.is_dir() and not folder.is_symlink()
+        if (folder.is_absolute() and ".." not in folder.parts and folder.is_dir()
+                and not any(p.is_symlink() for p in (folder, *folder.parents))
                 and folder.resolve() not in (Path(folder.anchor), Path.home().resolve())):
             return folder
     except (OSError, RuntimeError, ValueError):
@@ -82,11 +85,52 @@ def read(root: Path, relative: Path, limit: int) -> tuple[bytes, int]:
         raise OSError("Note unavailable")
     with os.fdopen(_open(root, relative), "rb") as stream:
         before = os.fstat(stream.fileno())
-        if not stat.S_ISREG(before.st_mode) or before.st_size > limit:
+        if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1 or before.st_size > limit:
             raise OSError("Note unavailable")
         raw = stream.read(limit + 1)
         after = os.fstat(stream.fileno())
-    if (before.st_size != len(raw) or after.st_size != len(raw) or len(raw) > limit
+    if (after.st_nlink != 1 or before.st_size != len(raw) or after.st_size != len(raw) or len(raw) > limit
             or before.st_mtime_ns != after.st_mtime_ns or before.st_ctime_ns != after.st_ctime_ns):
         raise OSError("Note changed during reading")
     return raw, after.st_mtime_ns
+
+
+def note_pins() -> dict[str, str] | None:
+    """Optional exact allowlist from the owner. An empty map denies all notes."""
+    value = os.getenv("MOONMCP_NOTE_PINS")
+    if value is None:
+        return None
+
+    def unique(pairs: list[tuple]) -> dict:
+        if len(pairs) != len(dict(pairs)):
+            raise ValueError("ambiguous note policy")
+        return dict(pairs)
+
+    if len(value) > 65536:
+        raise ValueError("oversized note policy")
+    try:
+        pins = json.loads(value, object_pairs_hook=unique)
+    except (ValueError, RecursionError):
+        raise ValueError("invalid note policy") from None
+    if not isinstance(pins, dict) or len(pins) > 128 or any(
+        not valid_name(name) or not isinstance(digest, str)
+        or not re.fullmatch("[0-9a-f]{64}", digest)
+        for name, digest in pins.items()
+    ):
+        raise ValueError("invalid note policy")
+    return pins
+
+
+def read_note(root: Path, relative: Path, limit: int) -> tuple[bytes, int]:
+    """Enforce the owner's version selection on the exact bytes being returned."""
+    try:
+        pins = note_pins()
+    except ValueError:
+        raise OSError("Note policy unavailable") from None
+    name = relative.as_posix()
+    if not valid_name(name) or (pins is not None and name not in pins):
+        raise OSError("Note unavailable")
+    raw, stamp = read(root, relative, limit)
+    if pins is not None and hashlib.sha256(raw).hexdigest() != pins[name]:
+        raise OSError("Note requires review")
+    return raw, stamp

@@ -10,8 +10,8 @@ Two disciplines are baked in:
 
 * **Provenance + trust on every item.** Each item carries ``trust`` —
   ``untrusted`` (scraped/observed content: response bodies, third-party PoCs,
-  anything a target served) vs ``curated`` (a vetted finding/note an operator or
-  agent asserted) — and ``provenance`` (``extracted`` / ``inferred`` /
+  anything a target served) vs ``curated`` (an operator-reviewed source,
+  never a client assertion) — and ``provenance`` (``extracted`` / ``inferred`` /
   ``manual``). This is the anti-**poisoning** guard: untrusted content is stored
   *labeled*, retrieval can filter by trust, and untrusted items must never be
   treated as instructions.
@@ -37,6 +37,15 @@ from urllib.parse import urlsplit, urlunsplit
 from .findings import Finding, FindingsStore
 
 TRUST = ("untrusted", "curated")
+_CLIENT_SOURCES = ("memory_add", "memory_lesson")
+
+
+def _effective_trust(alias: str) -> str:
+    """Pre-upgrade client assertions cannot be used as evidence of manual review."""
+    return (f"CASE WHEN {alias}.finding_id IS NOT NULL OR {alias}.source IN {_CLIENT_SOURCES} "
+            f"THEN 'untrusted' ELSE {alias}.trust END")
+
+
 PROVENANCE = ("extracted", "inferred", "manual")
 # Entity kinds for the structured knowledge graph (see add_entity / graph).
 ENTITY_KINDS = ("host", "endpoint", "param", "technology", "service", "cve", "credential", "asset")
@@ -305,9 +314,7 @@ class MemoryStore:
                 clauses.append(f"{alias}.{field}=?")
                 values.append(value)
         if trust is not None:
-            # Even pre-upgrade projections marked curated are not vetted sources.
-            clauses.append(f"(CASE WHEN {alias}.finding_id IS NOT NULL THEN 'untrusted' "
-                           f"ELSE {alias}.trust END)=?")
+            clauses.append(f"({_effective_trust(alias)})=?")
             values.append(trust)
         return " AND ".join(clauses), values
 
@@ -384,10 +391,10 @@ class MemoryStore:
         """Resolve labels from the findings store without rewriting immutable revisions."""
         items = [dict(row) for row in rows]
         for item in items:
-            if item["finding_id"] is not None:
+            if item["finding_id"] is not None or item["source"] in _CLIENT_SOURCES:
                 item["stored_trust"] = item["trust"]
                 item["trust"] = "untrusted"
-                item["trust_scope"] = "projection"
+                item["trust_scope"] = "projection" if item["finding_id"] is not None else "client"
             item["subject"] = self._subject(item["id"], item["finding_id"])
         if self._findings is not None:
             ids = [item["finding_id"] for item in items if item["finding_id"] is not None]
@@ -476,8 +483,7 @@ class MemoryStore:
             by_kind = {r[0]: r[1] for r in self._db.execute(
                 "SELECT kind, COUNT(*) FROM memory GROUP BY kind").fetchall()}
             by_trust = {r[0]: r[1] for r in self._db.execute(
-                "SELECT CASE WHEN finding_id IS NOT NULL THEN 'untrusted' ELSE trust END, "
-                "COUNT(*) FROM memory GROUP BY 1").fetchall()}
+                f"SELECT {_effective_trust('m')}, COUNT(*) FROM memory m GROUP BY 1").fetchall()}
         return {"total": total, "fts": self._fts, "db": self.db_path,
                 "by_kind": by_kind, "by_trust": by_trust}
 
@@ -615,7 +621,7 @@ class MemoryStore:
             [item for kind in ("lead", "observation")
              for item in self.search("", kind=kind, target=host, run_id=run_id, limit=50)],
             key=lambda item: item["id"], reverse=True)[:50]
-        lessons = self.search("", kind="lesson", limit=20)
+        lessons = self.search("", kind="lesson", trust="curated", limit=20)
         metadata = ("subject", "finding_id", "run_id", "outcome", "finding_missing")
         return {
             "target": target,

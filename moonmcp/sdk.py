@@ -121,10 +121,8 @@ def checked_result(tool: Any, result: Any) -> Any:
             model.validate_python(result, strict=True)
         else:
             convert_result(tool, result)
-    except ValueError as exc:
-        if _metadata(tool).output_schema is None:
-            return {"error": "output_validation_error", "detail": "Record does not match the output schema."}
-        return {"error": "output_validation_error", "detail": str(exc)}
+    except ValueError:
+        return {"error": "output_validation_error", "detail": "Record does not match the output schema."}
     return result
 
 
@@ -171,15 +169,15 @@ class MoonMCPFastMCP(FastMCP):
         tool = get_registered(self, name)
         if self.advertised_tools is not None and name not in self.advertised_tools:
             result = {"error": "tool_not_advertised",
-                      "detail": f"Tool {name!r} is not advertised; use the execution facade."}
+                      "detail": "Tool is not advertised."}
         elif tool is None:
-            result = {"error": "unknown_tool", "detail": f"Unknown tool: {name}"}
+            result = {"error": "unknown_tool", "detail": "Unknown tool."}
         else:
             try:
                 result = await call_registered(self, name, arguments, context=context if SDK2 else self.get_context())
             except ToolError as exc:
                 result = {"error": "invalid_input" if isinstance(exc.__cause__, (ValidationError, ArgumentError))
-                          else "internal_error", "detail": str(exc)}
+                          else "internal_error", "detail": "Tool call rejected."}
 
         status = outcome(result)
         if isinstance(result, CallToolResult):
@@ -199,8 +197,8 @@ class MoonMCPFastMCP(FastMCP):
                     protocol = CallToolResult(content=converted[0], structuredContent=converted[1])
                 else:
                     protocol = CallToolResult(content=converted)
-            except (ValidationError, ValueError) as exc:
-                payload = {"error": "output_validation_error", "detail": str(exc)}
+            except (ValidationError, ValueError):
+                payload = {"error": "output_validation_error", "detail": "Invalid output schema."}
                 status = outcome(payload)
                 protocol = CallToolResult(
                     content=[TextContent(type="text", text=json.dumps(payload))],

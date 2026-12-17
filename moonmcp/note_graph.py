@@ -28,7 +28,7 @@ def _stage(root: Path, folder: Path) -> dict[str, str]:
         if title in seen:
             raise ValueError("Duplicate note names. Use unique titles for this snapshot")
         seen.add(title)
-        raw, _ = note_sources.read(root, rel, note_sources.MAX_BYTES)
+        raw, _ = note_sources.read_note(root, rel, note_sources.MAX_BYTES)
         if b"\x00" in raw or not raw.decode("utf-8").strip():
             raise ValueError("Expected non-empty UTF-8 Markdown")
         copy = folder / rel

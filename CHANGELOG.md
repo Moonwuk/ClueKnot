@@ -5,6 +5,16 @@ All notable changes to MoonMCP are documented here. The format loosely follows
 
 ## [Unreleased]
 
+### Security
+- Validate settings before stdio and CLI calls, refuse shared write access to
+  POSIX journal files, and support optional private state and pinned note versions.
+- Treat MCP memory submissions as untrusted. Remove `trust="curated"` from
+  `memory_add` calls. The automatic lesson list now uses reviewed sources only.
+- Mask common credentials in report copies and diagnostics. Add owner-only
+  [cold backup, restore and frozen audit verification](docs/SECURITY_ROADMAP.md).
+- Pin GitHub Actions, generate a CycloneDX dependency inventory in CI, and
+  require attestations before publication on future version tags.
+
 ### Changed
 - Refuse nonempty Obsidian export destinations. Preserve provenance and
   supply the Graphify confidence field on exported links.

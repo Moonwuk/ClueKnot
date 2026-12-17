@@ -76,7 +76,7 @@ def _cmd_call(tool: str, json_args: str | None, kv_args: list[str], *,
     registry = sdk.registered_tools(mcp)
     if tool not in registry:
         emit({"error": "unknown_tool",
-              "detail": f"{tool!r} is not exposed (check MOONMCP_PROFILE)",
+              "detail": "Unknown tool (check MOONMCP_PROFILE)",
               "known": sorted(registry)})
         return 2
 
@@ -93,7 +93,7 @@ def _cmd_call(tool: str, json_args: str | None, kv_args: list[str], *,
         kwargs.update(parsed)
     for kv in kv_args:
         if "=" not in kv:
-            emit({"error": "bad_arg", "detail": f"expected K=V, got {kv!r}"})
+            emit({"error": "bad_arg", "detail": "Expected K=V."})
             return 2
         k, v = kv.split("=", 1)
         kwargs[k] = _coerce(v)
@@ -102,10 +102,10 @@ def _cmd_call(tool: str, json_args: str | None, kv_args: list[str], *,
         result = asyncio.run(sdk.call_registered(mcp, tool, kwargs))
     except sdk.ToolError as exc:
         invalid = isinstance(exc.__cause__, (ValidationError, sdk.ArgumentError))
-        emit({"error": "invalid_input" if invalid else "internal_error", "detail": str(exc)})
+        emit({"error": "invalid_input" if invalid else "internal_error", "detail": "Tool call rejected."})
         return 2 if invalid else 1
-    except Exception as exc:  # noqa: BLE001 - surface, don't crash the shell caller
-        emit({"error": "internal_error", "detail": f"{type(exc).__name__}: {exc}"})
+    except Exception:
+        emit({"error": "internal_error", "detail": "Tool call failed."})
         return 1
     emit(result)
     return 1 if failure(result) else 0
@@ -167,6 +167,15 @@ def main(argv: list[str] | None = None) -> int:
         }
         print(json.dumps(report, indent=2))
         return 0
+
+    if args.cmd in (None, "call"):
+        from .config import validate_config
+
+        # Preserve the existing orientation-only response for unknown profiles.
+        invalid = set(validate_config()["invalid"]) - {"MOONMCP_PROFILE"}
+        if invalid:
+            print("Invalid configuration: " + ", ".join(sorted(invalid)), file=sys.stderr)
+            return 2
 
     if args.cmd == "tools":
         return _cmd_tools(args.json)

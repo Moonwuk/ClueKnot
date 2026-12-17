@@ -155,7 +155,8 @@ automatic finding confirmation. Measure the cost and result of delegation.
   conclusions) for inspection. A `curated` label is not independent validation
   or an injection-containment boundary. Tools: `memory_add`, `memory_search`,
   `memory_get`, `memory_stats` + the `memory://recent` resource; `add_finding`
-  auto-mirrors findings in as `curated`. External agents can reuse these records;
+  mirrors findings as `untrusted`. Client submissions also remain untrusted.
+  See [security and recovery](SECURITY_ROADMAP.md). External agents can reuse these records;
   an autonomous librarian remains proposed work.
 - ✅ **Native validation layer** (`confirm_finding` + `cvss_score`): differential
   (baseline vs test) + injection-signature + out-of-band (OAST) confirmation →

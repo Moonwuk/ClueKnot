@@ -2,7 +2,7 @@
 
 [Карта кода](../CODE-MAP.md) · [Архитектура](ARCHITECTURE_V2.md)
 
-В Git числится **379** файлов `.py`. Из них **202** входят в каталог пакета `moonmcp/`. Учтены инициализаторы пакетов и встроенные таблицы данных. Число файлов ничего не говорит о количестве доступных инструментов или тестов.
+В Git числится **382** файлов `.py`. Из них **204** входят в каталог пакета `moonmcp/`. Учтены инициализаторы пакетов и встроенные таблицы данных. Число файлов ничего не говорит о количестве доступных инструментов или тестов.
 
 Индекс собран из `git ls-files`. Числа рядом с каталогами учитывают только непосредственно лежащие в них файлы. После добавления путей в Git выполните `python scripts/code_map.py`. Не редактируйте этот документ вручную.
 
@@ -12,7 +12,7 @@
 - `moonmcp-journal` → [`moonmcp/insights.py`](../moonmcp/insights.py) → `main`
 - `moonmcp-notes` → [`moonmcp/note_jobs.py`](../moonmcp/note_jobs.py) → `main`
 
-## moonmcp · 60
+## moonmcp · 62
 
 - [`__init__.py`](../moonmcp/__init__.py) · [`__main__.py`](../moonmcp/__main__.py) · [`_evaluation_fixture.py`](../moonmcp/_evaluation_fixture.py) · [`_note_worker.py`](../moonmcp/_note_worker.py)
 - [`agent_tools.py`](../moonmcp/agent_tools.py) · [`audit.py`](../moonmcp/audit.py) · [`auth.py`](../moonmcp/auth.py) · [`bench.py`](../moonmcp/bench.py)
@@ -24,11 +24,12 @@
 - [`monitor.py`](../moonmcp/monitor.py) · [`note_card.py`](../moonmcp/note_card.py) · [`note_graph.py`](../moonmcp/note_graph.py) · [`note_jobs.py`](../moonmcp/note_jobs.py)
 - [`note_sources.py`](../moonmcp/note_sources.py) · [`obsidian.py`](../moonmcp/obsidian.py) · [`opsec.py`](../moonmcp/opsec.py) · [`outcomes.py`](../moonmcp/outcomes.py)
 - [`persistence.py`](../moonmcp/persistence.py) · [`pi_scan.py`](../moonmcp/pi_scan.py) · [`pipeline.py`](../moonmcp/pipeline.py) · [`programs.py`](../moonmcp/programs.py)
-- [`prompts.py`](../moonmcp/prompts.py) · [`reader_federation.py`](../moonmcp/reader_federation.py) · [`registry.py`](../moonmcp/registry.py) · [`report_retention.py`](../moonmcp/report_retention.py)
-- [`report_transport.py`](../moonmcp/report_transport.py) · [`reporting.py`](../moonmcp/reporting.py) · [`research.py`](../moonmcp/research.py) · [`research_app.py`](../moonmcp/research_app.py)
-- [`research_notes_app.py`](../moonmcp/research_notes_app.py) · [`research_recipes.py`](../moonmcp/research_recipes.py) · [`research_runtime.py`](../moonmcp/research_runtime.py) · [`research_setup.py`](../moonmcp/research_setup.py)
-- [`runs.py`](../moonmcp/runs.py) · [`scope.py`](../moonmcp/scope.py) · [`sdk.py`](../moonmcp/sdk.py) · [`server.py`](../moonmcp/server.py)
-- [`strix_adapted.py`](../moonmcp/strix_adapted.py) · [`toolsearch.py`](../moonmcp/toolsearch.py) · [`toolspec.py`](../moonmcp/toolspec.py) · [`usage.py`](../moonmcp/usage.py)
+- [`prompts.py`](../moonmcp/prompts.py) · [`reader_federation.py`](../moonmcp/reader_federation.py) · [`redaction.py`](../moonmcp/redaction.py) · [`registry.py`](../moonmcp/registry.py)
+- [`report_retention.py`](../moonmcp/report_retention.py) · [`report_transport.py`](../moonmcp/report_transport.py) · [`reporting.py`](../moonmcp/reporting.py) · [`research.py`](../moonmcp/research.py)
+- [`research_app.py`](../moonmcp/research_app.py) · [`research_notes_app.py`](../moonmcp/research_notes_app.py) · [`research_recipes.py`](../moonmcp/research_recipes.py) · [`research_runtime.py`](../moonmcp/research_runtime.py)
+- [`research_setup.py`](../moonmcp/research_setup.py) · [`runs.py`](../moonmcp/runs.py) · [`safeguard.py`](../moonmcp/safeguard.py) · [`scope.py`](../moonmcp/scope.py)
+- [`sdk.py`](../moonmcp/sdk.py) · [`server.py`](../moonmcp/server.py) · [`strix_adapted.py`](../moonmcp/strix_adapted.py) · [`toolsearch.py`](../moonmcp/toolsearch.py)
+- [`toolspec.py`](../moonmcp/toolspec.py) · [`usage.py`](../moonmcp/usage.py)
 
 ## moonmcp/external · 3
 
@@ -119,7 +120,7 @@
 - [`audit_run_compliance.py`](../scripts/audit_run_compliance.py) · [`code_map.py`](../scripts/code_map.py) · [`compare_documents.py`](../scripts/compare_documents.py) · [`journal_benchmark.py`](../scripts/journal_benchmark.py)
 - [`journal_model_check.py`](../scripts/journal_model_check.py) · [`journal_transport_check.py`](../scripts/journal_transport_check.py) · [`mcp_smoke.py`](../scripts/mcp_smoke.py) · [`note_federation_check.py`](../scripts/note_federation_check.py)
 
-## tests · 163
+## tests · 164
 
 - [`__init__.py`](../tests/__init__.py) · [`bola_fixture.py`](../tests/bola_fixture.py) · [`conftest.py`](../tests/conftest.py) · [`test_active_tool_guard.py`](../tests/test_active_tool_guard.py)
 - [`test_agent_workflow_protocol.py`](../tests/test_agent_workflow_protocol.py) · [`test_audit.py`](../tests/test_audit.py) · [`test_audit_run_compliance.py`](../tests/test_audit_run_compliance.py) · [`test_auth.py`](../tests/test_auth.py)
@@ -154,11 +155,11 @@
 - [`test_report_privacy.py`](../tests/test_report_privacy.py) · [`test_report_references.py`](../tests/test_report_references.py) · [`test_report_review.py`](../tests/test_report_review.py) · [`test_reporting.py`](../tests/test_reporting.py)
 - [`test_research.py`](../tests/test_research.py) · [`test_research_live.py`](../tests/test_research_live.py) · [`test_research_notes.py`](../tests/test_research_notes.py) · [`test_research_races.py`](../tests/test_research_races.py)
 - [`test_review_regressions.py`](../tests/test_review_regressions.py) · [`test_roadmap_index.py`](../tests/test_roadmap_index.py) · [`test_run_recovery.py`](../tests/test_run_recovery.py) · [`test_runs.py`](../tests/test_runs.py)
-- [`test_saml.py`](../tests/test_saml.py) · [`test_sandbox_outcomes.py`](../tests/test_sandbox_outcomes.py) · [`test_sast.py`](../tests/test_sast.py) · [`test_saved_review_handoff.py`](../tests/test_saved_review_handoff.py)
-- [`test_scope.py`](../tests/test_scope.py) · [`test_sdk_adapter.py`](../tests/test_sdk_adapter.py) · [`test_search.py`](../tests/test_search.py) · [`test_secondorder.py`](../tests/test_secondorder.py)
-- [`test_secrets.py`](../tests/test_secrets.py) · [`test_server_integration.py`](../tests/test_server_integration.py) · [`test_singlepacket.py`](../tests/test_singlepacket.py) · [`test_singlepacket_cleanup.py`](../tests/test_singlepacket_cleanup.py)
-- [`test_sourcemaps.py`](../tests/test_sourcemaps.py) · [`test_sqli_breakout.py`](../tests/test_sqli_breakout.py) · [`test_sqli_lanes.py`](../tests/test_sqli_lanes.py) · [`test_ssrf_meta.py`](../tests/test_ssrf_meta.py)
-- [`test_ssrf_protocol.py`](../tests/test_ssrf_protocol.py) · [`test_stacks.py`](../tests/test_stacks.py) · [`test_strix_demo.py`](../tests/test_strix_demo.py) · [`test_strix_wrapper.py`](../tests/test_strix_wrapper.py)
-- [`test_techniques.py`](../tests/test_techniques.py) · [`test_tool_search.py`](../tests/test_tool_search.py) · [`test_toolspec.py`](../tests/test_toolspec.py) · [`test_triage.py`](../tests/test_triage.py)
-- [`test_value.py`](../tests/test_value.py) · [`test_vulns.py`](../tests/test_vulns.py) · [`test_waf_fp.py`](../tests/test_waf_fp.py) · [`test_web_tools.py`](../tests/test_web_tools.py)
-- [`test_websocket.py`](../tests/test_websocket.py) · [`test_workflow.py`](../tests/test_workflow.py) · [`test_xxe.py`](../tests/test_xxe.py)
+- [`test_safeguard.py`](../tests/test_safeguard.py) · [`test_saml.py`](../tests/test_saml.py) · [`test_sandbox_outcomes.py`](../tests/test_sandbox_outcomes.py) · [`test_sast.py`](../tests/test_sast.py)
+- [`test_saved_review_handoff.py`](../tests/test_saved_review_handoff.py) · [`test_scope.py`](../tests/test_scope.py) · [`test_sdk_adapter.py`](../tests/test_sdk_adapter.py) · [`test_search.py`](../tests/test_search.py)
+- [`test_secondorder.py`](../tests/test_secondorder.py) · [`test_secrets.py`](../tests/test_secrets.py) · [`test_server_integration.py`](../tests/test_server_integration.py) · [`test_singlepacket.py`](../tests/test_singlepacket.py)
+- [`test_singlepacket_cleanup.py`](../tests/test_singlepacket_cleanup.py) · [`test_sourcemaps.py`](../tests/test_sourcemaps.py) · [`test_sqli_breakout.py`](../tests/test_sqli_breakout.py) · [`test_sqli_lanes.py`](../tests/test_sqli_lanes.py)
+- [`test_ssrf_meta.py`](../tests/test_ssrf_meta.py) · [`test_ssrf_protocol.py`](../tests/test_ssrf_protocol.py) · [`test_stacks.py`](../tests/test_stacks.py) · [`test_strix_demo.py`](../tests/test_strix_demo.py)
+- [`test_strix_wrapper.py`](../tests/test_strix_wrapper.py) · [`test_techniques.py`](../tests/test_techniques.py) · [`test_tool_search.py`](../tests/test_tool_search.py) · [`test_toolspec.py`](../tests/test_toolspec.py)
+- [`test_triage.py`](../tests/test_triage.py) · [`test_value.py`](../tests/test_value.py) · [`test_vulns.py`](../tests/test_vulns.py) · [`test_waf_fp.py`](../tests/test_waf_fp.py)
+- [`test_web_tools.py`](../tests/test_web_tools.py) · [`test_websocket.py`](../tests/test_websocket.py) · [`test_workflow.py`](../tests/test_workflow.py) · [`test_xxe.py`](../tests/test_xxe.py)

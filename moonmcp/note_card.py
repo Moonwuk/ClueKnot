@@ -34,7 +34,7 @@ def _citation(root: Path, entry: dict) -> dict[str, Any]:
         return {"ref": ref, "status": "unversioned"}
     result = {"ref": ref, "expected_hash": digest}
     try:
-        raw, _ = note_sources.read(root, Path(name), note_sources.MAX_BYTES)
+        raw, _ = note_sources.read_note(root, Path(name), note_sources.MAX_BYTES)
         if b"\0" in raw:
             return {**result, "status": "unavailable"}
         # The excerpt and digest must describe the very same read.
