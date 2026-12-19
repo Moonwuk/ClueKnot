@@ -5,6 +5,10 @@ All notable changes to MoonMCP are documented here. The format loosely follows
 
 ## [Unreleased]
 
+### Added
+- Versioned CI builds and local installation diagnostics with an optional upgrade history.
+- Include the running build identity in server status.
+
 ### Security
 - Validate settings before stdio and CLI calls, refuse shared write access to
   POSIX journal files, and support optional private state and pinned note versions.

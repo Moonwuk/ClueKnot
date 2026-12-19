@@ -6,9 +6,7 @@ import argparse
 import hashlib
 import json
 import os
-import re
 import sqlite3
-import subprocess
 import sys
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
@@ -17,6 +15,8 @@ from pathlib import Path
 from typing import Any
 
 from . import __version__
+from .build_identity import STARTED_BUILD
+from .build_identity import checkout as checkout
 
 
 def state_info(path: str) -> dict:
@@ -37,38 +37,11 @@ def runtime(path: str) -> dict:
         version = None
     return {
         "code_version": __version__,
+        "build": STARTED_BUILD.copy(),
         "package_version": version,
         "versions_match": None if version is None else version == __version__,
         "state": state_info(path),
     }
-
-
-def checkout() -> dict:
-    """Command-line only. The checkout can differ from code loaded by a long-lived server."""
-    root = Path(__file__).resolve().parents[1]
-    unknown = {"head": None, "dirty": None}
-    if not (root / ".git").exists():
-        return unknown
-
-    def git(*args: str) -> str:
-        return subprocess.check_output(
-            ["git", "--no-optional-locks", "-c", "core.fsmonitor=false", *args],
-            cwd=root,
-            env={k: v for k, v in os.environ.items() if not k.startswith("GIT_")},
-            timeout=3,
-            stdin=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            text=True,
-        ).strip()
-
-    try:
-        head = git("rev-parse", "--verify", "HEAD")
-        dirty = bool(git("status", "--porcelain", "--ignore-submodules=all"))
-        if re.fullmatch(r"[a-f0-9]{40,64}", head) and head == git("rev-parse", "--verify", "HEAD"):
-            return {"head": head, "dirty": dirty}
-    except (OSError, UnicodeError, subprocess.SubprocessError):
-        pass
-    return unknown
 
 
 def check_location(path: str) -> None:
