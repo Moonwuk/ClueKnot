@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "moonmcp"
-version = "0.2.0rc2"
+dynamic = ["version"]
 description = "MCP server for AI-assisted penetration testing and bug bounty, with scope controls, web and API checks, resumable tasks and evidence-based reporting."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -69,6 +69,9 @@ moonmcp-notes = "moonmcp.note_jobs:main"
 [project.urls]
 # Intentionally empty — no public repository URL is published to avoid
 # fingerprinting the tool / author in PyPI metadata and SARIF exports.
+
+[tool.hatch.version]
+path = "moonmcp/_version.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["moonmcp"]

@@ -42,6 +42,14 @@ async def smoke(workdir: Path) -> dict:
         async with ClientSession(reader, writer) as session:
             initialized = await session.initialize()
             assert field(initialized, "serverInfo", "server_info").version == importlib.metadata.version("moonmcp")
+            status = await session.call_tool("server_status", {})
+            runtime = status.model_dump(by_alias=True)["structuredContent"]["runtime"]
+            build = runtime["build"]
+            assert runtime["versions_match"]
+            assert build["version"] == importlib.metadata.version("moonmcp")
+            assert build["channel"] == "development" and build["dirty"] is False
+            assert len(build["commit"]) == 40 and len(build["fingerprint"]) == 64
+            assert build["version"].endswith("+g" + build["commit"])
             listed = await session.list_tools()
             by_name = {tool.name: tool for tool in listed.tools}
             assert field(by_name["flag_search"].annotations, "readOnlyHint", "read_only_hint")

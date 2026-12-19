@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+from pathlib import Path
 
 from . import __version__, sdk
 
@@ -133,7 +134,19 @@ def main(argv: list[str] | None = None) -> int:
                         help="JSON object of arguments, e.g. '{\"target\":\"x\"}'.")
     p_call.add_argument("--arg", action="append", default=[], metavar="K=V",
                         help="A single argument as key=value (repeatable).")
+    doctor = sub.add_parser("doctor", help="Identify the installation and compare observed builds.")
+    doctor.add_argument("--checkout", action="append", type=Path, default=[])
+    doctor.add_argument("--running-fingerprint", help="Fingerprint from the running MCP server.")
+    doctor.add_argument("--history", type=Path, help="Local JSON file in a private directory.")
+    doctor.add_argument("--record", action="store_true", help="Record the observed build in --history.")
     args = parser.parse_args(argv)
+
+    if args.cmd == "doctor":
+        from .doctor import run as run_doctor
+
+        if args.record and args.history is None:
+            doctor.error("--record requires --history")
+        return run_doctor(args)
 
     if args.cmd == "validate-config":
         import json

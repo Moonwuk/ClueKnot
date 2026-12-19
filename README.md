@@ -396,6 +396,8 @@ The [implementation priorities](docs/IMPLEMENTATION_PRIORITIES.md) distinguish c
 
 ## Development
 
+[Build identity, installation diagnostics and updates](docs/VERSIONING.md) (in Russian).
+
 ```bash
 uv venv
 source .venv/bin/activate
