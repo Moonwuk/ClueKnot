@@ -361,6 +361,7 @@ The [implementation priorities](docs/IMPLEMENTATION_PRIORITIES.md) distinguish c
 
 ### Guides
 
+- [Five anonymized cases and the author’s local knowledge collection (in Russian)](REAL_WORLD_CASES.md)
 - [Using the journal across clients](docs/JOURNAL_HANDOFF.md)
 - [Checking journal integrity and historical reviews](docs/JOURNAL_INTEGRITY.md)
 - [Markdown notes and optional Graphify snapshots](docs/NOTE_MEMORY.md)
