@@ -271,6 +271,7 @@ moonmcp --version
 
 ## Документация
 
+- [Пять обезличенных случаев и локальная база знаний автора](REAL_WORLD_CASES.md)
 - [Работа агента с журналом, флагами и гипотезами](docs/AGENT_WORKFLOW.md)
 - [Переход между клиентами](docs/JOURNAL_HANDOFF.md) и [целостность журнала](docs/JOURNAL_INTEGRITY.md)
 - [Заметки и графы](docs/NOTE_MEMORY.md) и [экспорт в Obsidian](docs/OBSIDIAN.md)
