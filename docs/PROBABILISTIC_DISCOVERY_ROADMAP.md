@@ -2,10 +2,10 @@
 
 **Status:** fifth-stage proposal; documentation only. No capability, completed
 implementation gate or measured improvement is delivered by this document.
-**Planning baseline:** [`40ef2bc`](https://github.com/Moonwuk/MoonMcp/commit/40ef2bc662337c32707372d3e2475404f3019879), 2026-10-14.
+**Planning baseline:** [`40ef2bc`](https://github.com/Moonwuk/ClueKnot/commit/40ef2bc662337c32707372d3e2475404f3019879), 2026-10-14.
 **Direct predecessor:** [relational discovery](RELATIONAL_DISCOVERY_ROADMAP.md),
-introduced in [PR #18](https://github.com/Moonwuk/MoonMcp/pull/18), merged at this
-baseline. Its [pinned version](https://github.com/Moonwuk/MoonMcp/blob/40ef2bc662337c32707372d3e2475404f3019879/docs/RELATIONAL_DISCOVERY_ROADMAP.md)
+introduced in [PR #18](https://github.com/Moonwuk/ClueKnot/pull/18), merged at this
+baseline. Its [pinned version](https://github.com/Moonwuk/ClueKnot/blob/40ef2bc662337c32707372d3e2475404f3019879/docs/RELATIONAL_DISCOVERY_ROADMAP.md)
 limits its first validator to deterministic paired witnesses. Merging a roadmap
 is not evidence that its implementation exists or its acceptance gates pass.
 

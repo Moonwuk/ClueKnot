@@ -1,7 +1,10 @@
 import json
+import os
 from pathlib import Path
 
-from moonmcp import __version__, build_identity
+import pytest
+
+from moonmcp import __version__, build_identity, diagnostics
 from moonmcp.__main__ import main
 
 
@@ -41,3 +44,80 @@ def test_file_fingerprint_changes_with_source(tmp_path):
     assert build_identity.fingerprint(tmp_path) == original
     source.write_text("answer = 2")
     assert build_identity.fingerprint(tmp_path) != original
+
+
+def test_clueknot_and_legacy_versions(capsys):
+    for cli, label in ((diagnostics.main, "ClueKnot"), (main, "MoonMCP")):
+        with pytest.raises(SystemExit) as result:
+            cli(["--version"])
+        assert result.value.code == 0
+        assert capsys.readouterr().out.strip() == f"{label} {__version__}"
+
+
+def test_clueknot_only_offers_diagnostics(tmp_path, monkeypatch, capsys):
+    state = tmp_path / "not-created"
+    monkeypatch.setenv("MOONMCP_STATE_DIR", str(state))
+    assert diagnostics.main([]) == 0
+    help_text = capsys.readouterr().out
+    assert "doctor" in help_text and "validate-config" in help_text
+    for args in (["doctor", "--record"], ["call"], ["tools"]):
+        with pytest.raises(SystemExit) as result:
+            diagnostics.main(args)
+        assert result.value.code == 2
+    assert not state.exists()
+
+
+def test_diagnostics_share_existing_config(tmp_path, monkeypatch, capsys):
+    for name in list(os.environ):
+        if name.startswith("MOONMCP_"):
+            monkeypatch.delenv(name)
+    state = tmp_path / "new"
+    monkeypatch.setenv("MOONMCP_STATE_DIR", str(state))
+    monkeypatch.setenv("MOONMCP_PROFILE", "passive")
+    for expected in (0, 2):
+        if expected:
+            monkeypatch.setenv("MOONMCP_EXPECTED_LOCATION_ID", "missing")
+        assert diagnostics.main(["validate-config"]) == expected
+        report = json.loads(capsys.readouterr().out)
+        assert main(["validate-config"]) == expected
+        assert json.loads(capsys.readouterr().out) == report
+        assert report["ok"] is (expected == 0)
+        assert not state.exists()
+
+
+def test_clueknot_reads_existing_history_and_both_checkout_names(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("MOONMCP_STATE_DIR", str(tmp_path / "journal"))
+    for name in ("MoonMcp-old", "ClueKnot"):
+        package = tmp_path / name / "moonmcp"
+        package.mkdir(parents=True)
+        (package / "__init__.py").write_text('__version__ = "0.1.0"\n')
+    history = tmp_path / "history.json"
+    args = ["doctor", "--history", str(history)]
+    assert main([*args, "--record"]) == 0
+    first = json.loads(capsys.readouterr().out)
+    saved = history.read_bytes()
+    assert diagnostics.main(args) == 0
+    second = json.loads(capsys.readouterr().out)
+    assert first["history"] == second["history"]
+    assert first["state"] == second["state"]
+    assert {Path(item["path"]).parent.name for item in second["other_checkouts"]} == {
+        "MoonMcp-old", "ClueKnot",
+    }
+    assert history.read_bytes() == saved
+    assert not (tmp_path / "journal").exists()
+
+
+def test_legacy_default_journal_path(tmp_path, monkeypatch):
+    from moonmcp.config import _default_state_dir
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    monkeypatch.delenv("MOONMCP_STATE_DIR", raising=False)
+    monkeypatch.delenv("MOONMCP_EXPECTED_LOCATION_ID", raising=False)
+    original = tmp_path / ".hermes" / "moonmcp_state"
+    original.mkdir(parents=True, mode=0o700)
+    assert Path(_default_state_dir()) == original
+    assert Path(os.environ["MOONMCP_STATE_DIR"]) == original
+    assert list(original.iterdir()) == []

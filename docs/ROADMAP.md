@@ -1,4 +1,4 @@
-# MoonMCP roadmap
+# ClueKnot roadmap
 
 > [December 2026 status and evidence](ROADMAP_STATUS_2026-12-15.md) · See the current boundaries for saved records, local references and client handoff.
 
@@ -8,7 +8,7 @@ For the dated source-based reconciliation of delivered work and open acceptance
 requirements, see [implementation status (2026-10-21)](ROADMAP_STATUS_2026-10-21.md).
 Historical phase labels below do not certify that an entire phase is complete.
 
-MoonMCP is a **stateful security-research harness exposed through MCP**. The
+ClueKnot is a **stateful security-research harness exposed through MCP**. The
 [harness architecture and delivery roadmap](RESEARCH_HARNESS_ROADMAP.md) defines
 the current host/server responsibility split and the next external-agent
 effectiveness experiment. It reuses existing runs, tools, evidence and recovery.
@@ -48,7 +48,7 @@ every bug-bounty program carry its own identity (custom header + User-Agent).
 
 ## Phase 2 — Discoverability (a skill + a catalog) ✅
 
-**Goal:** an agent should immediately understand what MoonMCP can do and reach
+**Goal:** an agent should immediately understand what ClueKnot can do and reach
 for the right tool.
 
 - ✅ **`tool_catalog` tool.** Returns the tool inventory grouped by family
@@ -58,19 +58,19 @@ for the right tool.
   map of the server (`moonmcp/catalog.py`; a test asserts it never drifts from the
   registered tools).
 - ✅ **A Claude Code skill** (`.claude/skills/moonmcp/SKILL.md`) that teaches an
-  agent the MoonMCP workflow (status → catalog → scope/program → passive → light
+  agent the ClueKnot workflow (status → catalog → scope/program → passive → light
   active → intrusive-with-consent → report), the rules of engagement, and when to
   use which tool, so the capabilities are self-describing rather than tribal
   knowledge.
 - ✅ **Assessment process skills.** `assessment-planning`,
   `systematic-validation`, and `run-coordination` adapt the planning,
   evidence-before-claims, and resumable execution patterns from the
-  MIT-licensed obra/superpowers project to MoonMCP's scope/budget/coverage model.
+  MIT-licensed obra/superpowers project to ClueKnot's scope/budget/coverage model.
   The remaining agent-runtime work is tracked in `docs/AUTONOMY_ROADMAP.md`.
 
 ## Phase 3 — Deep Kali / external-tool integration ✅ (core)
 
-**Goal:** when MoonMCP runs on Kali (or any box with the usual toolbox), it
+**Goal:** when ClueKnot runs on Kali (or any box with the usual toolbox), it
 should safely orchestrate the installed CLIs and parse their output — never
 reinventing nmap/nuclei/ffuf, just driving them behind the scope guard.
 
@@ -89,9 +89,9 @@ reinventing nmap/nuclei/ffuf, just driving them behind the scope guard.
 
 ## Phase 4 — A Burp-like interception layer *(legal integrations only)*
 
-**Goal:** the "intercept / repeat / replay" workflow, inside MoonMCP.
+**Goal:** the "intercept / repeat / replay" workflow, inside ClueKnot.
 
-> **Licensing note.** MoonMCP will **not** bundle, download, or incorporate
+> **Licensing note.** ClueKnot will **not** bundle, download, or incorporate
 > pirated or cracked commercial software (e.g. cracked Burp Suite Professional).
 > That is a copyright/licence violation and off the table. The plan below uses a
 > native implementation plus **legitimate** integrations only.
@@ -126,7 +126,7 @@ reinventing nmap/nuclei/ffuf, just driving them behind the scope guard.
 
 ## Phase 6 — Composable autonomy (Strix as a co-tool) ✅ (foundation)
 
-**Goal:** an external agent uses MoonMCP's research state and checks, with optional
+**Goal:** an external agent uses ClueKnot's research state and checks, with optional
 focused delegation to [Strix](https://github.com/usestrix/strix). The delegate
 returns candidate evidence for independent review and reproduction. The external
 agent owns strategy; neither a delegate report nor a successful tool call is an
@@ -145,7 +145,7 @@ automatic finding confirmation. Measure the cost and result of delegation.
   [integration boundaries](STRIX_INTEGRATION.md).
 - ✅ **CLI/library bridge examples.** An external delegate with suitable shell
   or Python access can reach `moonmcp call <tool>` / `moonmcp tools` and the Python
-  library. Tool profiles select complementary MoonMCP capabilities. Registered
+  library. Tool profiles select complementary ClueKnot capabilities. Registered
   tool gates apply to those calls; they do not govern everything the delegate
   does. Verify compatibility with the chosen delegate version.
 - ✅ **Shared memory hub** (`moonmcp/memory.py`) — the keystone that lets a chain

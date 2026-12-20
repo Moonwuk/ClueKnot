@@ -49,7 +49,9 @@ def _copies(extra: list[Path]) -> list[dict]:
                    home / "hermes_pipeline"):
         roots.append(parent)
         try:
-            roots.extend(sorted(p for p in parent.iterdir() if p.name.lower().startswith("moonmcp"))[:_LIMIT])
+            roots.extend(sorted(
+                p for p in parent.iterdir() if p.name.lower().startswith(("moonmcp", "clueknot"))
+            )[:_LIMIT])
         except OSError:
             continue
     seen = {PACKAGE}
@@ -119,6 +121,7 @@ def run(args) -> int:
         **runtime(os.environ.get("MOONMCP_STATE_DIR", "")),
         "python_executable": sys.executable,
         "launcher_on_path": shutil.which("moonmcp"),
+        "clueknot_on_path": shutil.which("clueknot"),
         "launchers": list(dict.fromkeys(
             launcher for directory in os.get_exec_path()
             if directory and (launcher := shutil.which("moonmcp", path=directory))

@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "moonmcp"
 dynamic = ["version"]
-description = "MCP server for AI-assisted penetration testing and bug bounty, with scope controls, web and API checks, resumable tasks and evidence-based reporting."
+description = "ClueKnot (formerly MoonMCP) is a local MCP server for security research with shared project journals, bookmarks and decision history."
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
@@ -62,6 +62,7 @@ dev = [
 ]
 
 [project.scripts]
+clueknot = "moonmcp.diagnostics:main"
 moonmcp = "moonmcp.__main__:main"
 moonmcp-journal = "moonmcp.insights:main"
 moonmcp-notes = "moonmcp.note_jobs:main"

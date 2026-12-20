@@ -21,7 +21,7 @@
 
 На 11 диагностических запросах известных проблем ожидаемый инструмент попадал в top-5 в 2 случаях у прежнего алгоритма и в 11 у нового. Это development-набор, а не held-out benchmark. Полные результаты проверки конкретного изменения следует читать в его PR/CI.
 
-Исследования и границы выводов: [аудит инструментов из PR #11](https://github.com/Moonwuk/MoonMcp/blob/de198f89bf790be5b5deec6cb1eae2a00f998bf9/docs/AGENT_TOOLING_RESEARCH.md), [похожие реализации флагов](FLAG_SYSTEM_RESEARCH.md).
+Исследования и границы выводов: [аудит инструментов из PR #11](https://github.com/Moonwuk/ClueKnot/blob/de198f89bf790be5b5deec6cb1eae2a00f998bf9/docs/AGENT_TOOLING_RESEARCH.md), [похожие реализации флагов](FLAG_SYSTEM_RESEARCH.md).
 
 ## Что уже есть и где ограничения
 

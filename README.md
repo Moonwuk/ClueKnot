@@ -1,10 +1,12 @@
-# 🌙 MoonMCP
+# ClueKnot
 
 **English** · [Русский](README.ru.md)
 
-**MoonMCP gives AI agents tools for penetration testing and bug bounty work.** An agent can inspect a web application and its APIs, run authorized security checks, compare results with source code and prepare a report backed by evidence. A project journal keeps tasks, observations and decisions available across sessions.
+**Different agents. One investigation.**
 
-MoonMCP runs locally as a [Model Context Protocol](https://modelcontextprotocol.io/) (MCP) server. Connect it to Hermes, OpenCode or another MCP client and choose your model in the client. You can also call individual tools from the command line without a model.
+ClueKnot (formerly MoonMCP) keeps a shared journal for security research and bug bounty work. One agent can bookmark an observation and link it to supporting material. In the next session, another agent with access to the same journal can review the decision and pick up the open question.
+
+ClueKnot runs locally as a [Model Context Protocol](https://modelcontextprotocol.io/) (MCP) server. Connect it to Hermes, OpenCode or another MCP client and choose your model in the client. You can also call individual tools from the command line without a model.
 
 [How it works](#how-it-works) · [Tools](#tool-surface) · [Quick start](#quick-start) · [Client setup](#mcp-client-configuration) · [Journal](#bookmarking-saved-work) · [Report review](#reviewing-saved-records) · [Configuration](#configuration) · [Documentation](#documentation)
 
@@ -19,8 +21,8 @@ Run `python -m moonmcp.safeguard status` in the server environment before connec
 Suppose your team shipped a new release. You ask your agent to compare the security settings of the last two versions.
 
 1. **You define the task and its limits.** For example, restrict the comparison to two saved datasets.
-2. **The agent chooses a tool.** In this case it gives MoonMCP two lists of HTTP response headers.
-3. **MoonMCP compares the lists** and returns the difference. In this example, the second list is missing `Content-Security-Policy`.
+2. **The agent chooses a tool.** In this case it gives ClueKnot two lists of HTTP response headers.
+3. **ClueKnot compares the lists** and returns the difference. In this example, the second list is missing `Content-Security-Policy`.
 4. **The agent interprets the result.** It can flag the change and leave a question for the next session. *Did the two responses come from the same page?* The comparison alone cannot establish security impact.
 
 An agent in another session can retrieve the saved flag, supporting material and decision history by opening the same project journal. Chat history stays with the client.
@@ -54,7 +56,7 @@ Use `tool_catalog` for the complete list in your installation. Pass an identifie
 ### Built-in features and optional components
 
 - **Core checks** run in Python. The package requires the MCP SDK and `defusedxml`. Some browser features also need Playwright and Chromium.
-- **External utilities** are installed separately. The [utility registry](moonmcp/external/cli.py) lists 57 programs, including `httpx`, `nmap`, `nuclei` and `sslyze`. This is a separate inventory. The three tools in the `external` family connect MoonMCP to installed utilities.
+- **External utilities** are installed separately. The [utility registry](moonmcp/external/cli.py) lists 57 programs, including `httpx`, `nmap`, `nuclei` and `sslyze`. This is a separate inventory. The three tools in the `external` family connect ClueKnot to installed utilities.
 - **Memory and reference sources** serve different purposes. An agent retrieves previous project observations from memory and checks them against built-in catalogs, configured notes and CVE data. The built-in graph records relationships between entries. Graphify can produce a separate snapshot of notes.
 
 ### How a tool call is processed
@@ -62,7 +64,7 @@ Use `tool_catalog` for the complete list in your installation. Pass an identifie
 ```text
 You → agent in Hermes or OpenCode
               ⇅ MCP over stdio
-           MoonMCP ← command line
+          ClueKnot ← command line
               ├── catalog and access rules
               ├── built-in functions and external utilities
               └── project journal and saved artifacts
@@ -84,14 +86,16 @@ Use **Python 3.10+**. From the repository root, run these Bash commands with [uv
 uv venv
 source .venv/bin/activate
 uv pip install .
-moonmcp --version
+clueknot --version
 ```
+
+**Upgrading from MoonMCP?** Keep your client settings, the `moonmcp` package, `MOONMCP_*` variables and journal location. The `clueknot` command provides local diagnostics only. The MCP server command remains `moonmcp`. [Check your installation](docs/VERSIONING.md#upgrading-from-moonmcp).
 
 With pip, use `python3 -m venv .venv`, activate it as above and run `python -m pip install .`. For a standalone command, use `uv tool install --from . moonmcp` instead.
 
 ### Try the release comparison offline
 
-Here are the two header lists from the example above. The commands work entirely on the supplied data. Run the entire block in a fresh shell with the virtual environment active and no existing MoonMCP settings.
+Here are the two header lists from the example above. The commands work entirely on the supplied data. Run the entire block in a fresh shell with the virtual environment active and no existing ClueKnot settings.
 
 ```bash
 (
@@ -129,7 +133,7 @@ This example uses the `passive` profile. It includes list comparisons, flags, re
 
 **Try asking your agent** to work through this task after connecting.
 
-> Use only the data in this message. Compare the response headers before the release (`Content-Security-Policy`, `Referrer-Policy`) and after it (`Referrer-Policy`) with MoonMCP. Save the difference as a note for `demo.invalid` and bookmark it in project `demo`. Leave a question for me to check against the original responses.
+> Use only the data in this message. Compare the response headers before the release (`Content-Security-Policy`, `Referrer-Policy`) and after it (`Referrer-Policy`) with ClueKnot. Save the difference as a note for `demo.invalid` and bookmark it in project `demo`. Leave a question for me to check against the original responses.
 
 In a new session, ask the agent to retrieve the flags for project `demo` and explain what still needs checking. Both sessions need access to the same journal.
 
@@ -173,7 +177,7 @@ available in host history. `export_findings(format="csv")` includes verdicts and
 `export_csv` retains its original six columns.
 
 Use `export_findings(format="summary", run_id=...)` for counts by severity and
-verdict without free text, IDs or locations. For detailed exports MoonMCP masks
+verdict without free text, IDs or locations. For detailed exports ClueKnot masks
 common credentials and email addresses and limits evidence to 2,000 characters
 including a truncation marker. Review the copy before sharing. Local storage,
 `list_findings`, history and memory may still contain the original sensitive data.
@@ -189,7 +193,7 @@ without target names, evidence or free text. Internal exports remain the default
 
 With an explicit `MOONMCP_STATE_DIR`, `moonmcp-journal export html --save`
 creates a local dashboard. Optional daily counters use `MOONMCP_USAGE=1`.
-The loopback service publishes a fixed snapshot. To let another local MoonMCP
+The loopback service publishes a fixed snapshot. To let another local ClueKnot
 process check the snapshot, opt in with `moonmcp-journal serve --checks`.
 After the operator configures `MOONMCP_JOURNAL_PEERS`, an agent can list
 aliases with `journal_sources` and call `journal_check` for integrity, field

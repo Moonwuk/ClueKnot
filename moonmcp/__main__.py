@@ -1,20 +1,11 @@
-"""``python -m moonmcp`` / ``moonmcp`` console entry point.
-
-Besides serving over stdio (the default), this exposes two subcommands so a
-**shell-based agent** (e.g. Strix's command-execution tool, a CI step, or any
-tool without an MCP client) can drive MoonMCP's tools and get JSON back:
-
-* ``moonmcp tools``            — list the exposed tools (respects MOONMCP_PROFILE).
-* ``moonmcp call <tool> …``    — invoke one tool non-interactively, print JSON.
-"""
+"""Original MoonMCP command for ClueKnot. Keep the existing CLI name and version label."""
 
 from __future__ import annotations
 
 import argparse
 import sys
-from pathlib import Path
 
-from . import __version__, sdk
+from . import __version__, diagnostics, sdk
 
 
 def _coerce(v: str) -> object:
@@ -115,7 +106,7 @@ def _cmd_call(tool: str, json_args: str | None, kv_args: list[str], *,
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="moonmcp",
-        description="MoonMCP — a scope-aware bug-bounty & reconnaissance MCP server.",
+        description="ClueKnot (formerly MoonMCP) — local MCP server and project journal.",
     )
     parser.add_argument("--version", action="version", version=f"MoonMCP {__version__}")
     parser.add_argument(
@@ -123,7 +114,7 @@ def main(argv: list[str] | None = None) -> int:
         help="Print detected capabilities and exit (does not start the server).",
     )
     sub = parser.add_subparsers(dest="cmd")
-    sub.add_parser("validate-config", help="Check configuration without opening the journal.")
+    diagnostics.add_commands(sub)
     p_tools = sub.add_parser("tools", help="List the exposed MCP tools (respects MOONMCP_PROFILE).")
     p_tools.add_argument("--json", action="store_true", help="Emit JSON.")
     p_call = sub.add_parser("call", help="Invoke one tool non-interactively and print JSON.")
@@ -134,28 +125,10 @@ def main(argv: list[str] | None = None) -> int:
                         help="JSON object of arguments, e.g. '{\"target\":\"x\"}'.")
     p_call.add_argument("--arg", action="append", default=[], metavar="K=V",
                         help="A single argument as key=value (repeatable).")
-    doctor = sub.add_parser("doctor", help="Identify the installation and compare observed builds.")
-    doctor.add_argument("--checkout", action="append", type=Path, default=[])
-    doctor.add_argument("--running-fingerprint", help="Fingerprint from the running MCP server.")
-    doctor.add_argument("--history", type=Path, help="Local JSON file in a private directory.")
-    doctor.add_argument("--record", action="store_true", help="Record the observed build in --history.")
     args = parser.parse_args(argv)
 
-    if args.cmd == "doctor":
-        from .doctor import run as run_doctor
-
-        if args.record and args.history is None:
-            doctor.error("--record requires --history")
-        return run_doctor(args)
-
-    if args.cmd == "validate-config":
-        import json
-
-        from .config import validate_config
-
-        validation = validate_config()
-        print(json.dumps(validation, indent=2))
-        return 0 if validation["ok"] else 2
+    if hasattr(args, "diagnostic"):
+        return args.diagnostic(args)
 
     if args.check:
         import json

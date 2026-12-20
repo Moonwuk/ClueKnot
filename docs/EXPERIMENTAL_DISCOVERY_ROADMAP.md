@@ -2,12 +2,12 @@
 
 **Status:** third-stage proposal; documentation only. No runtime capability,
 completed prerequisite or measured discovery gain is claimed.
-**Planning baseline:** [`27702d3`](https://github.com/Moonwuk/MoonMcp/commit/27702d3037b68dbe31b960ea69fb20ba428469f2), 2026-10-14.
-**Predecessors:** [evidence-driven discovery, PR #15](https://github.com/Moonwuk/MoonMcp/pull/15)
-and [advanced discovery, PR #16](https://github.com/Moonwuk/MoonMcp/pull/16).
+**Planning baseline:** [`27702d3`](https://github.com/Moonwuk/ClueKnot/commit/27702d3037b68dbe31b960ea69fb20ba428469f2), 2026-10-14.
+**Predecessors:** [evidence-driven discovery, PR #15](https://github.com/Moonwuk/ClueKnot/pull/15)
+and [advanced discovery, PR #16](https://github.com/Moonwuk/ClueKnot/pull/16).
 Both were open when this proposal was prepared. Use their pinned
-[foundation plan](https://github.com/Moonwuk/MoonMcp/blob/2bfa753eaa87288c71c90fcd16eb2c740170db5e/docs/VULNERABILITY_DISCOVERY_ROADMAP.md)
-and [advanced plan](https://github.com/Moonwuk/MoonMcp/blob/da23a953f2cdaaa3481b9b2e183dab109ecff7ca/docs/ADVANCED_DISCOVERY_ROADMAP.md)
+[foundation plan](https://github.com/Moonwuk/ClueKnot/blob/2bfa753eaa87288c71c90fcd16eb2c740170db5e/docs/VULNERABILITY_DISCOVERY_ROADMAP.md)
+and [advanced plan](https://github.com/Moonwuk/ClueKnot/blob/da23a953f2cdaaa3481b9b2e183dab109ecff7ca/docs/ADVANCED_DISCOVERY_ROADMAP.md)
 for stable references. This document can be reviewed or merged independently;
 merging a roadmap does not satisfy an implementation gate.
 
