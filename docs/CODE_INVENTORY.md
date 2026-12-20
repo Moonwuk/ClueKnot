@@ -2,7 +2,7 @@
 
 [Карта кода](../CODE-MAP.md) · [План V3](ARCHITECTURE_V3_ROADMAP.md) · [Архитектура V2](ARCHITECTURE_V2.md)
 
-В Git числится **413** файлов `.py`. Из них **222** входят в каталог пакета `moonmcp/`. Учтены инициализаторы пакетов и встроенные таблицы данных. Число файлов ничего не говорит о количестве доступных инструментов или тестов.
+В Git числится **414** файлов `.py`. Из них **223** входят в каталог пакета `moonmcp/`. Учтены инициализаторы пакетов и встроенные таблицы данных. Число файлов ничего не говорит о количестве доступных инструментов или тестов.
 
 Индекс собран из `git ls-files`. Числа рядом с каталогами учитывают только непосредственно лежащие в них файлы. После добавления путей в Git выполните `python scripts/code_map.py`. Не редактируйте этот документ вручную.
 
@@ -13,7 +13,7 @@
 - `moonmcp-journal` → [`moonmcp/insights.py`](../moonmcp/insights.py) → `main`
 - `moonmcp-notes` → [`moonmcp/note_jobs.py`](../moonmcp/note_jobs.py) → `main`
 
-## moonmcp · 72
+## moonmcp · 73
 
 - [`__init__.py`](../moonmcp/__init__.py) · [`__main__.py`](../moonmcp/__main__.py) · [`_evaluation_fixture.py`](../moonmcp/_evaluation_fixture.py) · [`_note_worker.py`](../moonmcp/_note_worker.py)
 - [`_version.py`](../moonmcp/_version.py) · [`agent_state.py`](../moonmcp/agent_state.py) · [`agent_tools.py`](../moonmcp/agent_tools.py) · [`audit.py`](../moonmcp/audit.py)
@@ -33,6 +33,7 @@
 - [`research_setup.py`](../moonmcp/research_setup.py) · [`result_status.py`](../moonmcp/result_status.py) · [`runs.py`](../moonmcp/runs.py) · [`safeguard.py`](../moonmcp/safeguard.py)
 - [`scope.py`](../moonmcp/scope.py) · [`sdk.py`](../moonmcp/sdk.py) · [`serialization.py`](../moonmcp/serialization.py) · [`server.py`](../moonmcp/server.py)
 - [`strix_adapted.py`](../moonmcp/strix_adapted.py) · [`toolsearch.py`](../moonmcp/toolsearch.py) · [`toolspec.py`](../moonmcp/toolspec.py) · [`usage.py`](../moonmcp/usage.py)
+- [`visibility.py`](../moonmcp/visibility.py)
 
 ## moonmcp/external · 3
 

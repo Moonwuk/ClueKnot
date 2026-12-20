@@ -48,6 +48,14 @@ def _env_int(name: str, default: int) -> int:
         return default
 
 
+def split_entries(raw: str | None) -> list[str]:
+    """Split a comma/space/newline-separated string into entries."""
+
+    if not raw:
+        return []
+    return [e.strip() for e in raw.replace("\n", ",").replace(" ", ",").split(",") if e.strip()]
+
+
 def _env_list(name: str) -> list[str]:
     raw = os.environ.get(name, "")
     return [item.strip() for item in raw.replace("\n", ",").split(",") if item.strip()]
