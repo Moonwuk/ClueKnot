@@ -5,7 +5,8 @@ function understood, every finding filed with a severity and effort estimate.
 The goal is a complete, prioritized picture of what's strong, what's OK, and
 what to improve — and where the leverage is.
 
-Start with the [December review and evidence](../docs/ROADMAP_STATUS_2026-12-15.md)
+Start with the [December 20 update](../docs/ROADMAP_STATUS_2026-12-20.md),
+the [December 15 review and evidence](../docs/ROADMAP_STATUS_2026-12-15.md)
 and the [October baseline](../docs/ROADMAP_STATUS_2026-10-21.md). Each layer
 retains its original findings, priorities and old test results. The table counts
 distinct IDs in that layer's Markdown tables, including items subsequently fixed.

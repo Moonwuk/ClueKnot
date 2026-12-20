@@ -387,13 +387,18 @@ def search_knowledge_base(source: str, keyword: str, limit: int = 20, *,
         return TextFailure("Для citations нужно 1–100 результатов. Лимит должен быть положительным.",
                            "invalid_input")
     matches, skipped = _grep_kb(source_dir, keyword, max_matches=limit, citations=citations, source=source)
+    # The reader stops at the limit. There may or may not be another match.
+    reached = len(matches) == limit
+    status = "partial" if skipped or reached else ("matches" if matches else "no_matches")
     if citations:
         return json.dumps({"source": source, "directory": dir_name, "trust": "untrusted",
-                           "matches": matches, "limit_reached": len(matches) == limit,
-                           "skipped_files": skipped}, ensure_ascii=False)
-    if not matches:
+                           "matches": matches, "limit_reached": reached,
+                           "skipped_files": skipped, "status": status}, ensure_ascii=False)
+    if status == "no_matches":
         return f"Совпадений для \"{keyword}\" в {source} не найдено."
-    # Node parity: paths relative to the knowledge_base root (dir_name/…).
+    if not matches:
+        return f"Поиск в {source} неполный. Пропущено файлов: {skipped}."
+    # Preserve the legacy file:line: text format. Coverage is in citations mode.
     return "\n".join(
         f"{dir_name}/{m['file']}:{m['line']}: {m['text']}" for m in matches
     )

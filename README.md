@@ -375,6 +375,7 @@ The [implementation priorities](docs/IMPLEMENTATION_PRIORITIES.md) distinguish c
 ### Architecture, project history and references
 
 - [Research harness: positioning, architecture and delivery roadmap](docs/RESEARCH_HARNESS_ROADMAP.md)
+- [Roadmap update and local bookmark experiment (2026-12-20, RU)](docs/ROADMAP_STATUS_2026-12-20.md)
 - [Roadmap status and client handoff checks (2026-12-15, RU)](docs/ROADMAP_STATUS_2026-12-15.md)
 - [Earlier implementation audit (2026-10-21)](docs/ROADMAP_STATUS_2026-10-21.md)
 - [Implementation priorities and discovery-plan index](docs/IMPLEMENTATION_PRIORITIES.md)

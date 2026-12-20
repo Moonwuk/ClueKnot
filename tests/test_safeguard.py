@@ -325,3 +325,26 @@ def test_alias_of_notebook_parent_is_not_a_source(tmp_path, monkeypatch):
     (tmp_path / "link").symlink_to(folder.parent, target_is_directory=True)
     monkeypatch.setenv("MOONMCP_NOTES_DIR", str(tmp_path / "link" / "notes"))
     assert note_sources.configured_root() is None
+
+
+@POSIX
+async def test_restored_bookmark_in_two_fresh_readers(tmp_path, live):
+    ctx = build_context(Settings(state_dir=str(live)))
+    try:
+        shelf = "library.invalid"
+        mid = ctx.memory.add(kind="note", title="Atlas", body=MARK, target=shelf)
+        ctx.flags.record("books", shelf, "Copy editor bookmark",
+                         [{"ref": "fixture://books", "source_group": "library"}],
+                         subject=f"memory:{mid}", purpose="bookmark")
+    finally:
+        for store in (ctx.flags, ctx.memory, ctx.runs, ctx.findings):
+            store.close()
+    backup, restored = tmp_path / "backup", tmp_path / "restored"
+    pin = cli("backup", backup)["sha256"]
+    assert cli("verify", backup, "--sha256", pin)["sha256"] == pin
+    assert cli("restore", backup, restored, "--sha256", pin)["sha256"] == pin
+    for _ in range(2):
+        async with _session(restored, MOONMCP_EXPOSE_TOOLS="memory_search") as reader:
+            page = await _ok(reader, "memory_search", query="Atlas", kind="note", project="books")
+            assert page["exact_title_bookmarks"] == {"status": "single", "item_id": mid, "count": 1}
+            assert page["results"][0]["body"] == MARK

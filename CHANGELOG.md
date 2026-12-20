@@ -6,10 +6,18 @@ It follows [Keep a Changelog](https://keepachangelog.com/) and semantic versioni
 ## [Unreleased]
 
 ### Added
+- Local memory results report query coverage. For an exact note title, project
+  bookmarks distinguish one matching record, ambiguity, no match and a partial page.
+  See the [offline journal comparison](docs/JOURNAL_RECALL.md).
 - `clueknot --version`, `clueknot doctor` and `clueknot validate-config` for local diagnostics.
   The installation inventory recognises both ClueKnot and MoonMCP checkout names.
 - Versioned CI builds and local installation diagnostics with an optional upgrade history.
 - Include the running build identity in server status.
+
+### Fixed
+- Distinguish requests for journal notes from explicit Obsidian lookups.
+  Warn about skipped files on an empty text response. Citation JSON now labels
+  limited or skipped searches as partial.
 
 ### Security
 - Validate settings before stdio and CLI calls, refuse shared write access to

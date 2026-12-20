@@ -111,3 +111,41 @@ async def test_hidden_journal_tool_stays_hidden(tmp_path):
         for query in ("сохранить заметку", "save a note", "memory_add"):
             result = await _ok(client, "tool_search", query=query, available_only=False)
             assert all(card["name"] != "memory_add" for card in result["candidates"])
+
+
+def test_journal_lookup_with_configured_document_sources(tmp_path, monkeypatch):
+    docs = tmp_path / "library"
+    docs.mkdir(mode=0o700)
+    (docs / "Index.md").write_text("Library")
+    monkeypatch.setenv("HERMES_PIPELINE_KB", str(docs))
+    monkeypatch.setenv("MOONMCP_NOTES_DIR", str(docs))
+    for query, first in (
+        ("Найди заметки по прошлой сессии", "memory_search"),
+        ("Найди заметки в Obsidian", "search_knowledge_base"),
+        ("Найди заметки в базе знаний", "search_knowledge_base"),
+        ("Find notes in Obsidian", "search_knowledge_base"),
+        ("Поищи в памяти проекта", "memory_search"),
+        ("memory_search", "memory_search"),
+    ):
+        names = [c["name"] for c in toolsearch.search(query, limit=3)["candidates"]]
+        assert names[:1] == [first], (query, names)
+        if "прошлой" in query:
+            assert "search_knowledge_base" in names  # the competing source is actually present
+
+
+async def test_note_search_window_survives_restart(tmp_path):
+    async with _session(tmp_path) as c:
+        for i in range(3):
+            await _ok(c, "memory_add", kind="note", title=f"Atlas edition {i}")
+    async with _session(tmp_path) as c:
+        recent = await _ok(c, "memory_search", kind="note", limit=2)
+        assert recent["count"] == len(recent["results"]) == 2
+        assert recent["coverage"] == {
+            "source": "local_memory", "mode": "recent", "limit": 2,
+            "has_more": True, "filters": ["kind"],
+        }
+        exact = await _ok(c, "memory_search", query="Atlas", limit=3)
+        assert exact["count"] == 3 and not exact["coverage"]["has_more"]
+        missing = await _ok(c, "memory_search", query="Atlas", trust="curated")
+        assert not missing["results"] and missing["coverage"]["filters"] == ["trust"]
+        assert missing["coverage"]["mode"] in ("fts5", "like")
