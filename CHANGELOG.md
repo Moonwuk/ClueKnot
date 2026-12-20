@@ -41,6 +41,10 @@ Earlier maintenance entries are available in the [changelog archive](changelog/R
   require attestations before publication on future version tags.
 
 ### Changed
+- Bind local journal readers to their application. Both CSV exports now use
+  one formatter. Existing Python imports, resource URIs and column order remain
+  available. Duplicate tool names and static resource URIs within a single
+  application now fail during registration.
 - Renamed the project to ClueKnot. The Python package, MCP client command,
   `MOONMCP_*` settings and journal paths stay the same. No data migration is needed
   for the rename. See the [upgrade notes](docs/VERSIONING.md#upgrading-from-moonmcp).
