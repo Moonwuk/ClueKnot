@@ -2,6 +2,7 @@
 
 This changelog covers ClueKnot and earlier versions known as MoonMCP.
 It follows [Keep a Changelog](https://keepachangelog.com/) and semantic versioning.
+Earlier maintenance entries are available in the [changelog archive](changelog/README.md).
 
 ## [Unreleased]
 
@@ -18,6 +19,8 @@ It follows [Keep a Changelog](https://keepachangelog.com/) and semantic versioni
 - Include the running build identity in server status.
 
 ### Fixed
+- Collect session telemetry and proxy rule boundary tests with the default pytest suite.
+  Remove the redundant root-level orchestration check tied to a developer checkout.
 - Distinguish requests for journal notes from explicit Obsidian lookups.
   Warn about skipped files on an empty text response. Citation JSON now labels
   limited or skipped searches as partial.
