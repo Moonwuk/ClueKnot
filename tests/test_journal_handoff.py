@@ -23,7 +23,7 @@ from .test_editorial_review import FORM
 @pytest.fixture
 def journal(tmp_path, monkeypatch):
     folder = tmp_path / "edition"
-    folder.mkdir()
+    folder.mkdir(mode=0o700)
     monkeypatch.setenv("MOONMCP_STATE_DIR", str(folder))
     monkeypatch.delenv("MOONMCP_EXPECTED_LOCATION_ID", raising=False)
     with closing(FindingsStore(db_path=str(folder / "findings.db"))) as store:
@@ -84,7 +84,7 @@ def test_decisions_are_separate_from_archival_review(journal):
 
 def test_markdown_and_memory_versions(journal, monkeypatch):
     vault = journal.parent / "vault"
-    vault.mkdir()
+    vault.mkdir(mode=0o700)
     monkeypatch.setenv("MOONMCP_NOTES_DIR", str(vault))
     page = vault / "Private.md"
     page.write_text("first draft")
