@@ -10,6 +10,18 @@ from ..runs import RunBudget, seed_assessment
 from . import local_registration
 
 
+def register_resource(mcp: Any, get_context: Callable[[], AppContext]) -> Callable[[], str]:
+    @mcp.resource("runs://recent")
+    def runs_resource() -> str:
+        """Recent resumable assessments with task, coverage and budget summaries."""
+
+        import json
+
+        return json.dumps({"runs": get_context().runs.list_runs(limit=50)}, indent=2)
+
+    return runs_resource
+
+
 def register(mcp: Any, safe_tool: Callable, get_context: Callable[[], AppContext]) -> dict[str, Callable]:
     """Bind tools to this server; imports do not register or create context."""
     exported: dict[str, Callable] = {}

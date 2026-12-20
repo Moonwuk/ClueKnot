@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 import re
 import subprocess
@@ -10,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from moonmcp import check_status, ci_status
+from moonmcp import check_status, ci_status, diagnostics
 from moonmcp.families.journal_peers import _assessment
 
 from .test_agent_workflow_protocol import _ok, _session
@@ -110,7 +111,7 @@ def test_invalid_snapshot_is_never_an_empty_search_or_a_green_build(raw):
 
 
 @pytest.mark.parametrize("index,code", [(7, 0), (8, 2), (9, 2), (13, 2), (15, 1), (16, 1)])
-def test_cli_exit_codes(index, code):
+def test_cli_exit_codes(index, code, monkeypatch, capsys):
     sample = json.dumps(CASES[index - 1]["input"])
     proc = subprocess.run(
         [sys.executable, "-m", "moonmcp", "ci-status"],
@@ -121,6 +122,10 @@ def test_cli_exit_codes(index, code):
     )
     assert proc.returncode == code
     assert json.loads(proc.stdout) == ci_status.evaluate(sample)
+    # The installed clueknot entry point delegates directly to diagnostics.main.
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(sample.encode("utf-8"))))
+    assert diagnostics.main(["ci-status"]) == proc.returncode
+    assert capsys.readouterr().out == proc.stdout
 
 
 async def test_ci_after_restart_is_recomputed_from_the_current_journal_revision(tmp_path):

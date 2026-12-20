@@ -160,6 +160,23 @@ class MoonMCPFastMCP(FastMCP):
     compact_requested: bool = False
     advertised_tools: set[str] | None = None
 
+    # The SDK normally accepts duplicate registrations with a warning. Stop
+    # before a second provider can silently inherit another handler's name.
+    _static_uris: frozenset[str] = frozenset()
+
+    def add_tool(self, fn: Any, name: str | None = None, *args: Any, **kwargs: Any) -> None:
+        key = name or getattr(fn, "__name__", None)
+        if key and get_registered(self, key) is not None:
+            raise ValueError(f"duplicate tool name: {key}")
+        super().add_tool(fn, name, *args, **kwargs)
+
+    def add_resource(self, resource: Any) -> None:
+        uri = str(resource.uri)
+        if uri in self._static_uris:
+            raise ValueError(f"duplicate resource URI: {uri}")
+        super().add_resource(resource)
+        self._static_uris = self._static_uris.union((uri,))
+
     async def list_tools(self) -> list[Tool]:
         tools = await super().list_tools()
         advertised = []

@@ -29,12 +29,14 @@ See the [code map](../CODE-MAP.md) and [architecture review](ARCHITECTURE_V2.md)
 | `execution.py` | Validation, receipts, budgeting, target/auth binding, cancellation and replay; policy sets are derived views |
 | `sdk.py` | SDK manager/function-metadata access, native validation and conversion, profile removal and protocol adapter |
 | `outcomes.py` | Versioned execution status, error classification, legacy text errors and exception guard; compatibility imports remain available |
-| `families/composition.py` | Explicit family registration and duplicate export checks |
+| `families/composition.py` | Explicit family registration, journal bindings and duplicate export checks |
 | `families/discovery.py` | Server status, catalog and search bound to one live server |
 | `families/knowledge.py` | Offline reference and signature lookup tools |
 | `families/memory.py` | Shared memory and lessons |
 | `families/runs.py` | Run/task/budget/artifact control tools |
 | `families/reporting.py` | Findings, labels, scoring, exports and surface snapshots |
+| `families/monitoring.py` | Audit log, recent audit resource and in-memory telemetry |
+| `report/csv_export.py` | CSV formatting for both journal exports |
 | `families/pipeline.py` | Existing local Hermes pipeline tools |
 | `families/passive.py` | 15 OSINT, public research and reference handlers |
 | `families/network.py` | 6 basic DNS/HTTP/TLS, header, fingerprint and well-known handlers |
@@ -44,8 +46,12 @@ See the [code map](../CODE-MAP.md) and [architecture review](ARCHITECTURE_V2.md)
 | `agent_tools.py` | Flags, hypotheses, managed dispatch and recovery tools |
 | `server.py` | Composition, authorization wrappers, resources/prompts and remaining network families |
 
-With the default profile and no optional peers, ten modules under `families/`
-provide 96 registered handlers at [97b100e](https://github.com/Moonwuk/ClueKnot/tree/97b100ec222ff9d1416b6ae2208483b444e37ff3).
+With the default profile and no optional peers, eleven modules under `families/`
+provide 99 registered tool handlers after the journal refactor. The earlier
+[snapshot](https://github.com/Moonwuk/ClueKnot/tree/97b100ec222ff9d1416b6ae2208483b444e37ff3)
+had 96. `JournalRegistration` shares one context getter across three registration
+positions to preserve the published order. The SDK adapter rejects duplicate tool
+names and static resource URIs within an application.
 The 12 catalog groups classify tools independently of their implementation modules.
 `composition.assemble` also calls the optional peer registrar and `agent_tools.register`.
 Imports of the extracted families do not construct application state. Registrations

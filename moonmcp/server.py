@@ -39,7 +39,7 @@ from . import strix_adapted as sa
 from .context import AppContext, build_context, to_dict
 from .external import cli
 from .external import nuclei as nucleimod
-from .families import monitoring
+from .families.composition import JournalRegistration, assemble
 from .intel import email as emailmod
 from .intel import oast as oastmod
 from .intel import oast_server as oastsrvmod
@@ -3091,8 +3091,9 @@ async def desync_modern_probe(target: str) -> dict:
     return to_dict(result)
 
 
-# Keep monitoring registrations in their original tool and resource list positions.
-audit_log = monitoring.register_audit_log(mcp, safe_tool, lambda: get_context())
+# Keep the three original registration positions while sharing one lazy provider.
+_journal = JournalRegistration(mcp, safe_tool, lambda: get_context())
+audit_log = _journal.register_audit_log()
 
 
 # ---------------------------------------------------------------------------
@@ -5048,35 +5049,7 @@ def capabilities_resource() -> str:
     )
 
 
-@mcp.resource("findings://current")
-def findings_resource() -> str:
-    """The session's recorded findings (severity-ranked) with a summary."""
-
-    import json
-
-    return json.dumps(get_context().findings.as_dict(), indent=2)
-
-
-audit_resource = monitoring.register_audit_resource(mcp, lambda: get_context())
-
-
-@mcp.resource("memory://recent")
-def memory_resource() -> str:
-    """The shared memory hub: stats + the most recent items (trust-labeled)."""
-
-    import json
-
-    ctx = get_context()
-    return json.dumps({"stats": ctx.memory.stats(), "recent": ctx.memory.recent(100)}, indent=2)
-
-
-@mcp.resource("runs://recent")
-def runs_resource() -> str:
-    """Recent resumable assessments with task, coverage and budget summaries."""
-
-    import json
-
-    return json.dumps({"runs": get_context().runs.list_runs(limit=50)}, indent=2)
+findings_resource, audit_resource, memory_resource, runs_resource = _journal.register_resources()
 
 
 @mcp.resource("injections://all")
@@ -5598,20 +5571,7 @@ async def proxy_rules(action: str = "list",
     return {"error": "unknown_action", "detail": f"action '{action}' not recognised"}
 
 
-@mcp.tool()
-@safe_tool
-async def export_csv(target: str | None = None,
-                     severity: str | None = None) -> dict:
-    """Legacy six-column CSV. Use export_findings(format="csv") for verdicts, runs and flags."""
-
-    ctx = get_context()
-    findings = ctx.finding_view(target, severity)["findings"]
-    csv_text = sa.render_findings_csv(findings)
-    ctx.audit.record("export_csv", tool="export_csv", decision="export", count=len(findings))
-    return {"format": "csv", "count": len(findings), "csv": csv_text}
-
-
-telemetry = monitoring.register_telemetry(mcp, safe_tool, lambda: get_context())
+export_csv, telemetry = _journal.register_outputs()
 
 
 # ---------------------------------------------------------------------------
@@ -5764,7 +5724,6 @@ async def detect_prompt_injection(target: str) -> dict:
     }
 
 
-from .families.composition import assemble  # noqa: E402
 from .registry import COMPACT_TOOLS  # noqa: E402
 
 # Preserve Python imports of legacy handler names at this one compatibility boundary.

@@ -61,3 +61,27 @@ async def test_structured_output_validation_survives_protocol_adapter():
     assert wire["isError"]
     assert wire["structuredContent"]["error"] == "output_validation_error"
     assert "wrong" not in str(wire)
+
+
+async def test_duplicate_names_and_static_uris_fail_per_application():
+    first = sdk.MoonMCPFastMCP("first")
+    second = sdk.MoonMCPFastMCP("second")
+
+    def initial() -> str:
+        return "first"
+
+    def replacement() -> str:
+        return "second"
+
+    first.tool(name="read_entry")(initial)
+    first.resource("journal://current")(initial)
+    with pytest.raises(ValueError, match="duplicate tool name"):
+        first.tool(name="read_entry")(replacement)
+    with pytest.raises(ValueError, match="duplicate resource URI"):
+        first.resource("journal://current")(replacement)
+
+    second.tool(name="read_entry")(replacement)
+    second.resource("journal://current")(replacement)
+    for app, handler in ((first, initial), (second, replacement)):
+        assert sdk.get_registered(app, "read_entry").fn is handler
+        assert [row.name for row in await app.list_resources()] == [handler.__name__]
