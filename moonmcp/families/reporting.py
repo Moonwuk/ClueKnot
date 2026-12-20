@@ -15,10 +15,9 @@ from .. import cvss as cvssmod
 from .. import leadpipe as leadpipemod
 from .. import metrics as metricsmod
 from .. import obsidian as obsidianmod
-from .. import strix_adapted as sa
 from ..context import AppContext, to_dict
 from ..findings import StaleDecisionError
-from ..report import csv_export, external
+from ..report import csv_export, external, sarif
 from ..report.mirror import sync_finding
 from ..report.privacy import counts_only, export_copy, share_row
 from ..report.review import coverage_summary, fingerprint
@@ -402,7 +401,7 @@ def register(mcp: Any, safe_tool: Callable, get_context: Callable[[], AppContext
                       "csv": csv_export.render_findings_csv(findings, metadata=True)}
         else:
             if enhanced:
-                sarif_doc = sa.format_sarif_enhanced(findings, version=__version__)
+                sarif_doc = sarif.format_sarif_enhanced(findings, version=__version__)
             else:
                 sarif_doc = format_sarif(findings, version=__version__)
             result = {"format": "sarif", "enhanced": enhanced, "sarif": sarif_doc}

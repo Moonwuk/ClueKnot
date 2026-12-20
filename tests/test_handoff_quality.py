@@ -127,7 +127,7 @@ async def test_incomplete_report_is_withheld(monkeypatch, fmt, damage, expected)
     assert not intact.isError
     chosen = rows[:1] if damage == "lost" else [rows[0], rows[0]]
     if fmt == "sarif":
-        monkeypatch.setattr(reporting.sa, "format_sarif_enhanced",
+        monkeypatch.setattr(reporting.sarif, "format_sarif_enhanced",
                             lambda *a, **k: reporting.format_sarif(chosen))
     elif fmt == "csv":
         csv_text = "wrong" if damage == "malformed" else reporting.csv_export.render_findings_csv(chosen)

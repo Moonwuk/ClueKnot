@@ -9,6 +9,7 @@ import stat
 import tempfile
 import threading
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 _LOCKS: dict[str, Any] = {}
@@ -115,10 +116,14 @@ def atomic_write(path: str, data: bytes, *, fsync: bool = True) -> None:
             os.unlink(temporary)
 
 
+def atomic_write_text(path: str | Path, content: str) -> None:
+    """Replace a UTF-8 document with the platform's text-mode line endings."""
+    data = content.replace("\n", os.linesep).encode("utf-8")
+    atomic_write(os.fspath(path), data, fsync=False)
+
+
 def check_directory_path(directory: str) -> None:
     """Validate ancestors even when the requested directory does not yet exist."""
-    from pathlib import Path
-
     root = Path(directory).absolute()
     if any(p.is_symlink() for p in (root, *root.parents)):
         raise ValueError("journal path contains a symbolic link")
@@ -144,8 +149,6 @@ def check_owner(info: os.stat_result, *, private: bool = False) -> None:
 
 def check_journal_root(directory: str, *, prepare: bool = False) -> None:
     """Reject file aliases before opening a journal. The directory owner remains trusted."""
-    from pathlib import Path
-
     check_directory_path(directory)
     root = Path(directory).absolute()
     if prepare:
