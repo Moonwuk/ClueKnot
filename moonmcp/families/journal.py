@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Awaitable, Callable, Iterator, Mapping
+from collections.abc import Awaitable, Callable, Iterator, Mapping, Set
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -55,16 +55,19 @@ class JournalRegistration:
         if isinstance(self.context, JournalReader) and isinstance(self.mcp, MoonMCPFastMCP):
             self.mcp.bind_journal_usage(_READER_NAMES, self.context.directory)
 
-    def finalize(self, env: Mapping[str, str]) -> None:
-        """Check both installation paths before a restrictive profile can hide omissions."""
-        from ..sdk import registered_tools
+    def finalize(self, env: Mapping[str, str], *, expected_tools: Set[str] | None = None) -> None:
+        """Validate both installation paths before a profile can hide omissions."""
         from ..visibility import finalize_visibility
+
+        finalize_visibility(self.mcp, env, expected_tools=expected_tools, verify=self._verify)
+
+    def _verify(self) -> None:
+        from ..sdk import registered_tools
 
         names = tuple(name for name in registered_tools(self.mcp) if name in _READER_NAMES)
         uris = tuple(uri for uri in self.mcp.static_resource_uris if uri in _READER_URIS)
         if names != _READER_NAMES or uris != _READER_URIS:
             raise RuntimeError("missing or out-of-order journal registrations")
-        finalize_visibility(self.mcp, env)
 
     def register_audit_log(self) -> _ReaderTool:
         from . import monitoring
@@ -107,5 +110,5 @@ def journal_application(directory: Path) -> Iterator[tuple[MoonMCPFastMCP, Journ
         app.usage_directory = read.directory
         readers = JournalRegistration(app, safe_tool, read)
         readers.register_readers()
-        readers.finalize(os.environ)
+        readers.finalize(os.environ, expected_tools=frozenset(_READER_NAMES))
         yield app, read

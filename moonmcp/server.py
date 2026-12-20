@@ -79,6 +79,7 @@ from .recon import sourcemaps as sourcemapsmod
 from .recon import subdomains as submod
 from .recon import supabase as supabasemod
 from .registry import COMPACT_TOOLS as COMPACT_TOOLS
+from .registry import POLICIES
 from .report.mirror import host_key as _host_key
 from .report.privacy import export_copy
 from .reporting import format_markdown
@@ -5619,7 +5620,7 @@ async def detect_prompt_injection(target: str) -> dict:
 globals().update(assemble(mcp, safe_tool, active_tool, get_context,
                           _scope_check, _split_host_port, _host_key))
 # Finalize visibility only after *all* native and family registrations.
-_journal.finalize(os.environ)
+_journal.finalize(os.environ, expected_tools=POLICIES.keys())
 
 
 def run() -> None:
