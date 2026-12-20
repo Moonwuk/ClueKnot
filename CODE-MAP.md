@@ -10,7 +10,8 @@
 
 | Команда | Точка входа | Что происходит дальше |
 |---|---|---|
-| `clueknot` | [`main`](moonmcp/diagnostics.py) | Локальная диагностика. Обе команды используют одни и те же обработчики `doctor` и `validate-config`. Без аргументов `clueknot` показывает справку. |
+| `clueknot` | [`main`](moonmcp/diagnostics.py) | Локальная диагностика. Команды `clueknot` и `moonmcp` разделяют обработчики `doctor`, `validate-config` и `ci-status`. Без аргументов `clueknot` показывает справку. |
+| `clueknot ci-status` | [`evaluate`](moonmcp/ci_status.py) | Считывает снимок CI из stdin и вычисляет полноту и результат. [Формат данных](docs/LOCAL_CHECK_STATUS.md). |
 | `moonmcp` | [`main`](moonmcp/__main__.py) | Без подкоманды вызывает [`run`](moonmcp/server.py) и обслуживает MCP по stdio. `python -m moonmcp` приводит в тот же файл. Ветви CLI для списка и вызова используют реестр SDK. |
 | `moonmcp doctor` | [`run`](moonmcp/doctor.py) | Показывает идентификатор сборки и локальные установки. По запросу ведёт историю обновлений. |
 | `moonmcp-journal` | [`main`](moonmcp/insights.py) | Ветви `export`, `serve`, `retention` и `federate`. Ветвь чтения сводок других процессов не открывает локальный журнал. |
@@ -33,7 +34,7 @@
 | Где знания, заметки и графы? | [Встроенные каталоги](moonmcp/knowledge/), [`search_knowledge_base`](moonmcp/pipeline.py), [`read`](moonmcp/note_sources.py), [`note_card`](moonmcp/note_card.py). Экспорт Obsidian в [`build_vault`](moonmcp/obsidian.py), отдельный снимок Graphify в [`snapshot`](moonmcp/note_graph.py). | [Каталоги](tests/test_knowledge_validation.py), [заметки](tests/test_note_sources.py), [Obsidian](tests/test_obsidian.py), [граф](tests/test_note_graph.py) |
 | Где разделены оценка, рецензия и ответ площадки? | [`assess`](moonmcp/report/review.py), [`decide`](moonmcp/report/editorial.py) и [`record_platform`](moonmcp/report/editorial.py). Для чтения сохранённой записи есть [`review_record`](moonmcp/report/desk.py). | [Рецензирование](tests/test_report_review.py), [источники](tests/test_report_references.py) |
 | Откуда берутся отчёт и публичная сводка? | [reporting.py](moonmcp/reporting.py) форматирует отчёты. [`inspect`](moonmcp/insights.py) читает журнал, [`aggregate`](moonmcp/insights.py) вычисляет сводку. За копии для передачи отвечает [report/privacy.py](moonmcp/report/privacy.py). | [Экспорт](tests/test_reporting.py), [конфиденциальность](tests/test_report_privacy.py) |
-| Где посмотреть активность по инструментам? | [`record`](moonmcp/usage.py) и [`totals`](moonmcp/usage.py) работают с суточными счётчиками. [`AuditLog`](moonmcp/audit.py) и [`TelemetryCollector`](moonmcp/telemetry/collector.py) решают другие задачи. | [Аудит](tests/test_audit.py), [локальные сводки](tests/test_report_privacy.py) |
+| Где посмотреть активность по инструментам? | [`record`](moonmcp/usage.py) и [`totals`](moonmcp/usage.py) работают с суточными счётчиками. [`AuditLog`](moonmcp/audit.py) хранит события аудита, [`TelemetryCollector`](moonmcp/telemetry/collector.py) собирает статистику текущей сессии. | [Аудит](tests/test_audit.py), [локальные сводки](tests/test_report_privacy.py), [статистика сессии](tests/test_telemetry.py) |
 
 ## Кто управляет заметками и сводками
 
@@ -48,8 +49,8 @@
 
 - [net](moonmcp/net/), [web](moonmcp/web/), [recon](moonmcp/recon/) и [intel](moonmcp/intel/) содержат транспорт и предметные библиотеки. Наличие модуля в пакете само по себе не означает, что он опубликован как команда MCP.
 - [external](moonmcp/external/) содержит адаптеры известных программ. Тип [`ToolSpec`](moonmcp/external/cli.py) здесь относится к описанию CLI. У одноимённого типа в [toolspec.py](moonmcp/toolspec.py) другая роль.
-- [orchestration](moonmcp/orchestration/) содержит Python-объекты ролей. [`AgentGraph`](moonmcp/strix_adapted.py) хранит связи. [`audit`](moonmcp/installation_audit.py) читает локальные данные установки. Эти механизмы не доказывают запуск внешней платформы.
-- [interface](moonmcp/interface/) содержит [`ViewerServer`](moonmcp/interface/viewer.py) и генераторы конфигураций CI. У локального HTML-экспорта журнала свой [`viewer`](moonmcp/insights.py).
+- [orchestration](moonmcp/orchestration/) поставляется как Python-библиотека. Её поведение проверяет [набор под pytest](tests/test_orchestration.py). Собственной команды и регистрации в основном MCP-сервере у пакета нет.
+- [interface](moonmcp/interface/) содержит [`ViewerServer`](moonmcp/interface/viewer.py). У локального HTML-экспорта журнала свой [`viewer`](moonmcp/insights.py). Файл [cicd.py](moonmcp/interface/cicd.py) остаётся в wheel для совместимости Python-импортов. Рабочие процессы репозитория берутся из [.github/workflows](.github/workflows).
 - [research.py](moonmcp/research.py) и [research_runtime.py](moonmcp/research_runtime.py) относятся к отдельному окружению фиксированных экспериментов. [evaluation.py](moonmcp/evaluation.py) и [bench.py](moonmcp/bench.py) отвечают за измерения. Результаты экспериментов следует читать вместе с условиями их проведения.
 
 ## Как обновлять карту
@@ -59,3 +60,9 @@
 3. Запустите `python scripts/code_map.py --check`. Проверяются состав индекса, все команды из метаданных пакета, относительные ссылки и определения, подписанные в ссылках одиночным именем Python в обратных кавычках. Правильность описания поведения по-прежнему проверяют тесты и ревью.
 
 [Регистрация инструментов](docs/TOOL_ARCHITECTURE.md) · [Формат результата](docs/TOOL_OUTCOMES.md) · [Передача журнала](docs/JOURNAL_HANDOFF.md) · [Конфиденциальность](docs/JOURNAL_PRIVACY.md) · [Проверки CI](.github/workflows/ci.yml)
+
+## Унаследованные материалы
+
+- Обычный CI собирает тесты из [tests/](tests/). Корневой `test_proxy_rules.py` остался как унаследованный ручной сценарий. Автоматический [тест ограничений правил](tests/test_proxy_rule_boundaries.py) проверяет выбор хоста, выключенное и удалённое правило и сохранность исходного запроса.
+- `docs/DATABASE_RESEARCH.md`, `docs/NUCLEI_COVERAGE.md` и `docs/RESEARCH_GAPS.md` сохранены как исторические материалы. Сведения о текущем состоянии собраны в [сверке дорожной карты](docs/ROADMAP_STATUS_2026-12-20.md).
+- Ранние записи о сопровождении собраны в [архиве журнала изменений](changelog/README.md).
