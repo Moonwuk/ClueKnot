@@ -6,8 +6,8 @@ and HTTP client so every tool draws on the same rate limit and scope state.
 
 from __future__ import annotations
 
+from contextlib import ExitStack
 from dataclasses import dataclass, field
-from pathlib import Path
 
 from .audit import AuditLog, setup_logging
 from .auth import AuthContext
@@ -17,13 +17,12 @@ from .flags import FlagStore, parse_subject, target_key
 from .intel.oast import OastStore
 from .intel.oast_server import CallbackServer
 from .intercept import HistoryStore
+from .journal_state import JournalView, open_stores
 from .memory import MemoryStore
 from .monitor import SnapshotStore
 from .net.http import HttpClient
 from .net.ratelimit import Governor
 from .programs import ProgramStore
-from .report.editorial import finding_view
-from .report.mirror import recover_mirrors
 from .runs import RunStore
 from .scope import ScopeManager
 from .serialization import to_dict as to_dict
@@ -31,7 +30,7 @@ from .telemetry.collector import TelemetryCollector
 
 
 @dataclass
-class AppContext:
+class AppContext(JournalView):
     settings: Settings
     scope: ScopeManager
     governor: Governor
@@ -72,13 +71,6 @@ class AppContext:
                 raise ValueError("an artifact mark requires its run_id")
             self.runs.get_artifact(run_id, record_id)
         return subject
-
-    def finding_view(self, target: str | None = None, severity: str | None = None, *,
-                     run_id: str | None = None, project: str = "",
-                     citation_versions: dict[int, dict] | None = None) -> dict:
-        """One filtered snapshot for the list, summaries and offline exports."""
-        return finding_view(self.findings, self.flags, target, severity,
-                            run_id=run_id, project=project, citation_versions=citation_versions)
 
     def memory_brief(self, target: str, *, project: str = "", run_id: str | None = None) -> dict:
         data = self.memory.brief(target, run_id=run_id)
@@ -139,37 +131,33 @@ def build_context(settings: Settings | None = None) -> AppContext:
     from .web.proxy_rules import get_engine as _get_proxy_engine
     proxy_engine = _get_proxy_engine()
 
-    telemetry = TelemetryCollector()
-    state_dir = Path(settings.state_dir) if settings.state_dir else None
-    if state_dir is not None:
-        state_dir.mkdir(parents=True, exist_ok=True)
-    findings = FindingsStore.from_env(settings.state_dir or None)
-    memory = MemoryStore(str(state_dir / "memory.db") if state_dir is not None else None,
-                         findings=findings)
-    recover_mirrors(findings, memory)
-    http = HttpClient(
-        governor,
-        user_agent=settings.user_agent,
-        default_timeout=settings.timeout,
-        connect_pin=scope.resolve_pin,
-        auth_provider=_request_headers,
-        opsec=opsec_engine,
-        proxy_rules=proxy_engine,
-        telemetry=telemetry,
-    )
-    ctx = AppContext(settings=settings, scope=scope, governor=governor, http=http,
-                      findings=findings, auth=auth, oast=OastStore.from_env(),
-                      snapshots=SnapshotStore(state_dir=settings.state_dir or None),
-                      audit=AuditLog.from_env(), programs=programs, history=HistoryStore(),
-                      memory=memory, telemetry=telemetry,
-                      runs=RunStore.from_env(settings.state_dir or None),
-                      flags=FlagStore(memory.db_path))
-    from .execution import current_execution
+    with ExitStack() as opened:
+        journal = open_stores(opened, settings.state_dir or None, AuditLog.from_env())
+        http = HttpClient(
+            governor,
+            user_agent=settings.user_agent,
+            default_timeout=settings.timeout,
+            connect_pin=scope.resolve_pin,
+            auth_provider=_request_headers,
+            opsec=opsec_engine,
+            proxy_rules=proxy_engine,
+            telemetry=journal.telemetry,
+        )
+        ctx = AppContext(
+            settings=settings, scope=scope, governor=governor, http=http,
+            findings=journal.findings, auth=auth, oast=OastStore.from_env(),
+            snapshots=SnapshotStore(state_dir=settings.state_dir or None),
+            audit=journal.audit, programs=programs, history=HistoryStore(),
+            memory=journal.memory, telemetry=journal.telemetry,
+            runs=journal.runs, flags=journal.flags,
+        )
+        from .execution import current_execution
 
-    def _finding_run() -> str | None:
-        execution = current_execution()
-        return execution.run_id if execution is not None and execution.ctx is ctx else None
+        def _finding_run() -> str | None:
+            execution = current_execution()
+            return execution.run_id if execution is not None and execution.ctx is ctx else None
 
-    ctx.findings.run_id_provider = _finding_run
-    ctx.findings.on_record = lambda finding: telemetry.record_finding(finding.severity, finding.type)
-    return ctx
+        ctx.findings.run_id_provider = _finding_run
+        ctx.findings.on_record = lambda finding: ctx.telemetry.record_finding(finding.severity, finding.type)
+        opened.pop_all()  # The completed context now owns these handles.
+        return ctx

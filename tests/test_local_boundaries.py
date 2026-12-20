@@ -56,6 +56,7 @@ def test_counts_keep_their_public_imports_and_wire_encoding():
     (["journal_checks", "journal_access"], ["report_transport", "insights", "server"]),
     (["report_transport", "reader_federation"], ["insights", "server"]),
     (["insights"], ["report_transport", "reader_federation", "server"]),
+    (["journal_state"], ["context", "server", "net.http"]),
     (["serialization"], ["context", "server"]),
     (["result_status"], ["sdk", "outcomes", "server"]),
     (["sdk"], ["outcomes", "server"]),

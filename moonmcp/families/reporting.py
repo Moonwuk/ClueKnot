@@ -17,6 +17,7 @@ from .. import metrics as metricsmod
 from .. import obsidian as obsidianmod
 from ..context import AppContext, to_dict
 from ..findings import StaleDecisionError
+from ..journal_state import JournalView
 from ..report import csv_export, external, sarif
 from ..report.autofix import RemediationGenerator
 from ..report.markdown import render_vulnerability_md
@@ -47,7 +48,7 @@ def _exported_ids(result: dict[str, Any]) -> Counter[str] | None:
         return None
 
 
-def register_resource(mcp: Any, get_context: Callable[[], AppContext]) -> Callable[[], str]:
+def register_resource(mcp: Any, get_context: Callable[[], JournalView]) -> Callable[[], str]:
     @mcp.resource("findings://current")
     def findings_resource() -> str:
         """The session's recorded findings (severity-ranked) with a summary."""
@@ -60,7 +61,7 @@ def register_resource(mcp: Any, get_context: Callable[[], AppContext]) -> Callab
 
 
 def register_documents(
-    mcp: Any, safe_tool: Callable, get_context: Callable[[], AppContext],
+    mcp: Any, safe_tool: Callable, get_context: Callable[[], JournalView],
 ) -> tuple[Callable, Callable]:
     """Bind the two offline document readers in their original order."""
     @local_registration(mcp, safe_tool)
@@ -141,7 +142,7 @@ def register_documents(
 
 
 def register_csv(
-    mcp: Any, safe_tool: Callable, get_context: Callable[[], AppContext],
+    mcp: Any, safe_tool: Callable, get_context: Callable[[], JournalView],
 ) -> Callable[..., Awaitable[dict]]:
     """Bind the legacy CSV export at its original position in the tool list."""
     @local_registration(mcp, safe_tool)

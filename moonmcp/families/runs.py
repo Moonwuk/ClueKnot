@@ -6,11 +6,12 @@ from collections.abc import Callable
 from typing import Any
 
 from ..context import AppContext
+from ..journal_state import JournalView
 from ..runs import RunBudget, seed_assessment
 from . import local_registration
 
 
-def register_resource(mcp: Any, get_context: Callable[[], AppContext]) -> Callable[[], str]:
+def register_resource(mcp: Any, get_context: Callable[[], JournalView]) -> Callable[[], str]:
     @mcp.resource("runs://recent")
     def runs_resource() -> str:
         """Recent resumable assessments with task, coverage and budget summaries."""
