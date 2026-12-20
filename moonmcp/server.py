@@ -39,6 +39,7 @@ from . import strix_adapted as sa
 from .context import AppContext, build_context, to_dict
 from .external import cli
 from .external import nuclei as nucleimod
+from .families import monitoring
 from .intel import email as emailmod
 from .intel import oast as oastmod
 from .intel import oast_server as oastsrvmod
@@ -3090,20 +3091,8 @@ async def desync_modern_probe(target: str) -> dict:
     return to_dict(result)
 
 
-@mcp.tool()
-@safe_tool
-async def audit_log(limit: int = 100, event: str | None = None) -> dict:
-    """Read the session **audit trail** — one record per scope decision (allow /
-    deny / SSRF-block / intrusive-block) and external command. Optionally filter by
-    `event`. Also on the `audit://recent` resource, and persisted to JSONL when
-    MOONMCP_AUDIT_LOG is set. Use it to review exactly what the agent touched.
-    """
-
-    ctx = get_context()
-    events = ctx.audit.recent(max(1, min(limit, 1000)))
-    if event:
-        events = [e for e in events if e.get("event") == event]
-    return {"summary": ctx.audit.summary(), "count": len(events), "events": events}
+# Keep monitoring registrations in their original tool and resource list positions.
+audit_log = monitoring.register_audit_log(mcp, safe_tool, lambda: get_context())
 
 
 # ---------------------------------------------------------------------------
@@ -5068,14 +5057,7 @@ def findings_resource() -> str:
     return json.dumps(get_context().findings.as_dict(), indent=2)
 
 
-@mcp.resource("audit://recent")
-def audit_resource() -> str:
-    """The recent audit trail: scope decisions and external commands."""
-
-    import json
-
-    ctx = get_context()
-    return json.dumps({"summary": ctx.audit.summary(), "events": ctx.audit.recent(200)}, indent=2)
+audit_resource = monitoring.register_audit_resource(mcp, lambda: get_context())
 
 
 @mcp.resource("memory://recent")
@@ -5629,37 +5611,7 @@ async def export_csv(target: str | None = None,
     return {"format": "csv", "count": len(findings), "csv": csv_text}
 
 
-@mcp.tool()
-@safe_tool
-async def telemetry(action: str = "stats",
-                     minutes: int = 10) -> dict:
-    """**Real-time telemetry** — live scan-progress monitoring for the session.
-
-    Tracks HTTP request volume, error rate, finding counts by severity,
-    agent status changes, and endpoint coverage. All data is kept in a bounded
-    ring buffer (1000 entries); cumulative counters survive ring eviction.
-
-    `action`:
-    - `stats` — aggregate snapshot: ``requests_total``, ``requests_per_min``,
-      ``findings_by_severity``, ``error_rate``, ``avg_response_time``,
-      ``endpoints_tested``, ``coverage_pct``.
-    - `timeline` — chronological event list (request / finding /
-      agent_status_change) from the last ``minutes`` minutes.
-
-    No network — reads the in-memory collector. Offline.
-    """
-
-    ctx = get_context()
-    act = action.strip().lower()
-
-    if act == "stats":
-        return ctx.telemetry.get_stats()
-
-    if act == "timeline":
-        return {"events": ctx.telemetry.get_timeline(minutes=minutes),
-                "minutes": minutes}
-
-    return {"error": "unknown_action", "detail": f"action '{action}' not recognised"}
+telemetry = monitoring.register_telemetry(mcp, safe_tool, lambda: get_context())
 
 
 # ---------------------------------------------------------------------------
