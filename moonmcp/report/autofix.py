@@ -78,19 +78,13 @@ _CHEAT_SHEET_MAP: dict[str, list[str]] = {
 _DEFAULT_SHEETS = ["Injection_Prevention_Cheat_Sheet.md"]
 
 
-def _load_cheat_sheet(filename: str, *, max_chars: int = 6000) -> str:
-    """Load and truncate an OWASP cheat sheet to a manageable size."""
-
-    path = _CHEATSHEET_DIR / filename
-    if not path.exists():
-        return ""
+def _load_cheat_sheet(path: Path, *, max_chars: int = 6000) -> str:
+    """Read the selected local reference up to the excerpt limit."""
     try:
-        text = path.read_text(encoding="utf-8", errors="replace")
+        with path.open(encoding="utf-8", errors="replace") as stream:
+            return stream.read(max_chars)
     except OSError:
         return ""
-    # Strip markdown headers beyond level 3 and collapse whitespace-ish blocks
-    # to keep the reference focused.
-    return text[:max_chars]
 
 
 def _extract_remediation_section(md_text: str) -> str:
@@ -1089,7 +1083,7 @@ class RemediationGenerator:
                             break
             if not path.exists():
                 continue
-            md = _load_cheat_sheet(path.name)
+            md = _load_cheat_sheet(path)
             if not md:
                 continue
             section = _extract_remediation_section(md)
