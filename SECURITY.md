@@ -1,4 +1,4 @@
-# Безопасность MoonMCP
+# Безопасность ClueKnot
 
 Владельцу установки пригодятся [порядок настройки и восстановления](docs/SECURITY_ROADMAP.md), [модель угроз](docs/THREAT_MODEL.md) и [проверяемые свойства защиты](docs/SECURITY_INVARIANTS.md).
 

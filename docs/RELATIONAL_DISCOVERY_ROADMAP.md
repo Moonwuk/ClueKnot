@@ -2,13 +2,13 @@
 
 **Status:** fourth-stage proposal; documentation only. No feature, completed
 prerequisite or measured discovery improvement is claimed.
-**Planning baseline:** [`27702d3`](https://github.com/Moonwuk/MoonMcp/commit/27702d3037b68dbe31b960ea69fb20ba428469f2), 2026-10-14.
-**Predecessors:** [PR #15](https://github.com/Moonwuk/MoonMcp/pull/15),
-[PR #16](https://github.com/Moonwuk/MoonMcp/pull/16) and
-[PR #17](https://github.com/Moonwuk/MoonMcp/pull/17), all open when this was prepared.
-Their pinned [foundation](https://github.com/Moonwuk/MoonMcp/blob/2bfa753eaa87288c71c90fcd16eb2c740170db5e/docs/VULNERABILITY_DISCOVERY_ROADMAP.md),
-[advanced](https://github.com/Moonwuk/MoonMcp/blob/da23a953f2cdaaa3481b9b2e183dab109ecff7ca/docs/ADVANCED_DISCOVERY_ROADMAP.md)
-and [experimental](https://github.com/Moonwuk/MoonMcp/blob/7b662de8a22e9e4012745939e2013200adf0cf15/docs/EXPERIMENTAL_DISCOVERY_ROADMAP.md)
+**Planning baseline:** [`27702d3`](https://github.com/Moonwuk/ClueKnot/commit/27702d3037b68dbe31b960ea69fb20ba428469f2), 2026-10-14.
+**Predecessors:** [PR #15](https://github.com/Moonwuk/ClueKnot/pull/15),
+[PR #16](https://github.com/Moonwuk/ClueKnot/pull/16) and
+[PR #17](https://github.com/Moonwuk/ClueKnot/pull/17), all open when this was prepared.
+Their pinned [foundation](https://github.com/Moonwuk/ClueKnot/blob/2bfa753eaa87288c71c90fcd16eb2c740170db5e/docs/VULNERABILITY_DISCOVERY_ROADMAP.md),
+[advanced](https://github.com/Moonwuk/ClueKnot/blob/da23a953f2cdaaa3481b9b2e183dab109ecff7ca/docs/ADVANCED_DISCOVERY_ROADMAP.md)
+and [experimental](https://github.com/Moonwuk/ClueKnot/blob/7b662de8a22e9e4012745939e2013200adf0cf15/docs/EXPERIMENTAL_DISCOVERY_ROADMAP.md)
 plans remain independently reviewable. Merging documents does not implement them.
 
 ## Decision and intended result

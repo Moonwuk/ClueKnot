@@ -8,7 +8,7 @@
 python -m moonmcp.journal_check --state /absolute/path/to/edition
 ```
 
-Сверьте каталог вручную. В окружении процесса MoonMCP в обоих клиентах, включая обёртку запуска OpenCode, укажите одинаковые значения. Замените пример идентификатором из поля `journals[0].location_id`.
+Сверьте каталог вручную. В окружении процесса ClueKnot в обоих клиентах, включая обёртку запуска OpenCode, укажите одинаковые значения. Замените пример идентификатором из поля `journals[0].location_id`.
 
 ```bash
 export MOONMCP_STATE_DIR=/absolute/path/to/edition

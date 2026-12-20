@@ -2,12 +2,12 @@
 
 > [December 2026 status and evidence](ROADMAP_STATUS_2026-12-15.md) · PR #25 was merged as a plan. The new input adapters remain proposals.
 
-**Audit baseline:** [caad7c9](https://github.com/Moonwuk/MoonMcp/commit/caad7c9cf135318b3a5155b12facfb190a958dde).
+**Audit baseline:** [caad7c9](https://github.com/Moonwuk/ClueKnot/commit/caad7c9cf135318b3a5155b12facfb190a958dde).
 **Delivery scope:** selected reliability fixes and deterministic evaluation,
-tracked in [PR #26](https://github.com/Moonwuk/MoonMcp/pull/26). The source and
+tracked in [PR #26](https://github.com/Moonwuk/ClueKnot/pull/26). The source and
 acceptance tables below distinguish implemented portions from remaining work.
 **Validation evidence:** the exact assembled head and CI results are recorded in
-[PR #26](https://github.com/Moonwuk/MoonMcp/pull/26). Consult its checks before merge.
+[PR #26](https://github.com/Moonwuk/ClueKnot/pull/26). Consult its checks before merge.
 Checks apply to their recorded source revision; later changes require fresh validation.
 
 The review compares the implementation and regression tests with the
@@ -147,9 +147,9 @@ by the selected read-proof/evaluation work. Activate a bounded experiment from a
 measured miss and its own acceptance gates; do not mark a whole plan done because
 related parser, race, memory or agent primitives exist.
 
-[PR #25](https://github.com/Moonwuk/MoonMcp/pull/25), checked when this status was
+[PR #25](https://github.com/Moonwuk/ClueKnot/pull/25), checked when this status was
 written, is **open, unmerged and documentation-only** at
-[7a946c2](https://github.com/Moonwuk/MoonMcp/commit/7a946c27c2c13407ea329ebd653a70f9ce3e629d).
+[7a946c2](https://github.com/Moonwuk/ClueKnot/commit/7a946c27c2c13407ea329ebd653a70f9ce3e629d).
 Its proposed AR-00–AR-06 track covers intake/provenance, offline OCI final and
 historical layers, optional registry acquisition, selected GitLab snapshots,
 local APK/DEX analysis and optional RuStore acquisition with per-adapter

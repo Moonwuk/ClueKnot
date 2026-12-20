@@ -2,9 +2,9 @@
 
 **Status:** next-stage proposal; documentation only. No capabilities or measured
 improvements are delivered by this document.
-**Planning baseline:** [`27702d3`](https://github.com/Moonwuk/MoonMcp/commit/27702d3037b68dbe31b960ea69fb20ba428469f2), 2026-10-14.
-**Predecessor:** [evidence-driven discovery proposal, PR #15](https://github.com/Moonwuk/MoonMcp/pull/15),
-with a [pinned roadmap](https://github.com/Moonwuk/MoonMcp/blob/2bfa753eaa87288c71c90fcd16eb2c740170db5e/docs/VULNERABILITY_DISCOVERY_ROADMAP.md).
+**Planning baseline:** [`27702d3`](https://github.com/Moonwuk/ClueKnot/commit/27702d3037b68dbe31b960ea69fb20ba428469f2), 2026-10-14.
+**Predecessor:** [evidence-driven discovery proposal, PR #15](https://github.com/Moonwuk/ClueKnot/pull/15),
+with a [pinned roadmap](https://github.com/Moonwuk/ClueKnot/blob/2bfa753eaa87288c71c90fcd16eb2c740170db5e/docs/VULNERABILITY_DISCOVERY_ROADMAP.md).
 That PR was open when this proposal was prepared. References are pinned so this
 plan can be reviewed or merged independently; merging either document does not
 satisfy an implementation gate.

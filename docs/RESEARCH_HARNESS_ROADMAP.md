@@ -3,8 +3,8 @@
 > [December 2026 status and evidence](ROADMAP_STATUS_2026-12-15.md) · See the current boundaries for saved records, local references and client handoff.
 
 **Reviewed:** 2026-10-21. **Implementation baseline:**
-[`6f33522`](https://github.com/Moonwuk/MoonMcp/commit/6f33522e7f649f0c942619fe27c59ec09f30f925),
-after [PR #26](https://github.com/Moonwuk/MoonMcp/pull/26).
+[`6f33522`](https://github.com/Moonwuk/ClueKnot/commit/6f33522e7f649f0c942619fe27c59ec09f30f925),
+after [PR #26](https://github.com/Moonwuk/ClueKnot/pull/26).
 **Delivery:** documentation and positioning. All runtime changes and experiments
 below are proposed; this document records no new performance measurement.
 
@@ -313,7 +313,7 @@ its own boundaries; no external delegate is the evaluator's source of truth.
 
 ## Relationship to artifact research and optional autonomy
 
-[PR #25](https://github.com/Moonwuk/MoonMcp/pull/25) is open and documentation-only
+[PR #25](https://github.com/Moonwuk/ClueKnot/pull/25) is open and documentation-only
 at the review date. Its [pinned artifact proposal][artifacts] describes OCI,
 GitLab and Android/RuStore inputs. They fit as evidence adapters to the existing
 run/evidence/outcome system. This plan neither implements them nor silently
@@ -354,4 +354,4 @@ engineering reports motivate experiments; they do not establish MoonMCP gains.
 [tools]: https://www.anthropic.com/engineering/writing-tools-for-agents
 [managed]: https://www.anthropic.com/engineering/managed-agents
 [harness-design]: https://www.anthropic.com/engineering/harness-design-long-running-apps
-[artifacts]: https://github.com/Moonwuk/MoonMcp/blob/7a946c27c2c13407ea329ebd653a70f9ce3e629d/docs/ARTIFACT_RECON_ROADMAP.md
+[artifacts]: https://github.com/Moonwuk/ClueKnot/blob/7a946c27c2c13407ea329ebd653a70f9ce3e629d/docs/ARTIFACT_RECON_ROADMAP.md

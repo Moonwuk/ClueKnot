@@ -13,7 +13,7 @@
 
 | Вариант | Что получает модель |
 | --- | --- |
-| `baseline` | Текст поиска MoonMCP из [50df274](https://github.com/Moonwuk/MoonMcp/commit/50df2745ef4a458b6cff584ff7f06eff732b0fae) |
+| `baseline` | Текст поиска MoonMCP из [50df274](https://github.com/Moonwuk/ClueKnot/commit/50df2745ef4a458b6cff584ff7f06eff732b0fae) |
 | `current` | Тот же вызов в текущем дереве |
 | `citations` | Текст JSON текущей версии с хешем, строкой и признаками полноты |
 | `filesystem` | Содержимое одного известного файла через Filesystem MCP в режиме чтения |

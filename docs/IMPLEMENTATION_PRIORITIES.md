@@ -3,7 +3,7 @@
 > [December 2026 status and evidence](ROADMAP_STATUS_2026-12-15.md) · See the current boundaries for saved records, local references and client handoff.
 
 **Original planning update:** 2026-10-15. **Historical baseline:**
-[`a6023a4`](https://github.com/Moonwuk/MoonMcp/commit/a6023a4b37e5a6fe194db5275bc9a72faa76e032).
+[`a6023a4`](https://github.com/Moonwuk/ClueKnot/commit/a6023a4b37e5a6fe194db5275bc9a72faa76e032).
 **Status:** delivery requirements with a historical planning baseline.
 
 **Earlier reconciliation (2026-10-21):**
@@ -66,7 +66,7 @@ and link implementation evidence back to them rather than duplicating their work
 An agent-created `curated` lesson is not independent evidence for activating a track.
 
 The [artifact roadmap](ARTIFACT_RECON_ROADMAP.md) from
-[PR #25](https://github.com/Moonwuk/MoonMcp/pull/25) describes a separate set of
+[PR #25](https://github.com/Moonwuk/ClueKnot/pull/25) describes a separate set of
 proposed input adapters under RH-05. It builds on the documented limits of
 [verified authorization](VERIFIED_AUTHORIZATION.md) and [research replay](RESEARCH_REPLAY.md).
 The plan adds no runtime integration. Each adapter requires its own acceptance
@@ -211,9 +211,9 @@ that these requirements have been met.
 
 ## PR disposition and document history
 
-At this baseline, #15–#18 had already been merged. [#20](https://github.com/Moonwuk/MoonMcp/pull/20)
+At this baseline, #15–#18 had already been merged. [#20](https://github.com/Moonwuk/ClueKnot/pull/20)
 was then merged for its capability corrections and reuse-first environment plan;
-[#19](https://github.com/Moonwuk/MoonMcp/pull/19) was retained and merged as conditional
+[#19](https://github.com/Moonwuk/ClueKnot/pull/19) was retained and merged as conditional
 statistical research. Neither was a duplicate requiring closure without merge.
 The audit's older statement that #19 was open is a dated snapshot, not current PR
 status. Earlier design text and task IDs remain available; this index changes the

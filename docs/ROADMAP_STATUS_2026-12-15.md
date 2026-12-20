@@ -1,6 +1,6 @@
 # MoonMCP. Сверка дорожных карт на 15 декабря 2026 года
 
-За основу взят [main после PR #25](https://github.com/Moonwuk/MoonMcp/commit/1648c17edca96610c97ad1cfde96d9d56cd7f0e4).
+За основу взят [main после PR #25](https://github.com/Moonwuk/ClueKnot/commit/1648c17edca96610c97ad1cfde96d9d56cd7f0e4).
 В таблицах также учтены изменения этой поставки. Ссылки на файлы открывают
 ту же версию, что и этот документ. [Октябрьская сверка](ROADMAP_STATUS_2026-10-21.md)
 сохранена для сравнения.
@@ -26,7 +26,7 @@
   в документации. RH-01 остаётся открытым. Пример передачи записи проверяет
   часть RH-02 и RH-04. Для RH-03 и RH-06 сохраняются исходные условия.
   Замеров качества решения задач моделями в этой поставке нет.
-- Упоминание открытого [PR #25](https://github.com/Moonwuk/MoonMcp/pull/25)
+- Упоминание открытого [PR #25](https://github.com/Moonwuk/ClueKnot/pull/25)
   относится к октябрю. Влит [план RH-05 и AR-00…06](ARTIFACT_RECON_ROADMAP.md).
   Реализацию адаптеров OCI, GitLab, Android и RuStore этот PR не поставлял.
   В [приоритетах IP-01…08](IMPLEMENTATION_PRIORITIES.md) действуют отдельные
@@ -99,7 +99,7 @@
 
 ## После сравнения клиентов
 
-[Исходная точка](https://github.com/Moonwuk/MoonMcp/commit/50df2745ef4a458b6cff584ff7f06eff732b0fae)
+[Исходная точка](https://github.com/Moonwuk/ClueKnot/commit/50df2745ef4a458b6cff584ff7f06eff732b0fae)
 для четырёх направлений ниже включает PR #32. Это срез качества сохранённых
 записей, передачи документов и чтения интерфейса.
 

@@ -1,7 +1,7 @@
 # Capability audit and roadmap reconciliation
 
 **Reviewed:** 2026-10-15. **Code baseline:**
-[`40ef2bc`](https://github.com/Moonwuk/MoonMcp/commit/40ef2bc662337c32707372d3e2475404f3019879).
+[`40ef2bc`](https://github.com/Moonwuk/ClueKnot/commit/40ef2bc662337c32707372d3e2475404f3019879).
 **Purpose:** distinguish existing MoonMCP code from improvements proposed in
 PRs #15–#19 and the [research-environment plan](RESEARCH_ENVIRONMENT_ROADMAP.md).
 This is a source-based audit, not a release certification or penetration test.
@@ -191,37 +191,37 @@ All implementation references are pinned to the reviewed commit. The audit does
 not quote dependency availability, test counts, coverage results or scanner efficacy
 that were not measured here.
 
-[tree-old]: https://api.github.com/repos/Moonwuk/MoonMcp/git/trees/27702d3037b68dbe31b960ea69fb20ba428469f2
-[tree-current]: https://api.github.com/repos/Moonwuk/MoonMcp/git/trees/40ef2bc662337c32707372d3e2475404f3019879
-[pr19]: https://github.com/Moonwuk/MoonMcp/pull/19
-[probabilistic]: https://github.com/Moonwuk/MoonMcp/blob/4566c6fa38c13cf4bc7646ac5bc50d8572017d17/docs/PROBABILISTIC_DISCOVERY_ROADMAP.md
+[tree-old]: https://api.github.com/repos/Moonwuk/ClueKnot/git/trees/27702d3037b68dbe31b960ea69fb20ba428469f2
+[tree-current]: https://api.github.com/repos/Moonwuk/ClueKnot/git/trees/40ef2bc662337c32707372d3e2475404f3019879
+[pr19]: https://github.com/Moonwuk/ClueKnot/pull/19
+[probabilistic]: https://github.com/Moonwuk/ClueKnot/blob/4566c6fa38c13cf4bc7646ac5bc50d8572017d17/docs/PROBABILISTIC_DISCOVERY_ROADMAP.md
 [foundation]: VULNERABILITY_DISCOVERY_ROADMAP.md
 [advanced]: ADVANCED_DISCOVERY_ROADMAP.md
 [experimental]: EXPERIMENTAL_DISCOVERY_ROADMAP.md
 [relational]: RELATIONAL_DISCOVERY_ROADMAP.md
-[registry]: https://github.com/Moonwuk/MoonMcp/blob/40ef2bc662337c32707372d3e2475404f3019879/moonmcp/registry.py
-[families]: https://github.com/Moonwuk/MoonMcp/tree/40ef2bc662337c32707372d3e2475404f3019879/moonmcp/families
-[server]: https://github.com/Moonwuk/MoonMcp/blob/40ef2bc662337c32707372d3e2475404f3019879/moonmcp/server.py
-[execution]: https://github.com/Moonwuk/MoonMcp/blob/40ef2bc662337c32707372d3e2475404f3019879/moonmcp/execution.py
-[recovery]: https://github.com/Moonwuk/MoonMcp/blob/40ef2bc662337c32707372d3e2475404f3019879/tests/test_run_recovery.py
-[flags]: https://github.com/Moonwuk/MoonMcp/blob/40ef2bc662337c32707372d3e2475404f3019879/moonmcp/flags.py
-[memory]: https://github.com/Moonwuk/MoonMcp/blob/40ef2bc662337c32707372d3e2475404f3019879/moonmcp/families/memory.py
-[agents]: https://github.com/Moonwuk/MoonMcp/blob/40ef2bc662337c32707372d3e2475404f3019879/moonmcp/orchestration/agents.py
-[auth]: https://github.com/Moonwuk/MoonMcp/blob/40ef2bc662337c32707372d3e2475404f3019879/moonmcp/auth.py
-[authz]: https://github.com/Moonwuk/MoonMcp/blob/40ef2bc662337c32707372d3e2475404f3019879/moonmcp/web/authz.py
-[browser]: https://github.com/Moonwuk/MoonMcp/blob/40ef2bc662337c32707372d3e2475404f3019879/moonmcp/web/browser.py
-[intercept]: https://github.com/Moonwuk/MoonMcp/blob/40ef2bc662337c32707372d3e2475404f3019879/moonmcp/intercept.py
-[adapted]: https://github.com/Moonwuk/MoonMcp/blob/40ef2bc662337c32707372d3e2475404f3019879/moonmcp/strix_adapted.py
-[logic]: https://github.com/Moonwuk/MoonMcp/blob/40ef2bc662337c32707372d3e2475404f3019879/moonmcp/web/logic.py
-[workflow]: https://github.com/Moonwuk/MoonMcp/blob/40ef2bc662337c32707372d3e2475404f3019879/moonmcp/web/workflow.py
-[secondorder]: https://github.com/Moonwuk/MoonMcp/blob/40ef2bc662337c32707372d3e2475404f3019879/moonmcp/web/secondorder.py
-[parserdiff]: https://github.com/Moonwuk/MoonMcp/blob/40ef2bc662337c32707372d3e2475404f3019879/moonmcp/web/parserdiff.py
-[sast]: https://github.com/Moonwuk/MoonMcp/blob/40ef2bc662337c32707372d3e2475404f3019879/moonmcp/recon/sast.py
-[zeroday]: https://github.com/Moonwuk/MoonMcp/blob/40ef2bc662337c32707372d3e2475404f3019879/moonmcp/intel/zeroday.py
-[openapi]: https://github.com/Moonwuk/MoonMcp/blob/40ef2bc662337c32707372d3e2475404f3019879/moonmcp/recon/openapi.py
-[confirm]: https://github.com/Moonwuk/MoonMcp/blob/40ef2bc662337c32707372d3e2475404f3019879/moonmcp/confirm.py
-[leadpipe]: https://github.com/Moonwuk/MoonMcp/blob/40ef2bc662337c32707372d3e2475404f3019879/moonmcp/leadpipe.py
-[knowledge]: https://github.com/Moonwuk/MoonMcp/blob/40ef2bc662337c32707372d3e2475404f3019879/moonmcp/families/knowledge.py
-[pipeline]: https://github.com/Moonwuk/MoonMcp/blob/40ef2bc662337c32707372d3e2475404f3019879/moonmcp/pipeline.py
-[bench]: https://github.com/Moonwuk/MoonMcp/blob/40ef2bc662337c32707372d3e2475404f3019879/moonmcp/bench.py
-[ci]: https://github.com/Moonwuk/MoonMcp/blob/40ef2bc662337c32707372d3e2475404f3019879/.github/workflows/ci.yml
+[registry]: https://github.com/Moonwuk/ClueKnot/blob/40ef2bc662337c32707372d3e2475404f3019879/moonmcp/registry.py
+[families]: https://github.com/Moonwuk/ClueKnot/tree/40ef2bc662337c32707372d3e2475404f3019879/moonmcp/families
+[server]: https://github.com/Moonwuk/ClueKnot/blob/40ef2bc662337c32707372d3e2475404f3019879/moonmcp/server.py
+[execution]: https://github.com/Moonwuk/ClueKnot/blob/40ef2bc662337c32707372d3e2475404f3019879/moonmcp/execution.py
+[recovery]: https://github.com/Moonwuk/ClueKnot/blob/40ef2bc662337c32707372d3e2475404f3019879/tests/test_run_recovery.py
+[flags]: https://github.com/Moonwuk/ClueKnot/blob/40ef2bc662337c32707372d3e2475404f3019879/moonmcp/flags.py
+[memory]: https://github.com/Moonwuk/ClueKnot/blob/40ef2bc662337c32707372d3e2475404f3019879/moonmcp/families/memory.py
+[agents]: https://github.com/Moonwuk/ClueKnot/blob/40ef2bc662337c32707372d3e2475404f3019879/moonmcp/orchestration/agents.py
+[auth]: https://github.com/Moonwuk/ClueKnot/blob/40ef2bc662337c32707372d3e2475404f3019879/moonmcp/auth.py
+[authz]: https://github.com/Moonwuk/ClueKnot/blob/40ef2bc662337c32707372d3e2475404f3019879/moonmcp/web/authz.py
+[browser]: https://github.com/Moonwuk/ClueKnot/blob/40ef2bc662337c32707372d3e2475404f3019879/moonmcp/web/browser.py
+[intercept]: https://github.com/Moonwuk/ClueKnot/blob/40ef2bc662337c32707372d3e2475404f3019879/moonmcp/intercept.py
+[adapted]: https://github.com/Moonwuk/ClueKnot/blob/40ef2bc662337c32707372d3e2475404f3019879/moonmcp/strix_adapted.py
+[logic]: https://github.com/Moonwuk/ClueKnot/blob/40ef2bc662337c32707372d3e2475404f3019879/moonmcp/web/logic.py
+[workflow]: https://github.com/Moonwuk/ClueKnot/blob/40ef2bc662337c32707372d3e2475404f3019879/moonmcp/web/workflow.py
+[secondorder]: https://github.com/Moonwuk/ClueKnot/blob/40ef2bc662337c32707372d3e2475404f3019879/moonmcp/web/secondorder.py
+[parserdiff]: https://github.com/Moonwuk/ClueKnot/blob/40ef2bc662337c32707372d3e2475404f3019879/moonmcp/web/parserdiff.py
+[sast]: https://github.com/Moonwuk/ClueKnot/blob/40ef2bc662337c32707372d3e2475404f3019879/moonmcp/recon/sast.py
+[zeroday]: https://github.com/Moonwuk/ClueKnot/blob/40ef2bc662337c32707372d3e2475404f3019879/moonmcp/intel/zeroday.py
+[openapi]: https://github.com/Moonwuk/ClueKnot/blob/40ef2bc662337c32707372d3e2475404f3019879/moonmcp/recon/openapi.py
+[confirm]: https://github.com/Moonwuk/ClueKnot/blob/40ef2bc662337c32707372d3e2475404f3019879/moonmcp/confirm.py
+[leadpipe]: https://github.com/Moonwuk/ClueKnot/blob/40ef2bc662337c32707372d3e2475404f3019879/moonmcp/leadpipe.py
+[knowledge]: https://github.com/Moonwuk/ClueKnot/blob/40ef2bc662337c32707372d3e2475404f3019879/moonmcp/families/knowledge.py
+[pipeline]: https://github.com/Moonwuk/ClueKnot/blob/40ef2bc662337c32707372d3e2475404f3019879/moonmcp/pipeline.py
+[bench]: https://github.com/Moonwuk/ClueKnot/blob/40ef2bc662337c32707372d3e2475404f3019879/moonmcp/bench.py
+[ci]: https://github.com/Moonwuk/ClueKnot/blob/40ef2bc662337c32707372d3e2475404f3019879/.github/workflows/ci.yml

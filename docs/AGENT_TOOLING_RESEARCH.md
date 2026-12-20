@@ -1,6 +1,6 @@
 # MoonMCP: аудит инструментов, навигации и работы агента
 
-Дата: 14 октября 2026. Проверенная версия: [`0aa2153`](https://github.com/Moonwuk/MoonMcp/tree/0aa2153b51b3ab1ce95dc9abcada17ff52322c38), main после PR #10. Это исследование и проект следующих изменений; производственный код в рамках отчёта не изменён.
+Дата: 14 октября 2026. Проверенная версия: [`0aa2153`](https://github.com/Moonwuk/ClueKnot/tree/0aa2153b51b3ab1ce95dc9abcada17ff52322c38), main после PR #10. Это исследование и проект следующих изменений; производственный код в рамках отчёта не изменён.
 
 Главный приоритет — сделать выбор, результат и продолжение вызова достоверными. В MoonMCP уже много возможностей: 213 инструментов, профили, поиск, память, граф, задачи, артефакты, подтверждение находок. Основной резерв эффективности находится в согласовании этих частей. Добавление ещё десятков детекторов увеличит объём каталога, но само по себе не исправит неверный выбор инструмента или потерянное состояние.
 
@@ -43,7 +43,7 @@
 
 ### A. Память смешивает цели и теряет релевантную историю — высокий приоритет
 
-Источник: [`memory.py:349`](https://github.com/Moonwuk/MoonMcp/blob/0aa2153b51b3ab1ce95dc9abcada17ff52322c38/moonmcp/memory.py#L349).
+Источник: [`memory.py:349`](https://github.com/Moonwuk/ClueKnot/blob/0aa2153b51b3ab1ce95dc9abcada17ff52322c38/moonmcp/memory.py#L349).
 
 `brief()` ищет target как подстроку. Поэтому запись `https://notexample.com/a` попадает в `brief("example.com")`. Дополнительно `brief()` берёт `search("", limit=400)`, но search ограничивает limit до 200. После добавления 205 более новых записей другого target старая нужная finding исчезает из сводки, хотя остаётся в БД. Это воспроизведено.
 
@@ -53,7 +53,7 @@
 
 ### B. Новое untrusted-содержимое наследует метку curated — высокий приоритет
 
-Источник: [`memory.py:129`](https://github.com/Moonwuk/MoonMcp/blob/0aa2153b51b3ab1ce95dc9abcada17ff52322c38/moonmcp/memory.py#L129), [`agents.py:159`](https://github.com/Moonwuk/MoonMcp/blob/0aa2153b51b3ab1ce95dc9abcada17ff52322c38/moonmcp/orchestration/agents.py#L159).
+Источник: [`memory.py:129`](https://github.com/Moonwuk/ClueKnot/blob/0aa2153b51b3ab1ce95dc9abcada17ff52322c38/moonmcp/memory.py#L129), [`agents.py:159`](https://github.com/Moonwuk/ClueKnot/blob/0aa2153b51b3ab1ce95dc9abcada17ff52322c38/moonmcp/orchestration/agents.py#L159).
 
 Upsert с одинаковыми kind/target/title заменяет body/source/provenance, но сохраняет `trust='curated'` старой записи. Воспроизведение: curated `reviewed content` → untrusted `unreviewed replacement`; итоговое содержимое новое, метка curated прежняя. `BaseAgent.share()` дополнительно использует curated по умолчанию.
 
@@ -61,7 +61,7 @@ Upsert с одинаковыми kind/target/title заменяет body/source/
 
 ### C. Ошибка инструмента выглядит успешным MCP-вызовом — высокий приоритет
 
-Источник: [`server.py:190`](https://github.com/Moonwuk/MoonMcp/blob/0aa2153b51b3ab1ce95dc9abcada17ff52322c38/moonmcp/server.py#L190), [`__main__.py:63`](https://github.com/Moonwuk/MoonMcp/blob/0aa2153b51b3ab1ce95dc9abcada17ff52322c38/moonmcp/__main__.py#L63).
+Источник: [`server.py:190`](https://github.com/Moonwuk/ClueKnot/blob/0aa2153b51b3ab1ce95dc9abcada17ff52322c38/moonmcp/server.py#L190), [`__main__.py:63`](https://github.com/Moonwuk/ClueKnot/blob/0aa2153b51b3ab1ce95dc9abcada17ff52322c38/moonmcp/__main__.py#L63).
 
 `safe_tool` возвращает обычный dict с `error`. В проверке через stdio вызов `run_status` с несуществующим ID дал `invalid_input` внутри text content и `isError=false`. На текущем SDK ни один из 213 tools не объявляет outputSchema. Это не нарушение протокола само по себе: outputSchema необязательна. Но клиент вынужден разбирать текст и угадывать семантику. CLI после успешного Python-вызова тоже возвращает 0, даже если результат содержит прикладную ошибку; последнее подтверждено чтением кода.
 
@@ -69,7 +69,7 @@ Upsert с одинаковыми kind/target/title заменяет body/source/
 
 ### D. Baseline может портить состояние и неверно оценивать результат — высокий приоритет
 
-Источник: [`bench.py`](https://github.com/Moonwuk/MoonMcp/blob/0aa2153b51b3ab1ce95dc9abcada17ff52322c38/moonmcp/bench.py).
+Источник: [`bench.py`](https://github.com/Moonwuk/ClueKnot/blob/0aa2153b51b3ab1ce95dc9abcada17ff52322c38/moonmcp/bench.py).
 
 Подтверждены три случая:
 
@@ -83,7 +83,7 @@ Upsert с одинаковыми kind/target/title заменяет body/source/
 
 ### E. Поиск недостаточно релевантен и не многоязычен
 
-Источник: [`toolsearch.py:65`](https://github.com/Moonwuk/MoonMcp/blob/0aa2153b51b3ab1ce95dc9abcada17ff52322c38/moonmcp/toolsearch.py#L65).
+Источник: [`toolsearch.py:65`](https://github.com/Moonwuk/ClueKnot/blob/0aa2153b51b3ab1ce95dc9abcada17ff52322c38/moonmcp/toolsearch.py#L65).
 
 Измерено при limit=5, без phase:
 
@@ -103,7 +103,7 @@ Upsert с одинаковыми kind/target/title заменяет body/source/
 
 ### F. Бюджеты и наблюдаемость не образуют единый контур исполнения
 
-Источник: [`context.py:98`](https://github.com/Moonwuk/MoonMcp/blob/0aa2153b51b3ab1ce95dc9abcada17ff52322c38/moonmcp/context.py#L98), [`runs.py:301`](https://github.com/Moonwuk/MoonMcp/blob/0aa2153b51b3ab1ce95dc9abcada17ff52322c38/moonmcp/runs.py#L301), [`net/http.py:472`](https://github.com/Moonwuk/MoonMcp/blob/0aa2153b51b3ab1ce95dc9abcada17ff52322c38/moonmcp/net/http.py#L472).
+Источник: [`context.py:98`](https://github.com/Moonwuk/ClueKnot/blob/0aa2153b51b3ab1ce95dc9abcada17ff52322c38/moonmcp/context.py#L98), [`runs.py:301`](https://github.com/Moonwuk/ClueKnot/blob/0aa2153b51b3ab1ce95dc9abcada17ff52322c38/moonmcp/runs.py#L301), [`net/http.py:472`](https://github.com/Moonwuk/ClueKnot/blob/0aa2153b51b3ab1ce95dc9abcada17ff52322c38/moonmcp/net/http.py#L472).
 
 Это архитектурные наблюдения, а не проведённый нагрузочный тест. `run_usage` атомарно защищает счётчик, но вызывается вручную; обычный вызов инструмента не связан с run/task и не списывает реальную стоимость автоматически. AppContext создаёт TelemetryCollector, однако поиск вызовов его `record_request/record_finding/record_agent_status` не обнаружил подключения к основным путям работы. Одноимённый вызов в HttpClient относится к OpsecEngine и не наполняет этот collector.
 
@@ -111,7 +111,7 @@ Upsert с одинаковыми kind/target/title заменяет body/source/
 
 ### G. Возобновление и несколько исполнителей требуют явного контракта
 
-Источник: [`runs.py:258`](https://github.com/Moonwuk/MoonMcp/blob/0aa2153b51b3ab1ce95dc9abcada17ff52322c38/moonmcp/runs.py#L258), [`orchestration/agents.py`](https://github.com/Moonwuk/MoonMcp/blob/0aa2153b51b3ab1ce95dc9abcada17ff52322c38/moonmcp/orchestration/agents.py), [`findings.py`](https://github.com/Moonwuk/MoonMcp/blob/0aa2153b51b3ab1ce95dc9abcada17ff52322c38/moonmcp/findings.py).
+Источник: [`runs.py:258`](https://github.com/Moonwuk/ClueKnot/blob/0aa2153b51b3ab1ce95dc9abcada17ff52322c38/moonmcp/runs.py#L258), [`orchestration/agents.py`](https://github.com/Moonwuk/ClueKnot/blob/0aa2153b51b3ab1ce95dc9abcada17ff52322c38/moonmcp/orchestration/agents.py), [`findings.py`](https://github.com/Moonwuk/ClueKnot/blob/0aa2153b51b3ab1ce95dc9abcada17ff52322c38/moonmcp/findings.py).
 
 `next_task` только читает pending-задачу; два workers могут выбрать одну и ту же. В orchestration встречаются catch-and-continue и итоговый `success=True` даже после ошибок дочерних действий. FindingsStore в AppContext создаётся в памяти; зеркало в memory не восстанавливает автоматически прежний список findings с исходными ID. AgentGraph и SQLite runs имеют отдельное состояние остановки/задач.
 

@@ -1,7 +1,7 @@
 # Faithful research environments roadmap
 
 **Status:** proposal; documentation only. **Prepared:** 2026-10-15.
-**Reviewed baseline:** [`40ef2bc`](https://github.com/Moonwuk/MoonMcp/commit/40ef2bc662337c32707372d3e2475404f3019879).
+**Reviewed baseline:** [`40ef2bc`](https://github.com/Moonwuk/ClueKnot/commit/40ef2bc662337c32707372d3e2475404f3019879).
 Read the accompanying [capability audit](CAPABILITY_AUDIT_2026-10-15.md) before
 implementation. Existing Docker, browser, request, memory and execution primitives
 must be reused or deliberately hardened, not presented as absent.
@@ -45,7 +45,7 @@ Related plans: [foundation](VULNERABILITY_DISCOVERY_ROADMAP.md),
 [advanced](ADVANCED_DISCOVERY_ROADMAP.md),
 [experimental](EXPERIMENTAL_DISCOVERY_ROADMAP.md),
 [relational](RELATIONAL_DISCOVERY_ROADMAP.md), and the
-[pinned probabilistic proposal](https://github.com/Moonwuk/MoonMcp/blob/4566c6fa38c13cf4bc7646ac5bc50d8572017d17/docs/PROBABILISTIC_DISCOVERY_ROADMAP.md).
+[pinned probabilistic proposal](https://github.com/Moonwuk/ClueKnot/blob/4566c6fa38c13cf4bc7646ac5bc50d8572017d17/docs/PROBABILISTIC_DISCOVERY_ROADMAP.md).
 This is a parallel practical track. Dependencies below are concrete capabilities,
 not completion of all those documents or their optional model/statistical modules.
 

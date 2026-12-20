@@ -1,11 +1,13 @@
 # Changelog
 
-All notable changes to MoonMCP are documented here. The format loosely follows
-[Keep a Changelog](https://keepachangelog.com/); versions follow semver.
+This changelog covers ClueKnot and earlier versions known as MoonMCP.
+It follows [Keep a Changelog](https://keepachangelog.com/) and semantic versioning.
 
 ## [Unreleased]
 
 ### Added
+- `clueknot --version`, `clueknot doctor` and `clueknot validate-config` for local diagnostics.
+  The installation inventory recognises both ClueKnot and MoonMCP checkout names.
 - Versioned CI builds and local installation diagnostics with an optional upgrade history.
 - Include the running build identity in server status.
 
@@ -21,6 +23,9 @@ All notable changes to MoonMCP are documented here. The format loosely follows
   require attestations before publication on future version tags.
 
 ### Changed
+- Renamed the project to ClueKnot. The Python package, MCP client command,
+  `MOONMCP_*` settings and journal paths stay the same. No data migration is needed
+  for the rename. See the [upgrade notes](docs/VERSIONING.md#upgrading-from-moonmcp).
 - Refuse nonempty Obsidian export destinations. Preserve provenance and
   supply the Graphify confidence field on exported links.
 - Recheck hashed Markdown citations from `writeups` and the opt-in

@@ -1,6 +1,6 @@
 # Tool registry and registration boundaries
 
-MoonMCP declares tool policies once in `moonmcp/registry.py`. The live registered
+ClueKnot declares tool policies once in `moonmcp/registry.py`. The live registered
 callable supplies its schema, description and scope/intrusive markers. Policy
 metadata guides discovery and managed accounting; invocation still passes the
 actual gates and the selected profile.
@@ -45,7 +45,7 @@ See the [code map](../CODE-MAP.md) and [architecture review](ARCHITECTURE_V2.md)
 | `server.py` | Composition, authorization wrappers, resources/prompts and remaining network families |
 
 With the default profile and no optional peers, ten modules under `families/`
-provide 96 registered handlers at [97b100e](https://github.com/Moonwuk/MoonMcp/tree/97b100ec222ff9d1416b6ae2208483b444e37ff3).
+provide 96 registered handlers at [97b100e](https://github.com/Moonwuk/ClueKnot/tree/97b100ec222ff9d1416b6ae2208483b444e37ff3).
 The 12 catalog groups classify tools independently of their implementation modules.
 `composition.assemble` also calls the optional peer registrar and `agent_tools.register`.
 Imports of the extracted families do not construct application state. Registrations
