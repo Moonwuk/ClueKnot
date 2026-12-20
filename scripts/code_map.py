@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "docs/CODE_INVENTORY.md"
 MAP = ROOT / "CODE-MAP.md"
 DESIGN = ROOT / "docs/ARCHITECTURE_V2.md"
+ROADMAP = ROOT / "docs/ARCHITECTURE_V3_ROADMAP.md"
 
 
 def sources() -> list[Path]:
@@ -46,7 +47,7 @@ def inventory(files: list[Path]) -> str:
     lines = [
         "# Инвентаризация Python-кода",
         "",
-        "[Карта кода](../CODE-MAP.md) · [Архитектура](ARCHITECTURE_V2.md)",
+        "[Карта кода](../CODE-MAP.md) · [План V3](ARCHITECTURE_V3_ROADMAP.md) · [Архитектура V2](ARCHITECTURE_V2.md)",
         "",
         f"В Git числится **{len(files)}** файлов `.py`. "
         f"Из них **{package}** входят в каталог пакета `moonmcp/`. "
@@ -82,9 +83,13 @@ def verify_references(files: list[Path]) -> list[str]:
             node.name for node in tree.body
             if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))
         }
-    for doc in (MAP, DESIGN, ROOT / "SECURITY.md", ROOT / "docs" / "SECURITY_ROADMAP.md",
+    for doc in (MAP, DESIGN, ROADMAP, ROOT / "SECURITY.md", ROOT / "docs" / "SECURITY_ROADMAP.md",
                 ROOT / "docs" / "THREAT_MODEL.md", ROOT / "docs" / "SECURITY_INVARIANTS.md"):
         text = doc.read_text(encoding="utf-8")
+        if doc == ROADMAP:
+            anchors = set(re.findall(r"^\[([^\]]+)\]:", text, re.MULTILINE))
+            for anchor in sorted(set(re.findall(r"\]\[([^\]\n]+)\]", text)) - anchors):
+                problems.append(f"{doc.name}: undefined reference {anchor}")
         for label, href in re.findall(r"\[([^\]\n]+)\]\(([^)\n]+)\)", text):
             if href.startswith(("https://", "#")):
                 continue

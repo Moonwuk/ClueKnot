@@ -90,8 +90,6 @@ ignore_missing_imports = true
 [[tool.mypy.overrides]]
 module = [
     "moonmcp.server",
-    "moonmcp.web.browser",
-    "moonmcp.net.tls",
     "moonmcp.net.http",
     "moonmcp.net.dns",
     "moonmcp.recon.openapi",

@@ -186,19 +186,9 @@ def get_context() -> AppContext:
     return _CTX
 
 
-def _caller_tool() -> str:
-    """Best-effort name of the tool that invoked the scope check (for the audit log)."""
-
-    import sys
-    try:
-        return sys._getframe(2).f_code.co_name
-    except Exception:
-        return "?"
-
-
-async def _require_scope(target: str, *, intrusive: bool = False, tool: str | None = None) -> str:
+async def _require_scope(target: str, *, tool: str, intrusive: bool = False) -> str:
+    """Require explicit audit attribution at the call site."""
     ctx = get_context()
-    tool = tool or _caller_tool()
     if intrusive and not ctx.settings.allow_intrusive:
         ctx.audit.record("intrusive_blocked", tool=tool, target=str(target), decision="deny")
         raise ToolBlocked(

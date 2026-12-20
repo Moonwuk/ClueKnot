@@ -7,6 +7,8 @@ Earlier maintenance entries are available in the [changelog archive](changelog/R
 ## [Unreleased]
 
 ### Added
+- Compare package imports against the pull request base. Include alternative
+  references for modules without incoming package imports in the CI report.
 - Compare MCP metadata from two trusted checkouts across all five profiles
   and both compact settings. See the [Architecture V3 roadmap](docs/ARCHITECTURE_V3_ROADMAP.md).
 - Report coverage separately from the result of local journal checks. Both
@@ -45,6 +47,9 @@ Earlier maintenance entries are available in the [changelog archive](changelog/R
   require attestations before publication on future version tags.
 
 ### Changed
+- Separate the in-memory state tree and count-only journal formats. Preserve
+  existing imports. Require explicit names for denial audit events.
+- Include two more modules in the default mypy check.
 - Separate Markdown, SARIF and remediation formatting from local storage.
   Preserve the existing Python imports and MCP registration order.
 - Bind local journal readers to their application. Both CSV exports now use

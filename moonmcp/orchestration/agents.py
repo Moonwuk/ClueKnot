@@ -27,9 +27,9 @@ import uuid
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Protocol
 
+from ..agent_state import AgentGraph
 from ..memory import MemoryStore
 from ..outcomes import outcome
-from ..strix_adapted import AgentGraph
 
 if TYPE_CHECKING:
     from collections.abc import Callable
