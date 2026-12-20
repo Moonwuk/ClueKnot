@@ -143,7 +143,7 @@ import asyncio, sys
 from pathlib import Path
 sys.path.insert(0, sys.argv[1])
 from moonmcp import toolspec
-from moonmcp.families.composition import journal_application
+from moonmcp.families.journal import journal_application
 
 async def main():
     directory = Path("private")
@@ -157,7 +157,7 @@ async def main():
         response = await app.call_tool("audit_log", {})
         assert not response.model_dump(by_alias=True)["isError"]
         assert read().audit.recent(1) == []
-    for name in ("server", "context", "auth", "net.http", "intel.oast_server", "intercept"):
+    for name in ("server", "families.composition", "context", "auth", "net.http", "intel.oast_server", "intercept"):
         assert "moonmcp." + name not in sys.modules, name
 
 asyncio.run(main())
@@ -267,3 +267,73 @@ def test_capability_snapshots_do_not_share_process_state(monkeypatch):
     load.assert_called_once_with(None)
     assert toolspec._CapabilitySnapshot(None)["first"] == 3
     assert load.call_count == 2
+
+
+@pytest.mark.parametrize("collision", ["tool", "resource"])
+async def test_late_conflict_preserves_the_original_application(tmp_path, collision):
+    root = tmp_path / "unopened"
+    app = sdk.MoonMCPFastMCP("host")
+
+    def existing() -> str:
+        return "host"
+
+    if collision == "tool":
+        app.tool(name="telemetry")(existing)
+    else:
+        app.resource("runs://recent")(existing)
+    tools = sdk.registered_tools(app)
+    resources = await app.list_resources()
+    with journal_context(root) as read:
+        with pytest.raises(ValueError, match="duplicate"):
+            JournalRegistration(app, server.safe_tool, read).register_readers()
+        assert sdk.registered_tools(app) == tools
+        assert await app.list_resources() == resources
+    assert not root.exists()
+
+
+@pytest.mark.parametrize("missing", [False, True])
+def test_finalization_verifies_order_and_completeness_before_filtering(tmp_path, missing):
+    root = tmp_path / "unopened"
+    with journal_context(root) as read:
+        app = sdk.MoonMCPFastMCP("fixture")
+        readers = JournalRegistration(app, server.safe_tool, read)
+        readers.register_documents()
+        if not missing:
+            readers.register_audit_log()
+        readers.register_resources()
+        readers.register_outputs()
+        before = list(sdk.registered_tools(app))
+        with pytest.raises(RuntimeError, match="journal registrations"):
+            readers.finalize({"MOONMCP_EXPOSE_TOOLS": "telemetry"})
+        assert list(sdk.registered_tools(app)) == before
+    assert not root.exists()
+
+
+async def test_host_accounting_stays_separate_from_embedded_readers(tmp_path, monkeypatch):
+    process = tmp_path / "host"
+    process.mkdir(mode=0o700)
+    monkeypatch.setenv("MOONMCP_USAGE", "1")
+    monkeypatch.setenv("MOONMCP_STATE_DIR", str(process))
+    monkeypatch.delenv("MOONMCP_EXPECTED_LOCATION_ID", raising=False)
+    app = sdk.MoonMCPFastMCP("host")
+
+    @app.tool()
+    async def host_note() -> dict:
+        return {"text": "host"}
+
+    with journal_context(tmp_path / "embedded") as read:
+        readers = JournalRegistration(app, server.safe_tool, read)
+        readers.register_readers()
+        readers.finalize({})
+        await app.call_tool("audit_log", {})
+        await app.call_tool("host_note", {})
+        assert _counts(read) == {"audit_log": (1, 0)}
+        row, = usage.totals(process)
+        assert row["tool"] == "other" and row["calls"] == 1 and not row["errors"]
+
+
+def test_journal_assembly_preserves_previous_imports():
+    from moonmcp.families import journal
+
+    assert journal.JournalRegistration is JournalRegistration
+    assert journal.journal_application is journal_application

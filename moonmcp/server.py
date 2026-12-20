@@ -38,7 +38,8 @@ from .config import split_entries as _split_entries
 from .context import AppContext, build_context, to_dict
 from .external import cli
 from .external import nuclei as nucleimod
-from .families.composition import JournalRegistration, assemble
+from .families.composition import assemble
+from .families.journal import JournalRegistration
 from .intel import email as emailmod
 from .intel import oast as oastmod
 from .intel import oast_server as oastsrvmod
@@ -83,7 +84,8 @@ from .report.privacy import export_copy
 from .reporting import format_markdown
 from .scope import ScopeError, canonical_ip, normalize_target
 from .sdk import MoonMCPFastMCP as FastMCP
-from .visibility import finalize_visibility, restrict_tools
+from .visibility import finalize_visibility as finalize_visibility
+from .visibility import restrict_tools
 from .web import authflow as authflowmod
 from .web import authz as authzmod
 from .web import behavior as behaviormod
@@ -5617,7 +5619,7 @@ async def detect_prompt_injection(target: str) -> dict:
 globals().update(assemble(mcp, safe_tool, active_tool, get_context,
                           _scope_check, _split_host_port, _host_key))
 # Finalize visibility only after *all* native and family registrations.
-finalize_visibility(mcp, os.environ)
+_journal.finalize(os.environ)
 
 
 def run() -> None:

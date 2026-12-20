@@ -122,3 +122,27 @@ async def test_denial_uses_supplied_audit_name_without_inspecting_the_stack(monk
             await server._require_scope("fixture.invalid", tool=name, intrusive=True)
         event, = ctx.audit.recent(1)
         assert event["decision"] == "deny" and event["tool"] == logged
+
+
+@pytest.mark.parametrize("first", ["toolspec", "server"])
+def test_legacy_metadata_uses_the_same_filtered_app_in_both_import_orders(tmp_path, first):
+    """The implicit fallback may load the default app. Reading local names needs no database."""
+    script = """
+import importlib, os, sys
+sys.path.insert(0, sys.argv[1])
+os.environ.update(MOONMCP_STATE_DIR=sys.argv[2], MOONMCP_PROFILE="",
+                  MOONMCP_COMPACT="0", MOONMCP_EXPOSE_TOOLS="audit_log", MOONMCP_HIDE_TOOLS="")
+importlib.import_module("moonmcp." + sys.argv[3])
+if sys.argv[3] == "toolspec":
+    assert "moonmcp.server" not in sys.modules
+from moonmcp import toolspec
+original = toolspec.registry()
+from moonmcp import registry, server
+assert set(original) == registry.ORIENTATION_TOOLS | {"audit_log"}
+assert list(original) == list(toolspec.registry(server=server.mcp))
+assert toolspec.describe("export_csv")["error"] == "tool_unavailable"
+"""
+    directory = tmp_path / "unused"
+    subprocess.run([sys.executable, "-I", "-B", "-c", script, str(ROOT), str(directory), first],
+                   cwd=tmp_path, check=True, timeout=45)
+    assert not directory.exists()
