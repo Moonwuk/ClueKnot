@@ -37,6 +37,9 @@ See the [code map](../CODE-MAP.md) and [architecture review](ARCHITECTURE_V2.md)
 | `families/reporting.py` | Findings, labels, scoring, exports and surface snapshots |
 | `families/monitoring.py` | Audit log, recent audit resource and in-memory telemetry |
 | `report/csv_export.py` | CSV formatting for both journal exports |
+| `report/markdown.py`, `report/sarif.py` | Document renderers with compatible imports in `reporting.py` and `strix_adapted.py` |
+| `report/autofix.py` | Remediation documents composed from static templates, local references and suggested changes |
+| `persistence.py` | Private atomic writes for bytes and UTF-8 documents |
 | `families/pipeline.py` | Existing local Hermes pipeline tools |
 | `families/passive.py` | 15 OSINT, public research and reference handlers |
 | `families/network.py` | 6 basic DNS/HTTP/TLS, header, fingerprint and well-known handlers |
@@ -47,9 +50,9 @@ See the [code map](../CODE-MAP.md) and [architecture review](ARCHITECTURE_V2.md)
 | `server.py` | Composition, authorization wrappers, resources/prompts and remaining network families |
 
 With the default profile and no optional peers, eleven modules under `families/`
-provide 99 registered tool handlers after the journal refactor. The earlier
+provide 101 registered tool handlers after the document refactor. The earlier
 [snapshot](https://github.com/Moonwuk/ClueKnot/tree/97b100ec222ff9d1416b6ae2208483b444e37ff3)
-had 96. `JournalRegistration` shares one context getter across three registration
+had 96. `JournalRegistration` shares one context getter across four registration
 positions to preserve the published order. The SDK adapter rejects duplicate tool
 names and static resource URIs within an application.
 The 12 catalog groups classify tools independently of their implementation modules.
