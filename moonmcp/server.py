@@ -27,7 +27,6 @@ import re
 import secrets
 import statistics
 from collections.abc import Awaitable, Callable
-from dataclasses import asdict
 from typing import Any
 
 from . import __version__, sdk
@@ -77,7 +76,6 @@ from .recon import secrets as secretsmod
 from .recon import sourcemaps as sourcemapsmod
 from .recon import subdomains as submod
 from .recon import supabase as supabasemod
-from .report import autofix as autofixmod
 from .report.mirror import host_key as _host_key
 from .report.privacy import export_copy
 from .reporting import format_markdown
@@ -3091,7 +3089,7 @@ async def desync_modern_probe(target: str) -> dict:
     return to_dict(result)
 
 
-# Keep the three original registration positions while sharing one lazy provider.
+# Keep the original registration positions while sharing one lazy provider.
 _journal = JournalRegistration(mcp, safe_tool, lambda: get_context())
 audit_log = _journal.register_audit_log()
 
@@ -3117,81 +3115,7 @@ async def deduplicate_findings() -> dict:
     return result
 
 
-@mcp.tool()
-@safe_tool
-async def render_finding_md(finding_id: int, project: str = "") -> dict:
-    """Render a single finding as structured markdown (Strix-style report).
-
-    Fields: ID, Severity, Target, Endpoint, CVE, CWE, CVSS, Description,
-    Impact, Technical Analysis, PoC, Remediation, Suggested Fix.
-
-    Pass a finding_id from list_findings. No network.
-    """
-    ctx = get_context()
-    finding = ctx.findings.get(finding_id)
-    if finding is None:
-        return {"error": "not_found", "detail": f"Finding #{finding_id} not found"}
-    item = asdict(finding)
-    ctx.flags.annotate(project, "finding", [item])
-    markdown = sa.render_vulnerability_md(item)
-    ctx.audit.record("render_finding_md", tool="render_finding_md", decision="export", count=1)
-    return {"finding_id": finding_id, "markdown": markdown}
-
-
-@mcp.tool()
-@safe_tool
-async def generate_remediation(finding_id: int, code_context: str | None = None) -> dict:
-    """**Auto-fix & Remediation** — generate concrete, vulnerability-class-
-    specific remediation text (and optionally a suggested code patch) for a
-    recorded finding.
-
-    Uses the OWASP Cheat Sheets (120 sheets) as the authoritative reference,
-    supplemented by built-in templates for each vulnerability class:
-
-    - **SQLi** → parameterized queries / prepared statements
-    - **XSS** → context-aware output encoding + CSP
-    - **SSRF** → URL allowlist + metadata IP blocking
-    - **IDOR/BOLA** → object-level authorization checks
-    - **CSRF** → synchronizer tokens + SameSite cookies
-    - **XXE** → disable external entity resolution
-    - **SSTI** → logic-less templates / sandboxing
-    - **Command Injection** → safe APIs (no shell)
-    - ...and 20+ more classes.
-
-    Pass a ``finding_id`` from ``list_findings``. Optionally pass
-    ``code_context`` (the vulnerable source code snippet) to also receive a
-    suggested unified-diff code patch.
-
-    No network — reads the findings store and the local OWASP cheat sheet
-    knowledge base.
-    """
-
-    ctx = get_context()
-    finding = None
-    for f in ctx.findings.list():
-        fd = f if isinstance(f, dict) else f.__dict__
-        if fd.get("id") == finding_id:
-            finding = fd
-            break
-    if finding is None:
-        return {"error": "not_found", "detail": f"Finding #{finding_id} not found"}
-
-    gen = autofixmod.RemediationGenerator()
-    remediation = gen.generate_remediation(finding)
-
-    result: dict[str, Any] = {
-        "finding_id": finding_id,
-        "vulnerability_type": finding.get("type", ""),
-        "severity": finding.get("severity", ""),
-        "target": finding.get("target", ""),
-        "remediation": remediation,
-    }
-
-    if code_context:
-        patch = gen.generate_patch(finding, code_context)
-        result["suggested_patch"] = patch
-
-    return result
+render_finding_md, generate_remediation = _journal.register_documents()
 
 
 # ---------------------------------------------------------------------------

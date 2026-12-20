@@ -1,7 +1,7 @@
 """Strix-derived enhancements adapted for MoonMCP.
 
-7 features ported from Strix AI pentesting tool and adapted to MoonMCP's
-architecture:
+Report formats and atomic text writes are re-exported here for compatibility.
+Their implementations live in the report package and persistence module.
 
 1. **SARIF 2.1.0 with DAST support** — logicalLocations, CWE rules,
    security-severity, fixes (fix_before/fix_after), versionControlProvenance.
@@ -31,178 +31,20 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import os
 import re
-import tempfile
 import time
 import uuid
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import Any
 
+from . import persistence as _persistence
 from .report.csv_export import render_findings_csv as render_findings_csv
-from .report.privacy import export_copy, redact
-from .reporting import finding_metadata
+from .report.markdown import render_vulnerability_md as render_vulnerability_md
+from .report.sarif import finding_metadata as finding_metadata
+from .report.sarif import format_sarif_enhanced as format_sarif_enhanced
 
+atomic_write = _persistence.atomic_write_text
 logger = logging.getLogger(__name__)
-
-# ---------------------------------------------------------------------------
-# 1. Enhanced SARIF 2.1.0 with DAST support (from Strix report/sarif.py)
-# ---------------------------------------------------------------------------
-
-_SEV_TO_SCORE: dict[str, float] = {
-    "critical": 9.5, "high": 7.5, "medium": 5.0, "low": 2.5, "info": 0.0,
-}
-
-_SARIF_LEVEL = {
-    "critical": "error", "high": "error",
-    "medium": "warning", "low": "note", "info": "note",
-}
-
-
-def _normalize_cwe(cwe: str | int | list | None) -> str:
-    """Normalise CWE variants to canonical CWE-NNN form."""
-    if cwe is None:
-        return ""
-    if isinstance(cwe, list):
-        cwe = cwe[0] if cwe else ""
-    text = str(cwe).strip()
-    if not text:
-        return ""
-    nums = re.findall(r"\d+", text)
-    return f"CWE-{nums[0]}" if nums else ""
-
-
-def _slug(text: str) -> str:
-    out = "".join(c if c.isalnum() else "-" for c in str(text).lower()).strip("-")
-    while "--" in out:
-        out = out.replace("--", "-")
-    return out or "finding"
-
-
-def format_sarif_enhanced(
-    findings: list[dict],
-    *,
-    version: str = "0.0.0",
-    repo_url: str | None = None,
-    commit_sha: str | None = None,
-    branch: str | None = None,
-) -> dict:
-    """Render findings as SARIF 2.1.0 with DAST support.
-
-    Enhancements over MoonMCP's basic format_sarif:
-    - CWE-based rule keys (CWE-NNN) with security-severity for GitHub ranking
-    - logicalLocations for DAST findings (endpoint-based, no source file)
-    - fixes array (fix_before → fix_after) when remediation suggestions exist
-    - versionControlProvenance when repo context is supplied
-    - Synthetic location fallback (SECURITY.md) for findings without locations
-    """
-    rules: dict[str, dict] = {}
-    results: list[dict] = []
-
-    for row in findings:
-        f = export_copy(row)
-        cwe = _normalize_cwe(f.get("cwe") or f.get("type"))
-        rule_id = cwe or _slug(f.get("type") or f.get("title") or "finding")
-
-        if rule_id not in rules:
-            sev = str(f.get("severity", "info")).lower()
-            rules[rule_id] = {
-                "id": rule_id,
-                "name": rule_id.replace("-", " ").title(),
-                "shortDescription": {"text": str(f.get("title") or rule_id)},
-                "properties": {
-                    "security-severity": str(_SEV_TO_SCORE.get(sev, 0.0)),
-                    "tags": [cwe] if cwe else [],
-                },
-            }
-
-        sev = str(f.get("severity", "info")).lower()
-        target = str(f.get("target") or "").strip()
-        endpoint = f.get("endpoint") or f.get("detail", "")
-
-        msg = str(f.get("title") or rule_id)
-        if f.get("detail"):
-            msg += f" — {f['detail']}"[:500]
-
-        # Physical location (file) or logical location (endpoint/URL)
-        locations: list[dict] = []
-        if f.get("file"):
-            locations.append({
-                "physicalLocation": {
-                    "artifactLocation": {"uri": str(f["file"])},
-                    "region": {"startLine": int(f.get("line", 1))} if f.get("line") else None,
-                },
-            })
-        else:
-            # DAST: logical location (URL/endpoint)
-            uri = target if "://" in target else (f"https://{target}" if target else "unknown")
-            locations.append({
-                "physicalLocation": {"artifactLocation": {"uri": uri}},
-                "logicalLocation": {
-                    "fullyQualifiedName": str(endpoint or target or uri),
-                    "name": str(endpoint or target or "web"),
-                },
-            })
-
-        result: dict[str, Any] = {
-            "ruleId": rule_id,
-            "level": _SARIF_LEVEL.get(sev, "note"),
-            "message": {"text": msg},
-            "locations": locations,
-            "properties": {
-                "severity": sev,
-                "moonmcp": {
-                    **finding_metadata(f),
-                    "target": target,
-                    "endpoint": str(endpoint)[:200] if endpoint else "",
-                    "source": f.get("source", ""),
-                },
-            },
-        }
-
-        if f.get("evidence"):
-            result["properties"]["evidence"] = f["evidence"]
-
-        # Fixes (fix_before → fix_after)
-        if f.get("fix_before") and f.get("fix_after"):
-            result["fixes"] = [{
-                "description": {"text": "Suggested fix"},
-                "artifactChanges": [{
-                    "artifactLocation": {"uri": str(f.get("file", "unknown"))},
-                    "replacements": [{
-                        "deletedRegion": {"startLine": 1},
-                        "insertedContent": {"text": str(f["fix_after"])},
-                    }],
-                }],
-            }]
-
-        results.append(result)
-
-    run: dict[str, Any] = {
-        "tool": {
-            "driver": {
-                "name": os.environ.get("MOONMCP_TOOL_NAME", "MoonMCP"),
-                "version": version,
-                "rules": list(rules.values()),
-            },
-        },
-        "results": results,
-    }
-
-    if repo_url and commit_sha:
-        run["versionControlProvenance"] = [{
-            "repositoryUri": redact(repo_url),
-            "revisionId": commit_sha,
-            "branch": redact(branch or "main"),
-        }]
-
-    return {
-        "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
-        "version": "2.1.0",
-        "runs": [run],
-    }
-
 
 # ---------------------------------------------------------------------------
 # 2. Vulnerability deduplication (from Strix report/dedupe.py)
@@ -258,86 +100,6 @@ def deduplicate_findings(findings: list[dict]) -> dict:
         "duplicate_details": duplicates,
         "unique_findings": unique,
     }
-
-
-# ---------------------------------------------------------------------------
-# 3. Vulnerability markdown renderer (from Strix report/writer.py)
-# ---------------------------------------------------------------------------
-
-_SEV_BADGE = {"critical": "🔴", "high": "🟠", "medium": "🟡", "low": "🔵", "info": "⚪"}
-
-
-def render_vulnerability_md(report: dict) -> str:
-    """Render a single vulnerability as structured markdown.
-
-    Fields: title, id, severity, timestamp, target, endpoint, method,
-    cve, cwe, cvss, description, impact, technical_analysis,
-    poc_description, poc_script_code, remediation, fix_before, fix_after.
-    """
-    report = export_copy(report)
-    lines: list[str] = [
-        f"# {report.get('title', 'Untitled Vulnerability')}\n",
-        f"**ID:** {report.get('id', 'unknown')}",
-        f"**Severity:** {report.get('severity', 'unknown').upper()}",
-        f"**Found:** {report.get('timestamp') or report.get('created_at') or 'unknown'}",
-    ]
-
-    metadata: list[tuple[str, Any]] = [
-        ("Run", report.get("run_id")),
-        ("Outcome", report.get("outcome")),
-        ("Flags", ", ".join(f"{flag['id']} ({flag['effective_status']})"
-                            for flag in report.get("flags", []))),
-        ("Target", report.get("target")),
-        ("Endpoint", report.get("endpoint")),
-        ("Method", report.get("method")),
-        ("CVE", report.get("cve")),
-        ("CWE", report.get("cwe")),
-    ]
-    cvss = report.get("cvss")
-    if cvss is not None:
-        metadata.append(("CVSS", cvss))
-    for label, value in metadata:
-        if value:
-            lines.append(f"**{label}:** {value}")
-
-    lines += ["", "## Description\n", report.get("description") or report.get("detail")
-              or "No description provided.", ""]
-
-    if report.get("impact"):
-        lines += ["## Impact\n", str(report["impact"]), ""]
-
-    if report.get("technical_analysis"):
-        lines += ["## Technical Analysis\n", str(report["technical_analysis"]), ""]
-
-    if report.get("poc_description") or report.get("poc_script_code"):
-        lines.append("## Proof of Concept\n")
-        if report.get("poc_description"):
-            lines += [str(report["poc_description"]), ""]
-        if report.get("poc_script_code"):
-            lines += ["```", str(report["poc_script_code"]), "```", ""]
-
-    if report.get("remediation"):
-        lines += ["## Remediation\n", str(report["remediation"]), ""]
-
-    if report.get("fix_before") and report.get("fix_after"):
-        lines += ["## Suggested Fix\n",
-                  "**Before:**", "```", str(report["fix_before"]), "```", "",
-                  "**After:**", "```", str(report["fix_after"]), "```", ""]
-
-    return "\n".join(lines)
-
-
-def atomic_write(path: str | Path, content: str) -> None:
-    """Atomic write: temp file → rename (from Strix writer.py)."""
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(
-        mode="w", encoding="utf-8", dir=str(path.parent),
-        prefix=f".{path.name}.", suffix=".tmp", delete=False,
-    ) as tmp:
-        tmp.write(content)
-        tmp_path = Path(tmp.name)
-    tmp_path.replace(path)
 
 
 # ---------------------------------------------------------------------------

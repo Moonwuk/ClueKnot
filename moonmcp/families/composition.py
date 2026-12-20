@@ -26,6 +26,11 @@ class JournalRegistration:
 
         return monitoring.register_audit_log(self.mcp, self.safe, self.context)
 
+    def register_documents(self) -> tuple[Callable, Callable]:
+        from . import reporting
+
+        return reporting.register_documents(self.mcp, self.safe, self.context)
+
     def register_resources(self) -> tuple[Callable[[], str], ...]:
         from . import memory, monitoring, reporting, runs
 

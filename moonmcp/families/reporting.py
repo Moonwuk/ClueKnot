@@ -15,10 +15,11 @@ from .. import cvss as cvssmod
 from .. import leadpipe as leadpipemod
 from .. import metrics as metricsmod
 from .. import obsidian as obsidianmod
-from .. import strix_adapted as sa
 from ..context import AppContext, to_dict
 from ..findings import StaleDecisionError
-from ..report import csv_export, external
+from ..report import csv_export, external, sarif
+from ..report.autofix import RemediationGenerator
+from ..report.markdown import render_vulnerability_md
 from ..report.mirror import sync_finding
 from ..report.privacy import counts_only, export_copy, share_row
 from ..report.review import coverage_summary, fingerprint
@@ -56,6 +57,87 @@ def register_resource(mcp: Any, get_context: Callable[[], AppContext]) -> Callab
         return json.dumps(get_context().findings.as_dict(), indent=2)
 
     return findings_resource
+
+
+def register_documents(
+    mcp: Any, safe_tool: Callable, get_context: Callable[[], AppContext],
+) -> tuple[Callable, Callable]:
+    """Bind the two offline document readers in their original order."""
+    @local_registration(mcp, safe_tool)
+    async def render_finding_md(finding_id: int, project: str = "") -> dict:
+        """Render a single finding as structured markdown (Strix-style report).
+
+        Fields: ID, Severity, Target, Endpoint, CVE, CWE, CVSS, Description,
+        Impact, Technical Analysis, PoC, Remediation, Suggested Fix.
+
+        Pass a finding_id from list_findings. No network.
+        """
+        ctx = get_context()
+        finding = ctx.findings.get(finding_id)
+        if finding is None:
+            return {"error": "not_found", "detail": f"Finding #{finding_id} not found"}
+        item = asdict(finding)
+        ctx.flags.annotate(project, "finding", [item])
+        markdown = render_vulnerability_md(item)
+        ctx.audit.record("render_finding_md", tool="render_finding_md", decision="export", count=1)
+        return {"finding_id": finding_id, "markdown": markdown}
+
+    @local_registration(mcp, safe_tool)
+    async def generate_remediation(finding_id: int, code_context: str | None = None) -> dict:
+        """**Auto-fix & Remediation** — generate concrete, vulnerability-class-
+        specific remediation text (and optionally a suggested code patch) for a
+        recorded finding.
+
+        Uses the OWASP Cheat Sheets (120 sheets) as the authoritative reference,
+        supplemented by built-in templates for each vulnerability class:
+
+        - **SQLi** → parameterized queries / prepared statements
+        - **XSS** → context-aware output encoding + CSP
+        - **SSRF** → URL allowlist + metadata IP blocking
+        - **IDOR/BOLA** → object-level authorization checks
+        - **CSRF** → synchronizer tokens + SameSite cookies
+        - **XXE** → disable external entity resolution
+        - **SSTI** → logic-less templates / sandboxing
+        - **Command Injection** → safe APIs (no shell)
+        - ...and 20+ more classes.
+
+        Pass a ``finding_id`` from ``list_findings``. Optionally pass
+        ``code_context`` (the vulnerable source code snippet) to also receive a
+        suggested unified-diff code patch.
+
+        No network — reads the findings store and the local OWASP cheat sheet
+        knowledge base.
+        """
+
+        ctx = get_context()
+        # Preserve the journal's listing rules for grouped drafts.
+        finding = None
+        for row in ctx.findings.list():
+            item = row if isinstance(row, dict) else vars(row)
+            if item.get("id") == finding_id:
+                finding = item
+                break
+        if finding is None:
+            return {"error": "not_found", "detail": f"Finding #{finding_id} not found"}
+
+        gen = RemediationGenerator()
+        remediation = gen.generate_remediation(finding)
+
+        result: dict[str, Any] = {
+            "finding_id": finding_id,
+            "vulnerability_type": finding.get("type", ""),
+            "severity": finding.get("severity", ""),
+            "target": finding.get("target", ""),
+            "remediation": remediation,
+        }
+
+        if code_context:
+            patch = gen.generate_patch(finding, code_context)
+            result["suggested_patch"] = patch
+
+        return result
+
+    return render_finding_md, generate_remediation
 
 
 def register_csv(
@@ -402,7 +484,7 @@ def register(mcp: Any, safe_tool: Callable, get_context: Callable[[], AppContext
                       "csv": csv_export.render_findings_csv(findings, metadata=True)}
         else:
             if enhanced:
-                sarif_doc = sa.format_sarif_enhanced(findings, version=__version__)
+                sarif_doc = sarif.format_sarif_enhanced(findings, version=__version__)
             else:
                 sarif_doc = format_sarif(findings, version=__version__)
             result = {"format": "sarif", "enhanced": enhanced, "sarif": sarif_doc}

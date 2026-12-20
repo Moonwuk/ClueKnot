@@ -21,6 +21,10 @@ Earlier maintenance entries are available in the [changelog archive](changelog/R
 - Include the running build identity in server status.
 
 ### Fixed
+- Read local OWASP excerpts from the directory selected for the document.
+  A file with the same name in the default directory no longer supplies its text.
+  End the selected section before the next peer or parent heading.
+- Remove temporary report files after a failed atomic replacement.
 - Collect session telemetry and proxy rule boundary tests with the default pytest suite.
   Remove the redundant root-level orchestration check tied to a developer checkout.
 - Distinguish requests for journal notes from explicit Obsidian lookups.
@@ -41,6 +45,8 @@ Earlier maintenance entries are available in the [changelog archive](changelog/R
   require attestations before publication on future version tags.
 
 ### Changed
+- Separate Markdown, SARIF and remediation formatting from local storage.
+  Preserve the existing Python imports and MCP registration order.
 - Bind local journal readers to their application. Both CSV exports now use
   one formatter. Existing Python imports, resource URIs and column order remain
   available. Duplicate tool names and static resource URIs within a single

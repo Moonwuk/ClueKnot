@@ -114,7 +114,8 @@ def test_registered_handlers_retain_python_exports():
 
 def test_extracted_tools_remain_available_as_python_server_exports():
     for name in ("injection_info", "memory_brief", "run_start", "add_finding", "list_queue",
-                 "http_probe", "cve_lookup", "edge_map", "audit_log", "telemetry"):
+                 "http_probe", "cve_lookup", "edge_map", "audit_log", "telemetry",
+                 "render_finding_md", "generate_remediation"):
         registered = sdk.get_registered(server.mcp, name)
         assert registered.fn is getattr(server, name)
         assert registered.fn.__module__.startswith("moonmcp.families.")
@@ -133,6 +134,7 @@ def _journal_app(directory):
         app = sdk.MoonMCPFastMCP("journal")
         registration = JournalRegistration(app, server.safe_tool, context)
         registration.register_audit_log()
+        registration.register_documents()
         registration.register_resources()
         registration.register_outputs()
         assert context.cache_info().currsize == 0
@@ -221,3 +223,38 @@ async def test_csv_export_uses_its_own_journal_and_audits_without_row_data(tmp_p
             assert event == {"ts": event["ts"], "event": "export_csv", "tool": "export_csv",
                              "decision": "export", "count": event["count"]}
         assert ctx.findings.as_dict() == originals
+
+
+async def test_documents_use_the_selected_journal_and_keep_records_intact(tmp_path, monkeypatch):
+    from moonmcp.report import autofix
+
+    monkeypatch.delenv("MOONMCP_AUDIT_LOG", raising=False)
+    monkeypatch.setattr(autofix, "_CHEATSHEET_DIR", tmp_path / "empty")
+    with _journal_app(tmp_path / "first") as (app, get_context), _journal_app(tmp_path / "second") as (other, second):
+        ctx = get_context()
+        row = ctx.findings.add(title="Only in first", severity="low", target="first.test", type="auth")
+        originals = ctx.findings.as_dict()
+
+        async def read(application, name, **options):
+            result = await application.call_tool(name, {"finding_id": row.id, **options})
+            wire = result.model_dump(mode="json", by_alias=True)
+            return json.loads(wire["content"][0]["text"])
+
+        for name in ("render_finding_md", "generate_remediation"):
+            missing = await read(other, name)
+            assert missing["error"] == "not_found"
+        other_row = second().findings.add(title="Only in second", severity="info", target="second.test")
+        assert other_row.id == row.id
+        assert "Only in second" in (await read(other, "render_finding_md"))["markdown"]
+        assert "Only in first" in (await read(app, "render_finding_md"))["markdown"]
+        assert (await read(other, "generate_remediation"))["target"] == "second.test"
+        document = await read(app, "generate_remediation")
+        assert document["target"] == "first.test"
+        assert "Authentication" in document["remediation"]
+        assert "suggested_patch" not in document
+        suggestion = await read(app, "generate_remediation", code_context="value = 1")
+        assert "Suggested patch" in suggestion["suggested_patch"]
+        assert ctx.findings.as_dict() == originals
+        event, = ctx.audit.recent(10)
+        assert event == {"ts": event["ts"], "event": "render_finding_md",
+                         "tool": "render_finding_md", "decision": "export", "count": 1}
