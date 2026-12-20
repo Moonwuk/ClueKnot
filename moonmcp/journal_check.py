@@ -14,7 +14,7 @@ from importlib import metadata
 from pathlib import Path
 from typing import Any
 
-from . import __version__
+from . import __version__, check_status
 from .build_identity import STARTED_BUILD
 from .build_identity import checkout as checkout
 
@@ -91,7 +91,7 @@ def inspect_state(folder: Path) -> dict:
         def count(sql: str) -> int:
             return int(db.execute(sql).fetchone()[0])
 
-        return {
+        report = {
             **state_info(str(folder)),
             "standalone_findings": count("SELECT count(*) FROM main.findings WHERE run_id=''"),
             "undated_memory": count("SELECT count(*) FROM mem.memory WHERE created_at=''"),
@@ -119,6 +119,20 @@ def inspect_state(folder: Path) -> dict:
                     (a.subject LIKE 'memory:%' AND (m.id IS NULL OR m.run_id IS NOT b.run_id)) OR
                     (a.subject LIKE 'finding:%' AND (f.id IS NULL OR f.run_id IS NOT b.run_id)))"""),
         }
+
+        errors = [name for name in ("broken_mirrors", "unpaired_projections",
+                                   "missing_revisions", "dangling_marks") if report[name]]
+        if report["pending_mirrors"]:
+            report["check"] = check_status.check("partial", "pending_mirrors", *errors,
+                                                 result="failed" if errors else "unknown")
+        elif errors:
+            report["check"] = check_status.check("complete", *errors, result="failed")
+        elif count("""SELECT EXISTS(SELECT 1 FROM mem.memory) OR EXISTS(SELECT 1 FROM main.findings)
+                      OR EXISTS(SELECT 1 FROM mem.observation_flags)"""):
+            report["check"] = check_status.check("complete", result="passed")
+        else:
+            report["check"] = check_status.check("empty", "no_records")
+        return report
 
 
 def summarize(rows: list[dict]) -> dict:
@@ -177,6 +191,18 @@ def summarize(rows: list[dict]) -> dict:
     }
 
 
+def _event_check(stats: dict) -> dict:
+    if not stats["rows"]:
+        return check_status.check("empty", "no_rows")
+    gaps = [name for name in ("missing_ids", "copy_only_pairs", "conflicting_pairs",
+                              "unknown_pairs") if stats[name]]
+    if stats["error_pairs"]:
+        return check_status.check("partial" if gaps else "complete", "error_pairs", *gaps,
+                                  result="failed")
+    # An event fragment cannot prove the success of the original session.
+    return check_status.check("partial" if gaps else "complete", *gaps)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -194,7 +220,8 @@ def main() -> None:
             try:
                 journals.append(inspect_state(path))
             except (OSError, ValueError, sqlite3.Error):
-                journals.append({"error": "unavailable_or_incompatible"})
+                journals.append({"error": "unavailable_or_incompatible",
+                                 "check": check_status.check("unavailable", "unavailable_or_incompatible")})
         result["journals"] = journals
         if len(journals) > 1:
             ids = {j.get("location_id") for j in journals}
@@ -212,6 +239,7 @@ def main() -> None:
             ):
                 raise ValueError
             result["events"] = summarize(rows)
+            result["events"]["check"] = _event_check(result["events"])
         except (ValueError, RecursionError):
             parser.error("expected normalized JSONL up to 4 MiB")
     print(json.dumps(result, indent=2))

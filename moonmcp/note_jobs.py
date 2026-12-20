@@ -15,7 +15,7 @@ import uuid
 from contextlib import closing, contextmanager
 from pathlib import Path
 
-from . import note_sources, persistence
+from . import check_status, note_sources, persistence
 from .journal_check import check_location
 from .journal_checks import NOTE_FIELDS as FIELDS
 
@@ -124,11 +124,13 @@ def _transaction(db):
 
 
 def _public(row):
+    total = len(json.loads(row["manifest"])["files"])
     return {
         "id": row["id"],
         "kind": row["kind"],
         "state": row["state"],
-        "documents": len(json.loads(row["manifest"])["files"]),
+        "documents": total,
+        "check": check_status.note_batch(row["state"], row["done"], total),
         "done": row["done"],
         "seconds": row["seconds"],
         "deadline": row["deadline"],
@@ -161,11 +163,10 @@ def plan(db, kind: str, files: list[str], seconds: int) -> dict:
 def control(db, action: str, job: str | None = None) -> dict:
     with _transaction(db) as halted:
         if action == "events":
+            events = db.execute("SELECT * FROM events ORDER BY seq DESC LIMIT 201").fetchall()
             return {
-                "events": [
-                    dict(row)
-                    for row in db.execute("SELECT * FROM events ORDER BY seq DESC LIMIT 200")
-                ][::-1]
+                "events": [dict(row) for row in reversed(events[:200])],
+                "check": check_status.window(len(events), limited=len(events) > 200),
             }
         if action in ("stop-all", "unlock"):
             halted = action == "stop-all"
@@ -178,12 +179,12 @@ def control(db, action: str, job: str | None = None) -> dict:
             _event(db, action)
             return {"halted": halted}
         if action == "status" and not job:
+            jobs = db.execute("SELECT * FROM jobs ORDER BY rowid DESC LIMIT 101").fetchall()
+            visible = [_public(row) for row in jobs[:100]]
             return {
                 "halted": halted,
-                "jobs": [
-                    _public(row)
-                    for row in db.execute("SELECT * FROM jobs ORDER BY rowid DESC LIMIT 100")
-                ],
+                "jobs": visible,
+                "check": check_status.batches(visible, limited=len(jobs) > 100),
             }
         row = db.execute("SELECT * FROM jobs WHERE id=?", (job,)).fetchone()
         if not row:

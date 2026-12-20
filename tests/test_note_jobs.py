@@ -38,6 +38,8 @@ def test_pending_and_checkpoints_survive_fresh_processes(journal):
     if sys.platform != "linux":
         pytest.skip("isolated execution requires Linux")
     one = jobs.work(db, root, once=True)["jobs"][0]
+    assert one["check"]["status"] == "partial"
+    assert jobs.control(db, "status")["check"]["status"] == "partial"
     assert one["done"] == 1 and one["counts"] == {"headings": 1, "words": 2}
     with closing(jobs._open(root)) as fresh:
         jobs.control(fresh, "pause", ident)
@@ -49,6 +51,7 @@ def test_pending_and_checkpoints_survive_fresh_processes(journal):
         final = jobs.work(fresh, root)
         assert final["jobs"][0]["counts"] == {"headings": 2, "words": 7}
         assert final["jobs"][0]["state"] == "completed"
+        assert final["check"]["status"] == final["jobs"][0]["check"]["status"] == "complete"
         events = jobs.control(fresh, "events")
         assert "recovered" in str(events)
         assert "first.md" not in str([events, final])
@@ -98,6 +101,7 @@ def test_worker_errors_never_fall_back_to_host(journal, monkeypatch, reason):
     outcome = jobs.work(db, root)
     assert outcome["failures"] == 1
     batch = outcome["jobs"][0]
+    assert batch["check"]["status"] == "failed"
     assert batch["state"] == "failed" and batch["done"] == 0
 
 
@@ -125,6 +129,7 @@ def test_emergency_stop_and_pause_invalidate_late_results(journal, monkeypatch):
         assert jobs.work(db, root)["halted"]
         for key in (ident, second):
             row = jobs.control(db, "status", key)
+            assert row["check"]["status"] == "skipped"
             assert row["state"] == "stopped" and row["done"] == 0
         with pytest.raises(ValueError):
             job(db)
@@ -183,3 +188,21 @@ def test_no_publication_before_completion(journal, monkeypatch, capsys):
     monkeypatch.setattr(sys, "argv", ["moonmcp-notes", "publish", job(db)])
     assert jobs.main() == 2
     assert json.loads(capsys.readouterr().out) == {"error": "invalid_action_or_state"}
+
+
+def test_status_distinguishes_empty_stopped_and_truncated_jobs(journal):
+    db, _, _ = journal
+    assert jobs.control(db, "status")["check"]["status"] == "empty"
+    first = job(db)
+    jobs.control(db, "stop", first)
+    assert jobs.control(db, "status")["check"]["status"] == "skipped"
+    for _ in range(99):
+        jobs.control(db, "stop", job(db))
+    assert jobs.control(db, "status")["check"]["status"] == "skipped"
+    assert jobs.control(db, "events")["check"]["status"] == "complete"
+    job(db)
+    result = jobs.control(db, "status")
+    assert len(result["jobs"]) == 100
+    assert result["check"]["reasons"] == ["limit_reached"]
+    events = jobs.control(db, "events")
+    assert len(events["events"]) == 200 and events["check"]["status"] == "partial"

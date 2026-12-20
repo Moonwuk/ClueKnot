@@ -9,7 +9,7 @@ from collections.abc import Callable
 from http.client import HTTPException
 from typing import Any
 
-from .. import report_transport
+from .. import check_status, report_transport
 from ..context import AppContext
 from ..journal_checks import SECTIONS, Section
 from ..registry import JOURNAL_PEERS_ENABLED
@@ -63,6 +63,28 @@ class JournalSources:
             return {"error": "timeout", "retryable": True}
 
 
+def _assessment(section: Section, reply: dict) -> dict:
+    """Add local metadata after verification, preserving the pinned peer protocol."""
+    error = reply.get("error")
+    if error in ("journal_busy", "journal_unavailable", "timeout"):
+        return check_status.check("unavailable", error)
+    if error:
+        return check_status.failed(error)
+    data = reply["result"]
+    if not (data["calls"] if section == "usage" else data["total"]):
+        return check_status.check("empty", "no_records")
+    if section == "usage":
+        # Errors are historical usage metrics, not errors reading this snapshot.
+        return check_status.check("complete")
+    if section == "integrity":
+        if data["damaged"]:
+            return check_status.check("complete", "damaged", result="failed")
+        return check_status.check("complete", result="passed")
+    if any(data["missing"].values()):
+        return check_status.check("partial", "missing_fields")
+    return check_status.check("complete")
+
+
 def register(
     mcp: Any, safe_tool: Callable, get_context: Callable[[], AppContext]
 ) -> dict[str, Callable]:
@@ -87,6 +109,7 @@ def register(
         """
         ctx = get_context()
         result = await peers.read(source, section)
+        result["check"] = _assessment(section, result)
         ctx.audit.record(
             "journal_check",
             tool="journal_check",

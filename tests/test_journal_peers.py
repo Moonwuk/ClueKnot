@@ -91,13 +91,18 @@ async def test_real_stdio_calls_two_local_reports_without_forwarding_client_data
                 await _error(client, "journal_check", **args)
             assert not seen1 and not seen2
             result = await _ok(client, "journal_check", source="FIRST", section="completeness")
+            assert result["check"]["status"] == "partial"
             assert result["source"] == "FIRST" and result["trust"] == "untrusted"
             assert result["result"]["missing"]["classified"] == 3
             assert result["result"]["missing"]["explained"] == 4
             assert not seen2
             integrity = await _ok(client, "journal_check", source="SECOND", section="integrity")
+            assert integrity["check"]["status"] == "failed"
+            assert integrity["check"]["coverage"] == "complete"
             assert integrity["result"] == dict(total=4, verified=3, damaged=1, status="mismatch")
             usage = await _ok(client, "journal_check", source="SECOND", section="usage")
+            assert usage["check"]["status"] == "complete"
+            assert usage["check"]["result"] == "unknown"
             assert usage["result"] == dict(calls=4, errors=1, mean_ms=17.75, error_percent=25)
             assert usage["snapshot_sha256"] == second.split(",")[1]
             assert [r["params"] for r in seen1 if r["method"] == "tools/call"] == [

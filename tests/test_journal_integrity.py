@@ -225,6 +225,8 @@ async def test_restart_two_clients_and_read_only_checks(tmp_path, monkeypatch):
     with closing(sqlite3.connect(a / "memory.db")) as db, db:
         db.execute("DELETE FROM memory")
     bad = audit.inspect_state(a)
+    assert bad["check"]["status"] == "failed"
+    assert "broken_mirrors" in bad["check"]["reasons"]
     assert bad["broken_mirrors"] == bad["dangling_marks"] == 1
     monkeypatch.setattr(audit.metadata, "version", lambda _: "0.1.0")
     assert audit.runtime(str(a))["versions_match"] is False
@@ -254,6 +256,8 @@ def test_private_events_cli_never_echoes_content(tmp_path):
     report = subprocess.run(cmd, input=json.dumps(row), text=True, capture_output=True, check=True)
     data = json.loads(report.stdout)
     assert data["events"]["pairs"] == 1 and data["journals"][0]["error"]
+    assert data["journals"][0]["check"]["status"] == "unavailable"
+    assert data["events"]["check"]["status"] == "complete"
     assert "private-alias" not in report.stdout and not list(tmp_path.iterdir())
     error = subprocess.run(
         cmd, input=json.dumps(dict(row, text="hidden")), text=True, capture_output=True
@@ -273,3 +277,13 @@ def test_upgrade_old_editorial_schema_preserves_original_basis(tmp_path):
             db.execute("ALTER TABLE editorial_reviews DROP COLUMN note_versions")
         with closing(FindingsStore(db_path=path)) as store:
             assert review_record(store, flags, PROJECT, "run", fid)["record"]["review"]["approved"]
+
+
+@pytest.mark.parametrize("rows,status", [
+    ([], "empty"),
+    ([{"outcome": "no_error"}], "partial"),
+    ([{"outcome": "copy", "call_id": "1", "session_id": "local"}], "partial"),
+    ([{"outcome": "error", "call_id": "1", "session_id": "local"}], "failed"),
+])
+def test_local_event_status(rows, status):
+    assert audit._event_check(audit.summarize(rows))["status"] == status
