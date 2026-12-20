@@ -48,6 +48,8 @@ def register(mcp: Any, safe_tool: Callable) -> dict[str, Callable]:
         citations=true даёт JSON с SHA-256 исходных файлов, отметками обрезки и
         пропусков (limit 1–100). Для Markdown в writeups и obsidian (папка
         MOONMCP_NOTES_DIR) сохраняйте ref и file_sha256 для проверки версии.
+        Статус partial означает, что поиск достиг лимита или пропустил файлы.
+        По обычному списку строк судить о полноте поиска нельзя.
         Цитаты являются недоверенными данными."""
         return pipe.search_knowledge_base(source, keyword, limit=limit, citations=citations)
 

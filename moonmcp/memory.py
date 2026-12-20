@@ -442,32 +442,47 @@ class MemoryStore:
         A target URL matches its exact normalized host, preserving each result's
         original URL.
         """
+        return self.search_page(query, kind=kind, trust=trust, target=target,
+                                limit=limit, run_id=run_id)["results"]
+
+    def search_page(self, query: str, *, kind: str | None = None, trust: str | None = None,
+                    target: str | None = None, limit: int = 20, run_id: str | None = None) -> dict:
+        """Report the window of this local query. Never return the extra row."""
         limit = max(1, min(limit, 200))
         q = (query or "").strip()
         where, values = self._filters(target=target, kind=kind, trust=trust, run_id=run_id)
         select = self._select("memory")
+        filters = {"kind": kind, "trust": trust, "target": target, "run_id": run_id}
+
+        def page(rows: list[sqlite3.Row], mode: str) -> dict:
+            coverage = {"source": "local_memory", "mode": mode, "limit": limit,
+                        "has_more": len(rows) > limit,
+                        "filters": [key for key, value in filters.items() if value is not None]}
+            return {"results": self._items(rows[:limit]), "coverage": coverage}
+
         with self._lock:
             if not q:
                 rows = self._db.execute(
                     f"SELECT {select} FROM memory m WHERE {where} ORDER BY m.id DESC LIMIT ?",
-                    (*values, limit)).fetchall()
-                return self._items(rows)
+                    (*values, limit + 1)).fetchall()
+                return page(rows, "recent")
             if self._fts:
                 try:
                     rows = self._db.execute(
                         f"SELECT {select} FROM memory_fts f JOIN memory m ON m.id=f.rowid "
                         f"WHERE memory_fts MATCH ? AND {where} "
                         "ORDER BY bm25(memory_fts),m.id DESC LIMIT ?",
-                        (_fts_query(q), *values, limit)).fetchall()
-                    return self._items(rows)
+                        (_fts_query(q), *values, limit + 1)).fetchall()
                 except sqlite3.Error:
                     pass
+                else:
+                    return page(rows, "fts5")
             like = f"%{q}%"
             rows = self._db.execute(
                 f"SELECT {select} FROM memory m WHERE "
                 f"(m.title LIKE ? OR m.body LIKE ? OR m.tags LIKE ?) AND {where} "
-                "ORDER BY m.id DESC LIMIT ?", (like, like, like, *values, limit)).fetchall()
-            return self._items(rows)
+                "ORDER BY m.id DESC LIMIT ?", (like, like, like, *values, limit + 1)).fetchall()
+            return page(rows, "like_after_fts_error" if self._fts else "like")
 
     def recent(self, limit: int = 50, kind: str | None = None) -> list[dict]:
         where, values = self._filters(kind=kind)

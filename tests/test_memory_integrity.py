@@ -287,3 +287,24 @@ def test_unicode_memory_search():
     assert m.search("авторизации")[0]["id"] == item_id
     assert m.search("身份验证")[0]["id"] == item_id
     assert m.search("인증")[0]["id"] == item_id
+
+
+def test_saved_note_window_reports_fallback_and_hard_cap(monkeypatch):
+    m = MemoryStore()
+    try:
+        for i in range(201):
+            m.add(kind="note", title=f"Atlas entry {i}")
+        m._fts = False
+        page = m.search_page("Atlas", limit=900)
+        assert page["coverage"]["mode"] == "like"
+        assert len(page["results"]) == page["coverage"]["limit"] == 200
+        assert page["coverage"]["has_more"]
+        assert m.search("Atlas", limit=900) == page["results"]
+        if m._db.execute("SELECT sqlite_compileoption_used('ENABLE_FTS5')").fetchone()[0]:
+            m._fts = True
+            monkeypatch.setattr("moonmcp.memory._fts_query", lambda _: '"')
+            page = m.search_page("Atlas", limit=1)
+            assert page["coverage"]["mode"] == "like_after_fts_error"
+            assert len(page["results"]) == 1 and page["coverage"]["has_more"]
+    finally:
+        m.close()

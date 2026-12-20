@@ -150,3 +150,19 @@ def test_discovery_uses_selected_directory_without_leaking_names(tmp_path, monke
     capabilities = toolspec.capabilities()
     assert capabilities["knowledge"]["search_knowledge_base"]
     assert str(tmp_path) not in str(capabilities) and folder.name not in str(capabilities)
+
+
+def test_incomplete_notes_are_not_reported_as_empty(tmp_path, monkeypatch):
+    monkeypatch.setenv("MOONMCP_NOTES_DIR", str(tmp_path))
+    (tmp_path / "Unreadable.md").write_bytes(b"\xff")
+    text = pipeline.search_knowledge_base("obsidian", "Atlas")
+    assert "Пропущено файлов: 1" in text and "не найдено" not in text
+    assert "Unreadable" not in text and str(tmp_path) not in text
+    data = json.loads(pipeline.search_knowledge_base("obsidian", "Atlas", citations=True))
+    assert data["status"] == "partial" and data["matches"] == []
+    (tmp_path / "Unreadable.md").write_text("Atlas\nAtlas\n")
+    for term, limit, status in (("Atlas", 1, "partial"), ("Atlas", 3, "matches"),
+                                ("Birch", 1, "no_matches")):
+        data = json.loads(pipeline.search_knowledge_base("obsidian", term, limit, citations=True))
+        assert data["status"] == status
+    assert pipeline.search_knowledge_base("obsidian", "Atlas", 1) == "obsidian/Unreadable.md:1: Atlas"

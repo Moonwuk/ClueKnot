@@ -1,6 +1,8 @@
 # ClueKnot roadmap
 
-> [December 2026 status and evidence](ROADMAP_STATUS_2026-12-15.md) · See the current boundaries for saved records, local references and client handoff.
+> [Current status, outstanding checks and evidence (2026-12-20, RU)](ROADMAP_STATUS_2026-12-20.md) · [Local bookmark experiment](JOURNAL_RECALL.md)
+
+> [December 15 status and evidence](ROADMAP_STATUS_2026-12-15.md) · See the current boundaries for saved records, local references and client handoff.
 
 See the [local document comparison](DOCUMENT_COMPARISON.md) for a reproducible check of MCP delivery and model interpretation.
 

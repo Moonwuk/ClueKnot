@@ -281,7 +281,7 @@ clueknot --version
 - [Заметки и графы](docs/NOTE_MEMORY.md) и [экспорт в Obsidian](docs/OBSIDIAN.md)
 - [Рецензирование отчётов](docs/REPORT_REVIEW.md) и [форматы внешних отчётов](docs/EXTERNAL_REPORTS.md)
 - [Архитектура инструментов](docs/TOOL_ARCHITECTURE.md) и [формат результатов и ошибок](docs/TOOL_OUTCOMES.md)
-- [Статус дорожных карт](docs/ROADMAP_STATUS_2026-12-15.md), [приоритеты разработки](docs/IMPLEMENTATION_PRIORITIES.md) и [планы развития](docs/RESEARCH_HARNESS_ROADMAP.md). В дорожных картах есть предложения, которые ещё не реализованы.
+- [Статус дорожных карт](docs/ROADMAP_STATUS_2026-12-20.md), [приоритеты разработки](docs/IMPLEMENTATION_PRIORITIES.md) и [планы развития](docs/RESEARCH_HARNESS_ROADMAP.md). В дорожных картах есть предложения, которые ещё не реализованы.
 - [Полный указатель ссылок в английском README](README.md#documentation)
 
 ## Разработка

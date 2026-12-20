@@ -143,6 +143,11 @@ def _query_tokens(query: str) -> set[str]:
         matches.discard("hypothesis_record")
     if "memory_search" in matches:
         matches.discard("memory_add")
+        # "Find my notes" means the journal unless the reader names a document source.
+        if terms & _NOTES and (terms & {"obsidian", "обсидиан", "обсидиане"}
+                               or {"базе", "знаний"} <= terms or {"knowledge", "base"} <= terms):
+            matches.remove("memory_search")
+            matches.add("search_knowledge_base")
     if "flag_search" in matches:
         matches.discard("flag_record")
     if "flag_record" in matches:
