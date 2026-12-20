@@ -49,9 +49,11 @@ async def session(home: str, tools: str):
 
 async def call(client, name, **args):
     reply = await asyncio.wait_for(client.call_tool(name, args), 20)
-    if reply.isError or not isinstance(reply.structuredContent, dict):
+    # SDK 1.x and 2.x expose different Python attributes for the same MCP fields.
+    wire = reply.model_dump(by_alias=True)
+    if wire["isError"] or not isinstance(wire.get("structuredContent"), dict):
         raise RuntimeError(f"Fixture failed at {name}")
-    return reply.structuredContent
+    return wire["structuredContent"]
 
 
 async def restore():
