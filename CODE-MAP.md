@@ -47,6 +47,8 @@
 | Доступ к сводке закончился | [`AgentAccess`](moonmcp/journal_access.py) и [`console`](moonmcp/journal_access.py) живут у издателя. Запрос обслуживают [`server`](moonmcp/report_transport.py) и [`tool_result`](moonmcp/journal_checks.py). | [Срок и отзыв доступа](tests/test_journal_access.py) |
 | Один из источников перестал отвечать | [`Federation`](moonmcp/reader_federation.py) отвечает за разделы. [`federate`](moonmcp/report_transport.py) читает целые снимки. [`JournalSources`](moonmcp/families/journal_peers.py) относится к опциональным инструментам главного сервера. | [Разделы](tests/test_reader_federation.py), [источники](tests/test_journal_peers.py), [проверка установленного пакета](scripts/note_federation_check.py) |
 
+Локальное [дерево состояний](moonmcp/agent_state.py) и [сводные счётчики](moonmcp/report/counters.py) можно импортировать без открытия журнала. [Тесты независимости](tests/test_local_boundaries.py) запускают импорты в отдельных процессах.
+
 ## Остальные части пакета
 
 - [net](moonmcp/net/), [web](moonmcp/web/), [recon](moonmcp/recon/) и [intel](moonmcp/intel/) содержат транспорт и предметные библиотеки. Наличие модуля в пакете само по себе не означает, что он опубликован как команда MCP.
@@ -57,9 +59,10 @@
 
 ## Как обновлять карту
 
-1. При изменении точки входа, владельца данных или границы процесса обновите соответствующую строку здесь и решение в [архитектуре](docs/ARCHITECTURE_V2.md).
+1. При изменении точки входа, владельца данных или границы процесса обновите соответствующую строку здесь и статус в [плане V3](docs/ARCHITECTURE_V3_ROADMAP.md).
 2. После добавления или удаления Python-файлов отметьте пути в Git и запустите `python scripts/code_map.py`. Генератор обновляет только [инвентаризацию](docs/CODE_INVENTORY.md).
 3. Запустите `python scripts/code_map.py --check`. Проверяются состав индекса, все команды из метаданных пакета, относительные ссылки и определения, подписанные в ссылках одиночным именем Python в обратных кавычках. Правильность описания поведения по-прежнему проверяют тесты и ревью.
+4. Для сравнения зависимостей запустите `python -I scripts/import_map.py --base "$(git rev-parse origin/main)"`. [Скрипт](scripts/import_map.py) выводит JSON. В `no_package_imports` проверьте альтернативные ссылки, в `delta` ищите новые циклы. [Примеры проверок](tests/test_import_map.py) используют временный репозиторий.
 
 [Регистрация инструментов](docs/TOOL_ARCHITECTURE.md) · [Формат результата](docs/TOOL_OUTCOMES.md) · [Передача журнала](docs/JOURNAL_HANDOFF.md) · [Конфиденциальность](docs/JOURNAL_PRIVACY.md) · [Проверки CI](.github/workflows/ci.yml)
 
