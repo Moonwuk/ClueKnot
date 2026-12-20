@@ -76,3 +76,43 @@ for name in json.loads(sys.argv[4]):
     subprocess.run([sys.executable, "-I", "-B", "-c", script, str(ROOT), str(state),
                     json.dumps(modules), json.dumps(absent)], cwd=tmp_path, check=True, timeout=30)
     assert not state.exists()
+
+
+def test_audit_attribution_is_explicit_at_each_call_site():
+    import ast
+
+    tree = ast.parse((ROOT / "moonmcp/server.py").read_bytes())
+    checked = 0
+    for handler in tree.body:
+        if not isinstance(handler, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        for node in ast.walk(handler):
+            if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Name):
+                continue
+            if node.func.id != "_require_scope":
+                continue
+            names = [kw.value for kw in node.keywords if kw.arg == "tool"]
+            assert len(names) == 1, handler.name
+            if handler.name == "active_tool":
+                assert ast.unparse(names[0]) == "func.__name__"
+            else:
+                assert isinstance(names[0], ast.Constant) and names[0].value == handler.name
+            checked += 1
+    assert checked > 0
+
+
+async def test_denial_uses_supplied_audit_name_without_inspecting_the_stack(monkeypatch):
+    from types import SimpleNamespace
+
+    from moonmcp import server
+    from moonmcp.audit import AuditLog
+
+    ctx = SimpleNamespace(settings=SimpleNamespace(allow_intrusive=False), audit=AuditLog())
+    monkeypatch.setattr(server, "get_context", lambda: ctx)
+    with pytest.raises(TypeError, match="tool"):
+        await server._require_scope("fixture.invalid", intrusive=True)
+    for name, logged in (("server_status", "server_status"), ("free text", "other")):
+        with pytest.raises(server.ToolBlocked):
+            await server._require_scope("fixture.invalid", tool=name, intrusive=True)
+        event, = ctx.audit.recent(1)
+        assert event["decision"] == "deny" and event["tool"] == logged
