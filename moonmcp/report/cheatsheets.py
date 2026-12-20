@@ -29,18 +29,14 @@ def _extract_remediation_section(md_text: str) -> str:
         r"Defense (?:Implementation|Options)|Solution)\b.*$",
         re.IGNORECASE | re.MULTILINE,
     )
-    matches = list(pattern.finditer(md_text))
-    if not matches:
+    heading = pattern.search(md_text)
+    if not heading:
         return ""
-    # Take the first matching section up to the next same-level header
-    start = matches[0].start()
-    level = len(matches[0].group(1))
-    rest = md_text[start:]
-    next_header = re.compile(rf"^#{{1,{level}}}\s", re.MULTILINE)
-    next_match = next_header.search(rest, matches[0].end())
-    if next_match:
-        return rest[:next_match.start()].strip()
-    return rest.strip()
+    # Keep subsections and stop at the next peer or parent heading.
+    level = len(heading.group(1))
+    boundary = re.compile(rf"^#{{1,{level}}}\s", re.MULTILINE).search(md_text, heading.end())
+    end = boundary.start() if boundary else len(md_text)
+    return md_text[heading.start():end].strip()
 
 
 def _locate(directory: Path, name: str) -> Path | None:

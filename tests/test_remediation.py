@@ -60,3 +60,15 @@ def test_unavailable_optional_sheet_keeps_the_builtin_document(tmp_path):
     assert generator.generate_remediation(record) == autofix.RemediationGenerator(
         str(tmp_path)
     ).generate_remediation(record)
+
+
+@pytest.mark.parametrize("heading", ["## Another section", "# Next chapter"])
+def test_excerpt_ends_before_next_peer_or_parent_heading(tmp_path, heading):
+    (tmp_path / "Authentication_Cheat_Sheet.md").write_text(
+        "Preface. " * 14 + "\n## Prevention\nExpected excerpt\n### Detail\nExpected detail\n"
+        + heading + "\nOutside excerpt",
+        encoding="utf-8",
+    )
+    document = autofix.RemediationGenerator(str(tmp_path)).generate_remediation({"type": "auth"})
+    assert "Expected excerpt" in document and "Expected detail" in document
+    assert "Outside excerpt" not in document and heading not in document
