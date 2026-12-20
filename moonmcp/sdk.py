@@ -10,9 +10,13 @@ from __future__ import annotations
 import json
 import re
 import time
-from collections.abc import Mapping, Set
+from collections.abc import Callable, Iterator, Mapping, Set
+from contextlib import contextmanager
 from dataclasses import asdict
+from functools import wraps
+from inspect import signature
 from pathlib import Path
+from threading import RLock
 from types import MappingProxyType
 from typing import Any
 
@@ -167,6 +171,27 @@ class MoonMCPFastMCP(FastMCP):
     # The SDK normally accepts duplicate registrations with a warning. Stop
     # before a second provider can silently inherit another handler's name.
     _static_uris: tuple[str, ...] = ()
+    _prompt_names: frozenset[str] = frozenset()
+
+    __signature__ = signature(FastMCP)
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        self._catalog_lock = RLock()
+        self._registration_closed = False
+        super().__init__(*args, **kwargs)
+
+    @contextmanager
+    def _registration(self) -> Iterator[None]:
+        # A resource decorator may itself call add_resource on the same thread.
+        with self._catalog_lock:
+            if self._registration_closed:
+                raise RuntimeError("catalog registration is closed")
+            yield
+
+    def close_registration(self) -> None:
+        """Stop all additions before validating or narrowing the catalog."""
+        with self._registration():
+            self._registration_closed = True
 
     def bind_journal_usage(self, names: tuple[str, ...], directory: Path) -> None:
         """Keep unrelated tools on the host application's accounting path."""
@@ -178,17 +203,39 @@ class MoonMCPFastMCP(FastMCP):
         return self._static_uris
 
     def add_tool(self, fn: Any, name: str | None = None, *args: Any, **kwargs: Any) -> None:
-        key = name or getattr(fn, "__name__", None)
-        if key and get_registered(self, key) is not None:
-            raise ValueError(f"duplicate tool name: {key}")
-        super().add_tool(fn, name, *args, **kwargs)
+        with self._registration():
+            key = name or getattr(fn, "__name__", None)
+            if key and get_registered(self, key) is not None:
+                raise ValueError(f"duplicate tool name: {key}")
+            super().add_tool(fn, name, *args, **kwargs)
+
+    def add_prompt(self, prompt: Any) -> None:
+        with self._registration():
+            if prompt.name in self._prompt_names:
+                raise ValueError(f"duplicate prompt name: {prompt.name}")
+            super().add_prompt(prompt)
+            self._prompt_names = self._prompt_names.union((prompt.name,))
+
+    @wraps(FastMCP.resource)
+    def resource(self, *args: Any, **kwargs: Any) -> Any:
+        # The SDK stores URI templates directly, without calling add_resource.
+        # Check at decoration time even if the decorator was obtained earlier.
+        decorate = super().resource(*args, **kwargs)
+
+        @wraps(decorate)
+        def register(fn: Callable) -> Any:
+            with self._registration():
+                return decorate(fn)
+
+        return register
 
     def add_resource(self, resource: Any) -> None:
-        uri = str(resource.uri)
-        if uri in self._static_uris:
-            raise ValueError(f"duplicate resource URI: {uri}")
-        super().add_resource(resource)
-        self._static_uris += (uri,)
+        with self._registration():
+            uri = str(resource.uri)
+            if uri in self._static_uris:
+                raise ValueError(f"duplicate resource URI: {uri}")
+            super().add_resource(resource)
+            self._static_uris += (uri,)
 
     async def list_tools(self) -> list[Tool]:
         tools = await super().list_tools()
