@@ -142,6 +142,7 @@ def test_embedded_application_does_not_load_server_or_network_runtime(tmp_path):
 import asyncio, sys
 from pathlib import Path
 sys.path.insert(0, sys.argv[1])
+from moonmcp import toolspec
 from moonmcp.families.composition import journal_application
 
 async def main():
@@ -149,6 +150,9 @@ async def main():
     with journal_application(directory) as (app, read):
         assert len(await app.list_resources()) == 4
         assert [row.name for row in await app.list_tools()] == ["audit_log"]
+        assert list(toolspec.registry(server=app)) == ["audit_log"]
+        assert toolspec.describe("audit_log", server=app)["name"] == "audit_log"
+        assert toolspec.describe("telemetry", server=app)["error"] == "tool_unavailable"
         assert not directory.exists()
         response = await app.call_tool("audit_log", {})
         assert not response.model_dump(by_alias=True)["isError"]
@@ -236,3 +240,30 @@ async def test_unavailable_counter_has_no_fallback_to_default_journal(tmp_path, 
         await sdk.MoonMCPFastMCP("default").call_tool("missing", {})
         counter, = usage.totals(default.directory)
         assert counter["calls"] == counter["errors"] == 1 and counter["tool"] == "other"
+
+
+def test_local_catalog_does_not_inspect_process_capabilities(monkeypatch, tmp_path):
+    from moonmcp import toolspec
+
+    for name in ("MOONMCP_PROFILE", "MOONMCP_EXPOSE_TOOLS", "MOONMCP_HIDE_TOOLS"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(toolspec, "capabilities", Mock(side_effect=AssertionError))
+    with journal_application(tmp_path / "unopened") as (app, read):
+        specs = toolspec.registry(server=app)
+        assert len(specs) == 5
+        assert specs == toolspec.registry(snapshot={}, server=app)
+        assert not read.directory.exists()
+    toolspec.capabilities.assert_not_called()
+
+
+def test_capability_snapshots_do_not_share_process_state(monkeypatch):
+    from moonmcp import toolspec
+
+    load = Mock(side_effect=[{"first": 1, "second": 2}, {"first": 3}])
+    monkeypatch.setattr(toolspec, "capabilities", load)
+    view = toolspec._CapabilitySnapshot(None)
+    load.assert_not_called()
+    assert view["second"] == 2 and view["first"] == 1
+    load.assert_called_once_with(None)
+    assert toolspec._CapabilitySnapshot(None)["first"] == 3
+    assert load.call_count == 2

@@ -143,6 +143,24 @@ class ToolSpec:
                 "availability": self.availability, "version": self.version, "route": self.route}
 
 
+class _CapabilitySnapshot:
+    """Read process configuration only if a metadata field actually needs it.
+
+    A plain journal has no dependency fields. Inspecting its schemas must not
+    import the default server or initialize any of that server's databases.
+    Keep the snapshot private to this one enumeration.
+    """
+
+    def __init__(self, settings: Settings | None) -> None:
+        self._settings = settings
+        self._data: dict[str, Any] | None = None
+
+    def __getitem__(self, key: str) -> Any:
+        if self._data is None:
+            self._data = capabilities(self._settings)
+        return self._data[key]
+
+
 def registry(settings: Settings | None = None, *,
              snapshot: dict[str, Any] | None = None, server: Any = None) -> dict[str, ToolSpec]:
     """Only registered callables are described, including late/profile filtering."""
@@ -150,7 +168,7 @@ def registry(settings: Settings | None = None, *,
         from .server import mcp
         server = mcp
     advertised = getattr(server, "advertised_tools", None)
-    cap = snapshot if snapshot is not None else capabilities(settings)
+    cap = snapshot if snapshot is not None else _CapabilitySnapshot(settings)
     out: dict[str, ToolSpec] = {}
     for tool in sdk.list_registered(server):
         name = tool.name
