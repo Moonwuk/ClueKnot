@@ -7,6 +7,8 @@ Earlier maintenance entries are available in the [changelog archive](changelog/R
 ## [Unreleased]
 
 ### Added
+- Compare MCP metadata from two trusted checkouts across all five profiles
+  and both compact settings. See the [Architecture V3 roadmap](docs/ARCHITECTURE_V3_ROADMAP.md).
 - Report coverage separately from the result of local journal checks. Both
   `clueknot ci-status` and saved `ci_snapshot` records evaluate the same
   [ClueKnot CI snapshot](docs/LOCAL_CHECK_STATUS.md) offline.
@@ -26,6 +28,8 @@ Earlier maintenance entries are available in the [changelog archive](changelog/R
   limited or skipped searches as partial.
 
 ### Security
+- Return a fixed message for unexpected exceptions handled by `safe_tool`.
+  Preserve the `internal_error` code without exposing exception names or text.
 - Validate settings before stdio and CLI calls, refuse shared write access to
   POSIX journal files, and support optional private state and pinned note versions.
 - Legacy `MOONMCP_RATE_LIMIT=0` now starts with the default bound and a warning.

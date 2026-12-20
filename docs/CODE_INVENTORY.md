@@ -2,7 +2,7 @@
 
 [Карта кода](../CODE-MAP.md) · [Архитектура](ARCHITECTURE_V2.md)
 
-В Git числится **394** файлов `.py`. Из них **211** входят в каталог пакета `moonmcp/`. Учтены инициализаторы пакетов и встроенные таблицы данных. Число файлов ничего не говорит о количестве доступных инструментов или тестов.
+В Git числится **396** файлов `.py`. Из них **211** входят в каталог пакета `moonmcp/`. Учтены инициализаторы пакетов и встроенные таблицы данных. Число файлов ничего не говорит о количестве доступных инструментов или тестов.
 
 Индекс собран из `git ls-files`. Числа рядом с каталогами учитывают только непосредственно лежащие в них файлы. После добавления путей в Git выполните `python scripts/code_map.py`. Не редактируйте этот документ вручную.
 
@@ -117,13 +117,13 @@
 
 - [`server.py`](../examples/strix_mcp/server.py)
 
-## scripts · 10
+## scripts · 11
 
 - [`audit_run_compliance.py`](../scripts/audit_run_compliance.py) · [`code_map.py`](../scripts/code_map.py) · [`compare_documents.py`](../scripts/compare_documents.py) · [`compare_journal_recall.py`](../scripts/compare_journal_recall.py)
-- [`journal_benchmark.py`](../scripts/journal_benchmark.py) · [`journal_model_check.py`](../scripts/journal_model_check.py) · [`journal_transport_check.py`](../scripts/journal_transport_check.py) · [`mcp_smoke.py`](../scripts/mcp_smoke.py)
-- [`note_federation_check.py`](../scripts/note_federation_check.py) · [`stamp_build.py`](../scripts/stamp_build.py)
+- [`journal_benchmark.py`](../scripts/journal_benchmark.py) · [`journal_model_check.py`](../scripts/journal_model_check.py) · [`journal_transport_check.py`](../scripts/journal_transport_check.py) · [`mcp_contract.py`](../scripts/mcp_contract.py)
+- [`mcp_smoke.py`](../scripts/mcp_smoke.py) · [`note_federation_check.py`](../scripts/note_federation_check.py) · [`stamp_build.py`](../scripts/stamp_build.py)
 
-## tests · 169
+## tests · 170
 
 - [`__init__.py`](../tests/__init__.py) · [`bola_fixture.py`](../tests/bola_fixture.py) · [`conftest.py`](../tests/conftest.py) · [`test_active_tool_guard.py`](../tests/test_active_tool_guard.py)
 - [`test_agent_workflow_protocol.py`](../tests/test_agent_workflow_protocol.py) · [`test_audit.py`](../tests/test_audit.py) · [`test_audit_run_compliance.py`](../tests/test_audit_run_compliance.py) · [`test_auth.py`](../tests/test_auth.py)
@@ -145,26 +145,26 @@
 - [`test_journal_integrity.py`](../tests/test_journal_integrity.py) · [`test_journal_peers.py`](../tests/test_journal_peers.py) · [`test_journal_recall.py`](../tests/test_journal_recall.py) · [`test_journal_safety.py`](../tests/test_journal_safety.py)
 - [`test_journal_search.py`](../tests/test_journal_search.py) · [`test_jslibs.py`](../tests/test_jslibs.py) · [`test_knowledge_validation.py`](../tests/test_knowledge_validation.py) · [`test_leadpipe.py`](../tests/test_leadpipe.py)
 - [`test_lfi.py`](../tests/test_lfi.py) · [`test_live_console.py`](../tests/test_live_console.py) · [`test_local_status.py`](../tests/test_local_status.py) · [`test_logic.py`](../tests/test_logic.py)
-- [`test_managed_db.py`](../tests/test_managed_db.py) · [`test_memory.py`](../tests/test_memory.py) · [`test_memory_integrity.py`](../tests/test_memory_integrity.py) · [`test_metrics.py`](../tests/test_metrics.py)
-- [`test_monitor.py`](../tests/test_monitor.py) · [`test_network_registration.py`](../tests/test_network_registration.py) · [`test_nosqli.py`](../tests/test_nosqli.py) · [`test_note_card.py`](../tests/test_note_card.py)
-- [`test_note_graph.py`](../tests/test_note_graph.py) · [`test_note_jobs.py`](../tests/test_note_jobs.py) · [`test_note_sources.py`](../tests/test_note_sources.py) · [`test_nuclei_bridge.py`](../tests/test_nuclei_bridge.py)
-- [`test_oast_poll_error.py`](../tests/test_oast_poll_error.py) · [`test_oast_redirect.py`](../tests/test_oast_redirect.py) · [`test_oast_selfhost.py`](../tests/test_oast_selfhost.py) · [`test_oauth_jwt.py`](../tests/test_oauth_jwt.py)
-- [`test_oauth_jwt_ato.py`](../tests/test_oauth_jwt_ato.py) · [`test_obsidian.py`](../tests/test_obsidian.py) · [`test_openapi_js.py`](../tests/test_openapi_js.py) · [`test_operator_skills.py`](../tests/test_operator_skills.py)
-- [`test_orchestration.py`](../tests/test_orchestration.py) · [`test_ormleak.py`](../tests/test_ormleak.py) · [`test_outcome_contract.py`](../tests/test_outcome_contract.py) · [`test_params.py`](../tests/test_params.py)
-- [`test_parserdiff.py`](../tests/test_parserdiff.py) · [`test_parsers.py`](../tests/test_parsers.py) · [`test_pathnorm.py`](../tests/test_pathnorm.py) · [`test_persistence_limits.py`](../tests/test_persistence_limits.py)
-- [`test_pi_scan.py`](../tests/test_pi_scan.py) · [`test_privesc.py`](../tests/test_privesc.py) · [`test_probe_coverage.py`](../tests/test_probe_coverage.py) · [`test_profile_finalization.py`](../tests/test_profile_finalization.py)
-- [`test_profiles_cli.py`](../tests/test_profiles_cli.py) · [`test_programs.py`](../tests/test_programs.py) · [`test_prompts.py`](../tests/test_prompts.py) · [`test_protocol_errors.py`](../tests/test_protocol_errors.py)
-- [`test_provider_auth_isolation.py`](../tests/test_provider_auth_isolation.py) · [`test_proxy_rule_boundaries.py`](../tests/test_proxy_rule_boundaries.py) · [`test_reader.py`](../tests/test_reader.py) · [`test_reader_federation.py`](../tests/test_reader_federation.py)
-- [`test_record_consistency.py`](../tests/test_record_consistency.py) · [`test_redirect_param.py`](../tests/test_redirect_param.py) · [`test_regional_kb.py`](../tests/test_regional_kb.py) · [`test_registry_contract.py`](../tests/test_registry_contract.py)
-- [`test_report_privacy.py`](../tests/test_report_privacy.py) · [`test_report_references.py`](../tests/test_report_references.py) · [`test_report_review.py`](../tests/test_report_review.py) · [`test_reporting.py`](../tests/test_reporting.py)
-- [`test_research.py`](../tests/test_research.py) · [`test_research_live.py`](../tests/test_research_live.py) · [`test_research_notes.py`](../tests/test_research_notes.py) · [`test_research_races.py`](../tests/test_research_races.py)
-- [`test_review_regressions.py`](../tests/test_review_regressions.py) · [`test_roadmap_index.py`](../tests/test_roadmap_index.py) · [`test_run_recovery.py`](../tests/test_run_recovery.py) · [`test_runs.py`](../tests/test_runs.py)
-- [`test_safeguard.py`](../tests/test_safeguard.py) · [`test_saml.py`](../tests/test_saml.py) · [`test_sandbox_outcomes.py`](../tests/test_sandbox_outcomes.py) · [`test_sast.py`](../tests/test_sast.py)
-- [`test_saved_review_handoff.py`](../tests/test_saved_review_handoff.py) · [`test_scope.py`](../tests/test_scope.py) · [`test_sdk_adapter.py`](../tests/test_sdk_adapter.py) · [`test_search.py`](../tests/test_search.py)
-- [`test_secondorder.py`](../tests/test_secondorder.py) · [`test_secrets.py`](../tests/test_secrets.py) · [`test_server_integration.py`](../tests/test_server_integration.py) · [`test_singlepacket.py`](../tests/test_singlepacket.py)
-- [`test_singlepacket_cleanup.py`](../tests/test_singlepacket_cleanup.py) · [`test_sourcemaps.py`](../tests/test_sourcemaps.py) · [`test_sqli_breakout.py`](../tests/test_sqli_breakout.py) · [`test_sqli_lanes.py`](../tests/test_sqli_lanes.py)
-- [`test_ssrf_meta.py`](../tests/test_ssrf_meta.py) · [`test_ssrf_protocol.py`](../tests/test_ssrf_protocol.py) · [`test_stacks.py`](../tests/test_stacks.py) · [`test_strix_demo.py`](../tests/test_strix_demo.py)
-- [`test_strix_wrapper.py`](../tests/test_strix_wrapper.py) · [`test_techniques.py`](../tests/test_techniques.py) · [`test_telemetry.py`](../tests/test_telemetry.py) · [`test_tool_search.py`](../tests/test_tool_search.py)
-- [`test_toolspec.py`](../tests/test_toolspec.py) · [`test_triage.py`](../tests/test_triage.py) · [`test_value.py`](../tests/test_value.py) · [`test_vulns.py`](../tests/test_vulns.py)
-- [`test_waf_fp.py`](../tests/test_waf_fp.py) · [`test_web_tools.py`](../tests/test_web_tools.py) · [`test_websocket.py`](../tests/test_websocket.py) · [`test_workflow.py`](../tests/test_workflow.py)
-- [`test_xxe.py`](../tests/test_xxe.py)
+- [`test_managed_db.py`](../tests/test_managed_db.py) · [`test_mcp_contract.py`](../tests/test_mcp_contract.py) · [`test_memory.py`](../tests/test_memory.py) · [`test_memory_integrity.py`](../tests/test_memory_integrity.py)
+- [`test_metrics.py`](../tests/test_metrics.py) · [`test_monitor.py`](../tests/test_monitor.py) · [`test_network_registration.py`](../tests/test_network_registration.py) · [`test_nosqli.py`](../tests/test_nosqli.py)
+- [`test_note_card.py`](../tests/test_note_card.py) · [`test_note_graph.py`](../tests/test_note_graph.py) · [`test_note_jobs.py`](../tests/test_note_jobs.py) · [`test_note_sources.py`](../tests/test_note_sources.py)
+- [`test_nuclei_bridge.py`](../tests/test_nuclei_bridge.py) · [`test_oast_poll_error.py`](../tests/test_oast_poll_error.py) · [`test_oast_redirect.py`](../tests/test_oast_redirect.py) · [`test_oast_selfhost.py`](../tests/test_oast_selfhost.py)
+- [`test_oauth_jwt.py`](../tests/test_oauth_jwt.py) · [`test_oauth_jwt_ato.py`](../tests/test_oauth_jwt_ato.py) · [`test_obsidian.py`](../tests/test_obsidian.py) · [`test_openapi_js.py`](../tests/test_openapi_js.py)
+- [`test_operator_skills.py`](../tests/test_operator_skills.py) · [`test_orchestration.py`](../tests/test_orchestration.py) · [`test_ormleak.py`](../tests/test_ormleak.py) · [`test_outcome_contract.py`](../tests/test_outcome_contract.py)
+- [`test_params.py`](../tests/test_params.py) · [`test_parserdiff.py`](../tests/test_parserdiff.py) · [`test_parsers.py`](../tests/test_parsers.py) · [`test_pathnorm.py`](../tests/test_pathnorm.py)
+- [`test_persistence_limits.py`](../tests/test_persistence_limits.py) · [`test_pi_scan.py`](../tests/test_pi_scan.py) · [`test_privesc.py`](../tests/test_privesc.py) · [`test_probe_coverage.py`](../tests/test_probe_coverage.py)
+- [`test_profile_finalization.py`](../tests/test_profile_finalization.py) · [`test_profiles_cli.py`](../tests/test_profiles_cli.py) · [`test_programs.py`](../tests/test_programs.py) · [`test_prompts.py`](../tests/test_prompts.py)
+- [`test_protocol_errors.py`](../tests/test_protocol_errors.py) · [`test_provider_auth_isolation.py`](../tests/test_provider_auth_isolation.py) · [`test_proxy_rule_boundaries.py`](../tests/test_proxy_rule_boundaries.py) · [`test_reader.py`](../tests/test_reader.py)
+- [`test_reader_federation.py`](../tests/test_reader_federation.py) · [`test_record_consistency.py`](../tests/test_record_consistency.py) · [`test_redirect_param.py`](../tests/test_redirect_param.py) · [`test_regional_kb.py`](../tests/test_regional_kb.py)
+- [`test_registry_contract.py`](../tests/test_registry_contract.py) · [`test_report_privacy.py`](../tests/test_report_privacy.py) · [`test_report_references.py`](../tests/test_report_references.py) · [`test_report_review.py`](../tests/test_report_review.py)
+- [`test_reporting.py`](../tests/test_reporting.py) · [`test_research.py`](../tests/test_research.py) · [`test_research_live.py`](../tests/test_research_live.py) · [`test_research_notes.py`](../tests/test_research_notes.py)
+- [`test_research_races.py`](../tests/test_research_races.py) · [`test_review_regressions.py`](../tests/test_review_regressions.py) · [`test_roadmap_index.py`](../tests/test_roadmap_index.py) · [`test_run_recovery.py`](../tests/test_run_recovery.py)
+- [`test_runs.py`](../tests/test_runs.py) · [`test_safeguard.py`](../tests/test_safeguard.py) · [`test_saml.py`](../tests/test_saml.py) · [`test_sandbox_outcomes.py`](../tests/test_sandbox_outcomes.py)
+- [`test_sast.py`](../tests/test_sast.py) · [`test_saved_review_handoff.py`](../tests/test_saved_review_handoff.py) · [`test_scope.py`](../tests/test_scope.py) · [`test_sdk_adapter.py`](../tests/test_sdk_adapter.py)
+- [`test_search.py`](../tests/test_search.py) · [`test_secondorder.py`](../tests/test_secondorder.py) · [`test_secrets.py`](../tests/test_secrets.py) · [`test_server_integration.py`](../tests/test_server_integration.py)
+- [`test_singlepacket.py`](../tests/test_singlepacket.py) · [`test_singlepacket_cleanup.py`](../tests/test_singlepacket_cleanup.py) · [`test_sourcemaps.py`](../tests/test_sourcemaps.py) · [`test_sqli_breakout.py`](../tests/test_sqli_breakout.py)
+- [`test_sqli_lanes.py`](../tests/test_sqli_lanes.py) · [`test_ssrf_meta.py`](../tests/test_ssrf_meta.py) · [`test_ssrf_protocol.py`](../tests/test_ssrf_protocol.py) · [`test_stacks.py`](../tests/test_stacks.py)
+- [`test_strix_demo.py`](../tests/test_strix_demo.py) · [`test_strix_wrapper.py`](../tests/test_strix_wrapper.py) · [`test_techniques.py`](../tests/test_techniques.py) · [`test_telemetry.py`](../tests/test_telemetry.py)
+- [`test_tool_search.py`](../tests/test_tool_search.py) · [`test_toolspec.py`](../tests/test_toolspec.py) · [`test_triage.py`](../tests/test_triage.py) · [`test_value.py`](../tests/test_value.py)
+- [`test_vulns.py`](../tests/test_vulns.py) · [`test_waf_fp.py`](../tests/test_waf_fp.py) · [`test_web_tools.py`](../tests/test_web_tools.py) · [`test_websocket.py`](../tests/test_websocket.py)
+- [`test_workflow.py`](../tests/test_workflow.py) · [`test_xxe.py`](../tests/test_xxe.py)

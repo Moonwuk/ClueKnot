@@ -86,15 +86,23 @@ def test_family_imports_are_safe_without_loading_server(tmp_path):
 
     environment = dict(os.environ, MOONMCP_STATE_DIR=str(tmp_path / "unused-state"))
     code = """
-import json, sys
-from moonmcp.families import knowledge, memory, pipeline, reporting, runs, passive, network, infrastructure
-from moonmcp.families import monitoring
+import importlib, json, pkgutil, sys
+from moonmcp import families
+for module in pkgutil.walk_packages(families.__path__, families.__name__ + "."):
+    importlib.import_module(module.name)
 print(json.dumps({'server_loaded': 'moonmcp.server' in sys.modules}))
 """
     completed = subprocess.run([sys.executable, "-c", code], env=environment, check=True,
                                capture_output=True, text=True, timeout=15)
     assert json.loads(completed.stdout) == {"server_loaded": False}
     assert not (tmp_path / "unused-state").exists()
+
+
+def test_registered_handlers_retain_python_exports():
+    for name, tool in sdk.registered_tools(server.mcp).items():
+        assert getattr(server, name) is tool.fn
+    for name in ("memory_resource", "runs_resource", "findings_resource", "audit_resource"):
+        assert callable(getattr(server, name))
 
 
 def test_extracted_tools_remain_available_as_python_server_exports():

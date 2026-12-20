@@ -348,3 +348,34 @@ async def test_restored_bookmark_in_two_fresh_readers(tmp_path, live):
             page = await _ok(reader, "memory_search", query="Atlas", kind="note", project="books")
             assert page["exact_title_bookmarks"] == {"status": "single", "item_id": mid, "count": 1}
             assert page["results"][0]["body"] == MARK
+
+
+def test_unexpected_error_is_private_across_python_mcp_and_cli(monkeypatch, capsys):
+    from moonmcp import server
+    from moonmcp.__main__ import main
+
+    class PrivateFailure(Exception):
+        pass
+
+    app = sdk.MoonMCPFastMCP("fixture")
+
+    @app.tool()
+    @safe_tool
+    async def broken() -> dict:
+        raise PrivateFailure(MARK)
+
+    expected = {"error": "internal_error", "detail": "Tool call failed."}
+    assert asyncio.run(broken()) == expected
+    response = asyncio.run(app.call_tool("broken", {}))
+    wire = response.model_dump(mode="json", by_alias=True)
+    assert wire["isError"] and wire["structuredContent"] == expected
+    assert json.loads(wire["content"][0]["text"]) == expected
+    assert wire["_meta"]["moonmcp.outcome"]["code"] == "internal_error"
+    assert wire["_meta"]["moonmcp.result"]["state"] == "failed"
+
+    monkeypatch.setattr(server, "mcp", app)
+    assert main(["call", "broken", "--envelope"]) == 1
+    captured = capsys.readouterr()
+    assert json.loads(captured.out)["data"] == expected
+    for private in (MARK, "PrivateFailure"):
+        assert private not in str(wire) + captured.out + captured.err

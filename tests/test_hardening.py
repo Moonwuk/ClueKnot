@@ -91,5 +91,4 @@ async def test_safe_tool_catches_unexpected(monkeypatch):
 
     monkeypatch.setattr(srv.cli, "detect_tools", boom)
     res = await srv.server_status()
-    assert res.get("error") == "internal_error"
-    assert "kaboom" in res.get("detail", "")
+    assert res == {"error": "internal_error", "detail": "Tool call failed."}
