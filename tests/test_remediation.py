@@ -42,3 +42,21 @@ def test_absent_directory_uses_only_builtin_guidance(tmp_path, monkeypatch):
         assert "Default marker" not in document
         assert "OWASP Cheat Sheet References" not in document
     assert "Suggested patch" in generator.generate_patch({"type": "unlisted"}, "value = 1")
+
+
+def test_alias_and_cwe_select_the_same_local_document(tmp_path):
+    generator = autofix.RemediationGenerator(str(tmp_path))
+    expected = generator.generate_remediation({"type": "auth"})
+    assert expected == generator.generate_remediation({"type": " Authentication "})
+    assert expected == generator.generate_remediation({"type": "unlisted", "CWE": ["CWE-287"]})
+    assert "General Security Principles" not in expected
+
+
+def test_unavailable_optional_sheet_keeps_the_builtin_document(tmp_path):
+    invalid_directory = tmp_path / "not-a-directory"
+    invalid_directory.write_text("unrelated", encoding="utf-8")
+    generator = autofix.RemediationGenerator(str(invalid_directory))
+    record = {"type": "auth"}
+    assert generator.generate_remediation(record) == autofix.RemediationGenerator(
+        str(tmp_path)
+    ).generate_remediation(record)
