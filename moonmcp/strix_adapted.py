@@ -40,6 +40,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .report.csv_export import render_findings_csv as render_findings_csv
 from .report.privacy import export_copy, redact
 from .reporting import finding_metadata
 
@@ -263,7 +264,6 @@ def deduplicate_findings(findings: list[dict]) -> dict:
 # 3. Vulnerability markdown renderer (from Strix report/writer.py)
 # ---------------------------------------------------------------------------
 
-_SEVERITY_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
 _SEV_BADGE = {"critical": "🔴", "high": "🟠", "medium": "🟡", "low": "🔵", "info": "⚪"}
 
 
@@ -325,40 +325,6 @@ def render_vulnerability_md(report: dict) -> str:
                   "**After:**", "```", str(report["fix_after"]), "```", ""]
 
     return "\n".join(lines)
-
-
-def render_findings_csv(findings: list[dict], *, metadata: bool = False) -> str:
-    """Keep the original six columns for existing CSV consumers."""
-    import csv as csvmod
-    import io
-    import json
-    buf = io.StringIO()
-    fieldnames = ["id", "title", "severity", "timestamp", "target", "endpoint"]
-    if metadata:
-        fieldnames.extend(["run_id", "outcome", "flags", "review"])
-    writer = csvmod.DictWriter(buf, fieldnames=fieldnames, lineterminator="\n")
-    writer.writeheader()
-    for f in sorted(findings, key=lambda r: (_SEVERITY_ORDER.get(r.get("severity", "info"), 5), r.get("timestamp", ""))):
-        f = export_copy(f)
-        row = {
-            "id": f.get("id", ""),
-            "title": f.get("title", ""),
-            "severity": f.get("severity", "info").upper(),
-            "timestamp": f.get("created_at", f.get("timestamp", "")),
-            "target": f.get("target", ""),
-            "endpoint": f.get("endpoint", f.get("detail", ""))[:100],
-        }
-        if metadata:
-            row.update(run_id=f["run_id"], outcome=f["outcome"],
-                       flags=json.dumps(f["flags"]) if "flags" in f else "",
-                       review=json.dumps(f["review"]) if "review" in f else "")
-        # A quoted CSV cell may still be interpreted as a spreadsheet formula.
-        for key, value in row.items():
-            if isinstance(value, str):
-                value = value.replace("\r\n", "\n").replace("\r", "\n")
-                row[key] = "'" + value if value.lstrip().startswith(("=", "+", "-", "@")) else value
-        writer.writerow(row)
-    return buf.getvalue()
 
 
 def atomic_write(path: str | Path, content: str) -> None:

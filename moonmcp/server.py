@@ -5571,20 +5571,7 @@ async def proxy_rules(action: str = "list",
     return {"error": "unknown_action", "detail": f"action '{action}' not recognised"}
 
 
-@mcp.tool()
-@safe_tool
-async def export_csv(target: str | None = None,
-                     severity: str | None = None) -> dict:
-    """Legacy six-column CSV. Use export_findings(format="csv") for verdicts, runs and flags."""
-
-    ctx = get_context()
-    findings = ctx.finding_view(target, severity)["findings"]
-    csv_text = sa.render_findings_csv(findings)
-    ctx.audit.record("export_csv", tool="export_csv", decision="export", count=len(findings))
-    return {"format": "csv", "count": len(findings), "csv": csv_text}
-
-
-telemetry = _journal.register_telemetry()
+export_csv, telemetry = _journal.register_outputs()
 
 
 # ---------------------------------------------------------------------------

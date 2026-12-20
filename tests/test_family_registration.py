@@ -1,5 +1,7 @@
 """Extracted families bind context per server and preserve legacy protocol data."""
 
+import csv
+import io
 import json
 from contextlib import ExitStack, contextmanager
 from functools import cache
@@ -132,7 +134,7 @@ def _journal_app(directory):
         registration = JournalRegistration(app, server.safe_tool, context)
         registration.register_audit_log()
         registration.register_resources()
-        registration.register_telemetry()
+        registration.register_outputs()
         assert context.cache_info().currsize == 0
         yield app, context
 
@@ -178,3 +180,44 @@ async def test_local_resources_are_lazy_isolated_and_survive_restart(tmp_path, m
     with _journal_app(first) as (reopened, _):
         for uri, payload in expected.items():
             assert await _read(reopened, uri) == payload
+
+
+async def test_csv_export_uses_its_own_journal_and_audits_without_row_data(tmp_path, monkeypatch):
+    from moonmcp import strix_adapted
+    from moonmcp.report.csv_export import render_findings_csv
+
+    assert strix_adapted.render_findings_csv is render_findings_csv
+    assert server.export_csv.__module__ == "moonmcp.families.reporting"
+    monkeypatch.delenv("MOONMCP_AUDIT_LOG", raising=False)
+    header = "id,title,severity,timestamp,target,endpoint\n"
+    empty = {"format": "csv", "count": 0, "csv": header}
+    with _journal_app(tmp_path / "left") as (app, get_context), _journal_app(tmp_path / "right") as (other, _):
+        ctx = get_context()
+        ctx.findings.add(title="=private", severity="low", target="one.test")
+        ctx.findings.add(title="Second, row", severity="high", target="one.test")
+        ctx.findings.add(title="Different", severity="low", target="two.test")
+        originals = ctx.findings.as_dict()
+
+        async def export(application, **filters):
+            result = await application.call_tool("export_csv", filters)
+            wire = result.model_dump(mode="json", by_alias=True)
+            assert not wire["isError"]
+            assert json.loads(wire["content"][0]["text"]) == wire["structuredContent"]
+            return wire["structuredContent"]
+
+        assert await export(other) == empty
+        assert not ctx.audit.recent(10)
+        assert await export(app, target="two.test", severity="high") == empty
+        selected = await export(app, target="one.test", severity="low")
+        assert selected["count"] == 1
+        assert selected["csv"].startswith(header)
+        row, = csv.DictReader(io.StringIO(selected["csv"]))
+        assert row["title"] == "'=private" and row["severity"] == "LOW"
+        both = await export(app, target="one.test")
+        assert [r["title"] for r in csv.DictReader(io.StringIO(both["csv"]))] == ["Second, row", "'=private"]
+        events = ctx.audit.recent(10)
+        assert sorted(event["count"] for event in events) == [0, 1, 2]
+        for event in events:
+            assert event == {"ts": event["ts"], "event": "export_csv", "tool": "export_csv",
+                             "decision": "export", "count": event["count"]}
+        assert ctx.findings.as_dict() == originals

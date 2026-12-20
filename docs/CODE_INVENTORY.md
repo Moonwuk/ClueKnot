@@ -2,7 +2,7 @@
 
 [Карта кода](../CODE-MAP.md) · [Архитектура](ARCHITECTURE_V2.md)
 
-В Git числится **396** файлов `.py`. Из них **211** входят в каталог пакета `moonmcp/`. Учтены инициализаторы пакетов и встроенные таблицы данных. Число файлов ничего не говорит о количестве доступных инструментов или тестов.
+В Git числится **397** файлов `.py`. Из них **212** входят в каталог пакета `moonmcp/`. Учтены инициализаторы пакетов и встроенные таблицы данных. Число файлов ничего не говорит о количестве доступных инструментов или тестов.
 
 Индекс собран из `git ls-files`. Числа рядом с каталогами учитывают только непосредственно лежащие в них файлы. После добавления путей в Git выполните `python scripts/code_map.py`. Не редактируйте этот документ вручную.
 
@@ -80,11 +80,12 @@
 - [`origin.py`](../moonmcp/recon/origin.py) · [`sast.py`](../moonmcp/recon/sast.py) · [`secrets.py`](../moonmcp/recon/secrets.py) · [`sourcemaps.py`](../moonmcp/recon/sourcemaps.py)
 - [`subdomains.py`](../moonmcp/recon/subdomains.py) · [`supabase.py`](../moonmcp/recon/supabase.py) · [`wayback.py`](../moonmcp/recon/wayback.py)
 
-## moonmcp/report · 12
+## moonmcp/report · 13
 
 - [`__init__.py`](../moonmcp/report/__init__.py) · [`autofix.py`](../moonmcp/report/autofix.py) · [`citations.py`](../moonmcp/report/citations.py) · [`contracts.py`](../moonmcp/report/contracts.py)
-- [`desk.py`](../moonmcp/report/desk.py) · [`editorial.py`](../moonmcp/report/editorial.py) · [`external.py`](../moonmcp/report/external.py) · [`external_formats.py`](../moonmcp/report/external_formats.py)
-- [`mirror.py`](../moonmcp/report/mirror.py) · [`privacy.py`](../moonmcp/report/privacy.py) · [`references.py`](../moonmcp/report/references.py) · [`review.py`](../moonmcp/report/review.py)
+- [`csv_export.py`](../moonmcp/report/csv_export.py) · [`desk.py`](../moonmcp/report/desk.py) · [`editorial.py`](../moonmcp/report/editorial.py) · [`external.py`](../moonmcp/report/external.py)
+- [`external_formats.py`](../moonmcp/report/external_formats.py) · [`mirror.py`](../moonmcp/report/mirror.py) · [`privacy.py`](../moonmcp/report/privacy.py) · [`references.py`](../moonmcp/report/references.py)
+- [`review.py`](../moonmcp/report/review.py)
 
 ## moonmcp/telemetry · 2
 

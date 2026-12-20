@@ -130,8 +130,8 @@ async def test_incomplete_report_is_withheld(monkeypatch, fmt, damage, expected)
         monkeypatch.setattr(reporting.sa, "format_sarif_enhanced",
                             lambda *a, **k: reporting.format_sarif(chosen))
     elif fmt == "csv":
-        csv_text = "wrong" if damage == "malformed" else reporting.sa.render_findings_csv(chosen)
-        monkeypatch.setattr(reporting.sa, "render_findings_csv", lambda *a, **k: csv_text)
+        csv_text = "wrong" if damage == "malformed" else reporting.csv_export.render_findings_csv(chosen)
+        monkeypatch.setattr(reporting.csv_export, "render_findings_csv", lambda *a, **k: csv_text)
     else:
         monkeypatch.setattr(reporting, "export_copy", lambda _: {"findings": chosen})
     result = await app.call_tool("export_findings", {"format": fmt})

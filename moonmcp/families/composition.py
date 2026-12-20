@@ -36,10 +36,13 @@ class JournalRegistration:
             runs.register_resource(self.mcp, self.context),
         )
 
-    def register_telemetry(self) -> Callable:
-        from . import monitoring
+    def register_outputs(self) -> tuple[Callable, Callable]:
+        from . import monitoring, reporting
 
-        return monitoring.register_telemetry(self.mcp, self.safe, self.context)
+        return (
+            reporting.register_csv(self.mcp, self.safe, self.context),
+            monitoring.register_telemetry(self.mcp, self.safe, self.context),
+        )
 
 
 def assemble(mcp: Any, safe: Callable, active: Callable, context: Callable,

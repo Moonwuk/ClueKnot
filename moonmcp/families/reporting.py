@@ -6,7 +6,7 @@ import asyncio
 import csv
 import io
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import asdict
 from typing import Any
 
@@ -18,7 +18,7 @@ from .. import obsidian as obsidianmod
 from .. import strix_adapted as sa
 from ..context import AppContext, to_dict
 from ..findings import StaleDecisionError
-from ..report import external
+from ..report import csv_export, external
 from ..report.mirror import sync_finding
 from ..report.privacy import counts_only, export_copy, share_row
 from ..report.review import coverage_summary, fingerprint
@@ -56,6 +56,24 @@ def register_resource(mcp: Any, get_context: Callable[[], AppContext]) -> Callab
         return json.dumps(get_context().findings.as_dict(), indent=2)
 
     return findings_resource
+
+
+def register_csv(
+    mcp: Any, safe_tool: Callable, get_context: Callable[[], AppContext],
+) -> Callable[..., Awaitable[dict]]:
+    """Bind the legacy CSV export at its original position in the tool list."""
+    @local_registration(mcp, safe_tool)
+    async def export_csv(target: str | None = None,
+                         severity: str | None = None) -> dict:
+        """Legacy six-column CSV. Use export_findings(format="csv") for verdicts, runs and flags."""
+
+        ctx = get_context()
+        findings = ctx.finding_view(target, severity)["findings"]
+        csv_text = csv_export.render_findings_csv(findings)
+        ctx.audit.record("export_csv", tool="export_csv", decision="export", count=len(findings))
+        return {"format": "csv", "count": len(findings), "csv": csv_text}
+
+    return export_csv
 
 
 def register(mcp: Any, safe_tool: Callable, get_context: Callable[[], AppContext], _host_key: Callable[[str], str]) -> dict[str, Callable]:
@@ -381,7 +399,7 @@ def register(mcp: Any, safe_tool: Callable, get_context: Callable[[], AppContext
             result = {"format": "json", **export_copy(data)}
         elif fmt == "csv":
             result = {"format": "csv", "count": len(findings),
-                      "csv": sa.render_findings_csv(findings, metadata=True)}
+                      "csv": csv_export.render_findings_csv(findings, metadata=True)}
         else:
             if enhanced:
                 sarif_doc = sa.format_sarif_enhanced(findings, version=__version__)
