@@ -1,12 +1,17 @@
 """Extracted families bind context per server and preserve legacy protocol data."""
 
 import json
+from contextlib import ExitStack, contextmanager
+from functools import cache
 from types import SimpleNamespace
 
 from moonmcp import pipeline, sdk, server
 from moonmcp.audit import AuditLog
+from moonmcp.config import Settings
+from moonmcp.context import build_context
 from moonmcp.families import memory, monitoring
 from moonmcp.families import pipeline as pipeline_tools
+from moonmcp.families.composition import JournalRegistration
 from moonmcp.memory import MemoryStore
 from moonmcp.telemetry.collector import TelemetryCollector
 
@@ -111,3 +116,65 @@ def test_extracted_tools_remain_available_as_python_server_exports():
         registered = sdk.get_registered(server.mcp, name)
         assert registered.fn is getattr(server, name)
         assert registered.fn.__module__.startswith("moonmcp.families.")
+
+
+@contextmanager
+def _journal_app(directory):
+    with ExitStack() as stack:
+        @cache
+        def context():
+            ctx = build_context(Settings(state_dir=str(directory)))
+            for store in (ctx.memory, ctx.runs, ctx.findings, ctx.flags):
+                stack.callback(store.close)
+            return ctx
+
+        app = sdk.MoonMCPFastMCP("journal")
+        registration = JournalRegistration(app, server.safe_tool, context)
+        registration.register_audit_log()
+        registration.register_resources()
+        registration.register_telemetry()
+        assert context.cache_info().currsize == 0
+        yield app, context
+
+
+async def _read(app, uri):
+    result, = await app.read_resource(uri)
+    return json.loads(result.content)
+
+
+async def test_local_resources_are_lazy_isolated_and_survive_restart(tmp_path, monkeypatch):
+    monkeypatch.delenv("MOONMCP_AUDIT_LOG", raising=False)
+    first, second = tmp_path / "one", tmp_path / "two"
+    with _journal_app(first) as (app, get_context), _journal_app(second) as (other, _):
+        assert [str(row.uri) for row in await app.list_resources()] == [
+            "findings://current", "audit://recent", "memory://recent", "runs://recent"]
+        assert not first.exists() and not second.exists()
+        assert (await _read(app, "findings://current"))["findings"] == []
+        assert first.exists() and not second.exists()
+        ctx = get_context()
+        for idx in range(101):
+            ctx.memory.add(kind="note", title=f"note {idx}")
+        for idx in range(51):
+            ctx.runs.create("fixture.test", focus=f"entry {idx}")
+        for level in ("low", "high"):
+            ctx.findings.add(target="fixture.test", severity=level, title=level)
+        ctx.audit.record("sample")
+
+        assert (await _read(other, "memory://recent"))["recent"] == []
+        assert (await _read(other, "runs://recent"))["runs"] == []
+        assert (await _read(other, "findings://current"))["findings"] == []
+        assert (await _read(other, "audit://recent"))["events"] == []
+        assert (await _read(app, "audit://recent"))["events"] == ctx.audit.recent(200)
+        expected = {
+            "memory://recent": {"stats": ctx.memory.stats(), "recent": ctx.memory.recent(100)},
+            "runs://recent": {"runs": ctx.runs.list_runs(limit=50)},
+            "findings://current": ctx.findings.as_dict(),
+        }
+        assert len(expected["memory://recent"]["recent"]) == 100
+        assert len(expected["runs://recent"]["runs"]) == 50
+        for uri, payload in expected.items():
+            assert await _read(app, uri) == payload
+
+    with _journal_app(first) as (reopened, _):
+        for uri, payload in expected.items():
+            assert await _read(reopened, uri) == payload

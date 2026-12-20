@@ -46,6 +46,18 @@ def _exported_ids(result: dict[str, Any]) -> Counter[str] | None:
         return None
 
 
+def register_resource(mcp: Any, get_context: Callable[[], AppContext]) -> Callable[[], str]:
+    @mcp.resource("findings://current")
+    def findings_resource() -> str:
+        """The session's recorded findings (severity-ranked) with a summary."""
+
+        import json
+
+        return json.dumps(get_context().findings.as_dict(), indent=2)
+
+    return findings_resource
+
+
 def register(mcp: Any, safe_tool: Callable, get_context: Callable[[], AppContext], _host_key: Callable[[str], str]) -> dict[str, Callable]:
     """Bind tools to this server; imports do not register or create context."""
     exported: dict[str, Callable] = {}

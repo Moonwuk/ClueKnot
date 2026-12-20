@@ -3,7 +3,43 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Any
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from ..context import AppContext
+
+
+@dataclass(frozen=True)
+class JournalRegistration:
+    """Bind the local readers to one application without resolving its context.
+
+    The server calls these at their legacy positions to preserve the stdio order.
+    """
+
+    mcp: Any
+    safe: Callable
+    context: Callable[[], AppContext]
+
+    def register_audit_log(self) -> Callable:
+        from . import monitoring
+
+        return monitoring.register_audit_log(self.mcp, self.safe, self.context)
+
+    def register_resources(self) -> tuple[Callable[[], str], ...]:
+        from . import memory, monitoring, reporting, runs
+
+        return (
+            reporting.register_resource(self.mcp, self.context),
+            monitoring.register_audit_resource(self.mcp, self.context),
+            memory.register_resource(self.mcp, self.context),
+            runs.register_resource(self.mcp, self.context),
+        )
+
+    def register_telemetry(self) -> Callable:
+        from . import monitoring
+
+        return monitoring.register_telemetry(self.mcp, self.safe, self.context)
 
 
 def assemble(mcp: Any, safe: Callable, active: Callable, context: Callable,

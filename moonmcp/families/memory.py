@@ -31,6 +31,19 @@ def _note_bookmarks(title: str, page: dict) -> dict:
     return {"status": "ambiguous" if ids else "no_match", "count": len(ids)}
 
 
+def register_resource(mcp: Any, get_context: Callable[[], AppContext]) -> Callable[[], str]:
+    @mcp.resource("memory://recent")
+    def memory_resource() -> str:
+        """The shared memory hub: stats + the most recent items (trust-labeled)."""
+
+        import json
+
+        ctx = get_context()
+        return json.dumps({"stats": ctx.memory.stats(), "recent": ctx.memory.recent(100)}, indent=2)
+
+    return memory_resource
+
+
 def register(mcp: Any, safe_tool: Callable, get_context: Callable[[], AppContext], _host_key: Callable[[str], str]) -> dict[str, Callable]:
     """Bind tools to this server; imports do not register or create context."""
     exported: dict[str, Callable] = {}
