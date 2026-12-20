@@ -191,8 +191,9 @@ def safe_tool(func: Callable[..., Awaitable[Any]]) -> Callable[..., Awaitable[An
             return {"error": "timeout", "detail": redact(str(exc)), "retryable": False}
         except ValueError as exc:
             return {"error": getattr(exc, "code", "invalid_input"), "detail": redact(str(exc))}
-        except Exception as exc:  # never surface an opaque crash to the MCP client
-            return {"error": "internal_error", "detail": redact(f"{type(exc).__name__}: {exc}")}
+        except Exception:
+            # Unknown exceptions can contain private data outside the redaction vocabulary.
+            return {"error": "internal_error", "detail": "Tool call failed."}
     return wrapper
 
 
