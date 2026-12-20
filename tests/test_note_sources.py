@@ -160,9 +160,12 @@ def test_incomplete_notes_are_not_reported_as_empty(tmp_path, monkeypatch):
     assert "Unreadable" not in text and str(tmp_path) not in text
     data = json.loads(pipeline.search_knowledge_base("obsidian", "Atlas", citations=True))
     assert data["status"] == "partial" and data["matches"] == []
+    assert data["check"]["status"] == "partial" and data["check"]["reasons"] == ["skipped_files"]
     (tmp_path / "Unreadable.md").write_text("Atlas\nAtlas\n")
     for term, limit, status in (("Atlas", 1, "partial"), ("Atlas", 3, "matches"),
                                 ("Birch", 1, "no_matches")):
         data = json.loads(pipeline.search_knowledge_base("obsidian", term, limit, citations=True))
         assert data["status"] == status
+        assert data["check"]["status"] == {"partial": "partial", "matches": "complete",
+                                            "no_matches": "empty"}[status]
     assert pipeline.search_knowledge_base("obsidian", "Atlas", 1) == "obsidian/Unreadable.md:1: Atlas"

@@ -91,6 +91,8 @@ clueknot --version
 
 **Upgrading from MoonMCP?** Keep your client settings, the `moonmcp` package, `MOONMCP_*` variables and journal location. The `clueknot` command provides local diagnostics only. The MCP server command remains `moonmcp`. [Check your installation](docs/VERSIONING.md#upgrading-from-moonmcp).
 
+**Did every CI job pass?** `clueknot ci-status` evaluates a saved snapshot of this project's CI. Seven successes and one skipped job yield `partial` and `unknown`. [Input format and journal examples (RU)](docs/LOCAL_CHECK_STATUS.md).
+
 With pip, use `python3 -m venv .venv`, activate it as above and run `python -m pip install .`. For a standalone command, use `uv tool install --from . moonmcp` instead.
 
 ### Try the release comparison offline

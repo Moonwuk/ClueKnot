@@ -6,6 +6,9 @@ It follows [Keep a Changelog](https://keepachangelog.com/) and semantic versioni
 ## [Unreleased]
 
 ### Added
+- Report coverage separately from the result of local journal checks. Both
+  `clueknot ci-status` and saved `ci_snapshot` records evaluate the same
+  [ClueKnot CI snapshot](docs/LOCAL_CHECK_STATUS.md) offline.
 - Local memory results report query coverage. For an exact note title, project
   bookmarks distinguish one matching record, ambiguity, no match and a partial page.
   See the [offline journal comparison](docs/JOURNAL_RECALL.md).

@@ -23,7 +23,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from . import note_sources
+from . import check_status, note_sources
 from .outcomes import TextFailure
 
 _PIPELINE_DIRS = [
@@ -389,11 +389,12 @@ def search_knowledge_base(source: str, keyword: str, limit: int = 20, *,
     matches, skipped = _grep_kb(source_dir, keyword, max_matches=limit, citations=citations, source=source)
     # The reader stops at the limit. There may or may not be another match.
     reached = len(matches) == limit
-    status = "partial" if skipped or reached else ("matches" if matches else "no_matches")
+    check = check_status.window(len(matches), limited=reached, skipped_files=skipped)
+    status = {"complete": "matches", "empty": "no_matches", "partial": "partial"}[check["status"]]
     if citations:
         return json.dumps({"source": source, "directory": dir_name, "trust": "untrusted",
                            "matches": matches, "limit_reached": reached,
-                           "skipped_files": skipped, "status": status}, ensure_ascii=False)
+                           "skipped_files": skipped, "status": status, "check": check}, ensure_ascii=False)
     if status == "no_matches":
         return f"Совпадений для \"{keyword}\" в {source} не найдено."
     if not matches:

@@ -10,6 +10,8 @@ from . import __version__
 
 
 def add_commands(sub: argparse._SubParsersAction) -> None:
+    ci = sub.add_parser("ci-status", help="Evaluate a local ClueKnot CI snapshot from JSON stdin.")
+    ci.set_defaults(diagnostic=_ci_status)
     config = sub.add_parser("validate-config", help="Check configuration without opening the journal.")
     config.set_defaults(diagnostic=_validate)
     doctor = sub.add_parser("doctor", help="Identify the installation and compare observed builds.")
@@ -18,6 +20,16 @@ def add_commands(sub: argparse._SubParsersAction) -> None:
     doctor.add_argument("--history", type=Path, help="Local JSON file in a private directory.")
     doctor.add_argument("--record", action="store_true", help="Record the observed build in --history.")
     doctor.set_defaults(diagnostic=_doctor, doctor_parser=doctor)
+
+
+def _ci_status(args: argparse.Namespace) -> int:
+    import sys
+
+    from .ci_status import MAX_BYTES, evaluate
+
+    result = evaluate(sys.stdin.buffer.read(MAX_BYTES + 1))
+    print(json.dumps(result, indent=2))
+    return {"passed": 0, "failed": 1, "unknown": 2}[result["result"]]
 
 
 def _validate(args: argparse.Namespace) -> int:
