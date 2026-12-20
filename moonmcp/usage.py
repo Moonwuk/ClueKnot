@@ -17,10 +17,11 @@ from .registry import JOURNAL_POLICIES, POLICIES
 _RECORDED_NAMES = set(POLICIES) | {item.name for item in JOURNAL_POLICIES} | {"other"}
 
 
-def record(tool: str, ok: bool, started: float) -> None:
+def record(tool: str, ok: bool, started: float, *, directory: Path | None = None) -> None:
+    """Use a bound journal when supplied, with no fallback if its checks fail."""
     if os.getenv("MOONMCP_USAGE") != "1":
         return
-    root = os.getenv("MOONMCP_STATE_DIR", "")
+    root = str(directory) if directory is not None else os.getenv("MOONMCP_STATE_DIR", "")
     if not os.path.isabs(root):
         return
     try:

@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from ..context import AppContext
 from ..journal_state import JournalView
 from ..runs import RunBudget, seed_assessment
 from . import local_registration
+
+if TYPE_CHECKING:
+    from ..context import AppContext
 
 
 def register_resource(mcp: Any, get_context: Callable[[], JournalView]) -> Callable[[], str]:

@@ -1,15 +1,19 @@
 """Private temporary journals only. No external client, network or credentials."""
 
+import os
 import sqlite3
+import subprocess
+import sys
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from threading import Barrier
 from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
 
-from moonmcp import journal_state, sdk, server
-from moonmcp.families.composition import JournalRegistration
+from moonmcp import journal_state, sdk, server, usage
+from moonmcp.families.composition import JournalRegistration, journal_application
 from moonmcp.journal_state import ContextOwner, journal_context
 
 
@@ -130,3 +134,105 @@ def test_stdio_shutdown_preserves_borrowed_state_and_resets_owned_state(monkeypa
     server.run()
     borrowed.close_journal.assert_not_called()
     assert factory.call_count == 2
+
+
+def test_embedded_application_does_not_load_server_or_network_runtime(tmp_path):
+    source = Path(__file__).resolve().parents[1]
+    code = """
+import asyncio, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from moonmcp.families.composition import journal_application
+
+async def main():
+    directory = Path("private")
+    with journal_application(directory) as (app, read):
+        assert len(await app.list_resources()) == 4
+        assert [row.name for row in await app.list_tools()] == ["audit_log"]
+        assert not directory.exists()
+        response = await app.call_tool("audit_log", {})
+        assert not response.model_dump(by_alias=True)["isError"]
+        assert read().audit.recent(1) == []
+    for name in ("server", "context", "auth", "net.http", "intel.oast_server", "intercept"):
+        assert "moonmcp." + name not in sys.modules, name
+
+asyncio.run(main())
+"""
+    process = tmp_path / "default"
+    env = dict(os.environ, MOONMCP_STATE_DIR=str(process), MOONMCP_USAGE="0",
+               MOONMCP_EXPOSE_TOOLS="audit_log", MOONMCP_HIDE_TOOLS="", MOONMCP_PROFILE="")
+    subprocess.run([sys.executable, "-I", "-B", "-c", code, str(source)], cwd=tmp_path,
+                   check=True, env=env, timeout=30)
+    assert not process.exists()
+    assert not (tmp_path / "private" / "usage.db").exists()
+
+
+def _counts(reader):
+    return {r["tool"]: (r["calls"], r["errors"]) for r in usage.totals(reader.directory)}
+
+
+async def test_usage_tracks_the_bound_directory_across_cwd_and_env_changes(tmp_path, monkeypatch):
+    process = tmp_path / "default"
+    process.mkdir(mode=0o700)
+    monkeypatch.setenv("MOONMCP_USAGE", "1")
+    monkeypatch.setenv("MOONMCP_STATE_DIR", str(process))
+    monkeypatch.delenv("MOONMCP_EXPECTED_LOCATION_ID", raising=False)
+    monkeypatch.chdir(tmp_path)
+    with (
+        journal_application(Path("left")) as (left, first),
+        journal_application(Path("right")) as (right, second),
+    ):
+        assert first.directory == tmp_path / "left"
+        assert second.directory == tmp_path / "right"
+        assert not first.directory.exists() and not second.directory.exists()
+        monkeypatch.chdir(process)
+        await left.call_tool("audit_log", {})
+        monkeypatch.setenv("MOONMCP_STATE_DIR", str(first.directory))
+        await right.call_tool("telemetry", {})
+        await right.call_tool("audit_log", {})
+        assert not (process / "usage.db").exists()
+        assert _counts(first) == {"audit_log": (1, 0)}
+        assert _counts(second) == {"audit_log": (1, 0), "telemetry": (1, 0)}
+    with journal_application(first.directory) as (reopened, again):
+        await reopened.call_tool("audit_log", {})
+        assert _counts(again) == {"audit_log": (2, 0)}
+        assert _counts(second) == {"audit_log": (1, 0), "telemetry": (1, 0)}
+    with pytest.raises(RuntimeError, match="closed"):
+        first()
+    with pytest.raises(RuntimeError, match="closed"):
+        second()
+
+
+async def test_conflicting_registration_cannot_redirect_counters(tmp_path, monkeypatch):
+    monkeypatch.setenv("MOONMCP_USAGE", "1")
+    monkeypatch.delenv("MOONMCP_EXPECTED_LOCATION_ID", raising=False)
+    monkeypatch.setenv("MOONMCP_STATE_DIR", str(tmp_path))
+    app = sdk.MoonMCPFastMCP("fixture")
+    with journal_context(tmp_path / "one") as first, journal_context(tmp_path / "two") as second:
+        JournalRegistration(app, server.safe_tool, first).register_readers()
+        with pytest.raises(ValueError, match="duplicate tool name"):
+            JournalRegistration(app, server.safe_tool, second).register_readers()
+        await app.call_tool("audit_log", {})
+        assert not second.directory.exists()
+        assert _counts(first) == {"audit_log": (1, 0)}
+        assert not (tmp_path / "usage.db").exists()
+
+
+async def test_unavailable_counter_has_no_fallback_to_default_journal(tmp_path, monkeypatch):
+    from moonmcp.journal_check import state_info
+
+    monkeypatch.setenv("MOONMCP_USAGE", "1")
+    with journal_context(tmp_path / "process") as default:
+        default()
+        root = str(default.directory)
+        monkeypatch.setenv("MOONMCP_STATE_DIR", root)
+        monkeypatch.setenv("MOONMCP_EXPECTED_LOCATION_ID", state_info(root)["location_id"])
+        with journal_application(tmp_path / "embedded") as (app, read):
+            result = await app.call_tool("audit_log", {})
+            assert not result.model_dump(by_alias=True)["isError"]
+            assert not (read.directory / "usage.db").exists()
+            assert not (default.directory / "usage.db").exists()
+        # A normal SDK application still records in the configured process journal.
+        await sdk.MoonMCPFastMCP("default").call_tool("missing", {})
+        counter, = usage.totals(default.directory)
+        assert counter["calls"] == counter["errors"] == 1 and counter["tool"] == "other"

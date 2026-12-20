@@ -12,6 +12,7 @@ import re
 import time
 from collections.abc import Set
 from dataclasses import asdict
+from pathlib import Path
 from typing import Any
 
 from mcp.types import CallToolResult, TextContent, Tool, ToolAnnotations
@@ -157,6 +158,7 @@ def set_server_version(server: Any, version: str) -> None:
 class MoonMCPFastMCP(FastMCP):
     """Adapt at the protocol boundary so nested Python calls remain compatible."""
 
+    usage_directory: Path | None = None
     compact_requested: bool = False
     advertised_tools: Set[str] | None = None
 
@@ -246,5 +248,5 @@ class MoonMCPFastMCP(FastMCP):
             metadata["moonmcp.outcome"] = asdict(status.error)
         protocol.meta = metadata
         protocol = protocol.model_copy(update={"is_error" if SDK2 else "isError": not status.ok})
-        usage.record(name, status.ok, started)
+        usage.record(name, status.ok, started, directory=self.usage_directory)
         return protocol

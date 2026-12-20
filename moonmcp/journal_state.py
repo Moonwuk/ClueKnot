@@ -97,20 +97,31 @@ class ContextOwner(Generic[_View]):
             value.close_journal()
 
 
+@dataclass(frozen=True)
+class JournalReader:
+    """Expose the bound root without opening any of its stores."""
+
+    directory: Path
+    _read: Callable[[], JournalState]
+
+    def __call__(self) -> JournalState:
+        return self._read()
+
+
 @contextmanager
-def journal_context(directory: Path) -> Iterator[Callable[[], JournalState]]:
+def journal_context(directory: Path) -> Iterator[JournalReader]:
     """Bind embedded readers to one directory, keeping audit and telemetry in memory."""
-    root = str(directory.absolute())
+    root = directory.absolute()
 
     def build() -> JournalState:
-        check_journal_root(root, prepare=True)
+        check_journal_root(str(root), prepare=True)
         with ExitStack() as opened:
-            journal = open_stores(opened, root, AuditLog())
+            journal = open_stores(opened, str(root), AuditLog())
             opened.pop_all()
             return journal
 
     owner = ContextOwner(build)
     try:
-        yield owner.get
+        yield JournalReader(root, owner.get)
     finally:
         owner.close()

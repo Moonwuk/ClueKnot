@@ -8,14 +8,13 @@ import io
 from collections import Counter
 from collections.abc import Awaitable, Callable
 from dataclasses import asdict
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from .. import __version__
 from .. import cvss as cvssmod
 from .. import leadpipe as leadpipemod
 from .. import metrics as metricsmod
 from .. import obsidian as obsidianmod
-from ..context import AppContext, to_dict
 from ..findings import StaleDecisionError
 from ..journal_state import JournalView
 from ..report import csv_export, external, sarif
@@ -26,7 +25,11 @@ from ..report.privacy import counts_only, export_copy, share_row
 from ..report.review import coverage_summary, fingerprint
 from ..reporting import format_sarif
 from ..scope import normalize_target
+from ..serialization import to_dict
 from . import local_registration
+
+if TYPE_CHECKING:
+    from ..context import AppContext
 
 
 def _exported_ids(result: dict[str, Any]) -> Counter[str] | None:
@@ -62,7 +65,7 @@ def register_resource(mcp: Any, get_context: Callable[[], JournalView]) -> Calla
 
 def register_documents(
     mcp: Any, safe_tool: Callable, get_context: Callable[[], JournalView],
-) -> tuple[Callable, Callable]:
+) -> tuple[Callable[..., Awaitable[dict]], Callable[..., Awaitable[dict]]]:
     """Bind the two offline document readers in their original order."""
     @local_registration(mcp, safe_tool)
     async def render_finding_md(finding_id: int, project: str = "") -> dict:

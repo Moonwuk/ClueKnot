@@ -3,15 +3,13 @@
 import csv
 import io
 import json
-from contextlib import contextmanager
 from types import SimpleNamespace
 
 from moonmcp import pipeline, sdk, server
 from moonmcp.audit import AuditLog
 from moonmcp.families import memory, monitoring
 from moonmcp.families import pipeline as pipeline_tools
-from moonmcp.families.composition import JournalRegistration
-from moonmcp.journal_state import journal_context
+from moonmcp.families.composition import journal_application
 from moonmcp.memory import MemoryStore
 from moonmcp.telemetry.collector import TelemetryCollector
 
@@ -119,14 +117,6 @@ def test_extracted_tools_remain_available_as_python_server_exports():
         assert registered.fn.__module__.startswith("moonmcp.families.")
 
 
-@contextmanager
-def _journal_app(directory):
-    with journal_context(directory) as context:
-        app = sdk.MoonMCPFastMCP("journal")
-        JournalRegistration(app, server.safe_tool, context).register_readers()
-        yield app, context
-
-
 async def _read(app, uri):
     result, = await app.read_resource(uri)
     return json.loads(result.content)
@@ -135,7 +125,7 @@ async def _read(app, uri):
 async def test_local_resources_are_lazy_isolated_and_survive_restart(tmp_path, monkeypatch):
     monkeypatch.delenv("MOONMCP_AUDIT_LOG", raising=False)
     first, second = tmp_path / "one", tmp_path / "two"
-    with _journal_app(first) as (app, get_context), _journal_app(second) as (other, _):
+    with journal_application(first) as (app, get_context), journal_application(second) as (other, _):
         assert [str(row.uri) for row in await app.list_resources()] == [
             "findings://current", "audit://recent", "memory://recent", "runs://recent"]
         assert not first.exists() and not second.exists()
@@ -165,7 +155,7 @@ async def test_local_resources_are_lazy_isolated_and_survive_restart(tmp_path, m
         for uri, payload in expected.items():
             assert await _read(app, uri) == payload
 
-    with _journal_app(first) as (reopened, _):
+    with journal_application(first) as (reopened, _):
         for uri, payload in expected.items():
             assert await _read(reopened, uri) == payload
 
@@ -179,7 +169,7 @@ async def test_csv_export_uses_its_own_journal_and_audits_without_row_data(tmp_p
     monkeypatch.delenv("MOONMCP_AUDIT_LOG", raising=False)
     header = "id,title,severity,timestamp,target,endpoint\n"
     empty = {"format": "csv", "count": 0, "csv": header}
-    with _journal_app(tmp_path / "left") as (app, get_context), _journal_app(tmp_path / "right") as (other, _):
+    with journal_application(tmp_path / "left") as (app, get_context), journal_application(tmp_path / "right") as (other, _):
         ctx = get_context()
         ctx.findings.add(title="=private", severity="low", target="one.test")
         ctx.findings.add(title="Second, row", severity="high", target="one.test")
@@ -216,7 +206,7 @@ async def test_documents_use_the_selected_journal_and_keep_records_intact(tmp_pa
 
     monkeypatch.delenv("MOONMCP_AUDIT_LOG", raising=False)
     monkeypatch.setattr(autofix, "_CHEATSHEET_DIR", tmp_path / "empty")
-    with _journal_app(tmp_path / "first") as (app, get_context), _journal_app(tmp_path / "second") as (other, second):
+    with journal_application(tmp_path / "first") as (app, get_context), journal_application(tmp_path / "second") as (other, second):
         ctx = get_context()
         row = ctx.findings.add(title="Only in first", severity="low", target="first.test", type="auth")
         originals = ctx.findings.as_dict()

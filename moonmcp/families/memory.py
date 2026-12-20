@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from .. import check_status, ci_status
-from ..context import AppContext
 from ..journal_state import JournalView
 from ..memory import RELATIONS
 from . import local_registration
+
+if TYPE_CHECKING:
+    from ..context import AppContext
 
 
 def _saved_check(item: dict) -> None:
