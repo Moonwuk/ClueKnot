@@ -10,9 +10,10 @@ from __future__ import annotations
 import json
 import re
 import time
-from collections.abc import Set
+from collections.abc import Mapping, Set
 from dataclasses import asdict
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
 
 from mcp.types import CallToolResult, TextContent, Tool, ToolAnnotations
@@ -159,12 +160,22 @@ class MoonMCPFastMCP(FastMCP):
     """Adapt at the protocol boundary so nested Python calls remain compatible."""
 
     usage_directory: Path | None = None
+    _journal_usage: Mapping[str, Path] = MappingProxyType({})
     compact_requested: bool = False
     advertised_tools: Set[str] | None = None
 
     # The SDK normally accepts duplicate registrations with a warning. Stop
     # before a second provider can silently inherit another handler's name.
-    _static_uris: frozenset[str] = frozenset()
+    _static_uris: tuple[str, ...] = ()
+
+    def bind_journal_usage(self, names: tuple[str, ...], directory: Path) -> None:
+        """Keep unrelated tools on the host application's accounting path."""
+        self._journal_usage = dict.fromkeys(names, directory)
+
+    @property
+    def static_resource_uris(self) -> tuple[str, ...]:
+        """Static registration order, without running resource readers."""
+        return self._static_uris
 
     def add_tool(self, fn: Any, name: str | None = None, *args: Any, **kwargs: Any) -> None:
         key = name or getattr(fn, "__name__", None)
@@ -177,7 +188,7 @@ class MoonMCPFastMCP(FastMCP):
         if uri in self._static_uris:
             raise ValueError(f"duplicate resource URI: {uri}")
         super().add_resource(resource)
-        self._static_uris = self._static_uris.union((uri,))
+        self._static_uris += (uri,)
 
     async def list_tools(self) -> list[Tool]:
         tools = await super().list_tools()
@@ -248,5 +259,6 @@ class MoonMCPFastMCP(FastMCP):
             metadata["moonmcp.outcome"] = asdict(status.error)
         protocol.meta = metadata
         protocol = protocol.model_copy(update={"is_error" if SDK2 else "isError": not status.ok})
-        usage.record(name, status.ok, started, directory=self.usage_directory)
+        directory = self._journal_usage.get(name, self.usage_directory)
+        usage.record(name, status.ok, started, directory=directory)
         return protocol
