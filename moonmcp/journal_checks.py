@@ -5,6 +5,8 @@ from __future__ import annotations
 import hashlib
 from typing import Literal, get_args
 
+from .report.counters import encode
+
 Section = Literal["integrity", "completeness", "usage"]
 SECTIONS = get_args(Section)
 COMPLETENESS = (
@@ -60,8 +62,6 @@ def catalog(sections: tuple[str, ...] = SECTIONS) -> dict:
 
 def calculate(data: dict, section: str) -> dict:
     """Pure check. Input is a previously validated aggregate. No paths or raw records."""
-    from .report_transport import encode
-
     counts = data["counts"]
     if section == "integrity":
         n = counts["artifacts"]
@@ -108,8 +108,6 @@ def request_section(params: dict, sections: tuple[str, ...] = SECTIONS) -> str:
 
 
 def tool_result(data: dict, section: str, *, restricted: bool = False) -> dict:
-    from .report_transport import encode
-
     if section in NOTE_FIELDS and restricted:
         value = {"section": section, "result": note_counts(data, section)}
     else:

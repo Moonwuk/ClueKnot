@@ -12,15 +12,13 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 from . import __version__, journal_checks
 from .journal_access import AgentAccess
+from .report.counters import aggregate, prometheus
+from .report.counters import encode as encode
 
 URI = "moonmcp://journal/aggregate/v1"
 RESOURCE = {"uri": URI, "name": "journal_counts_v1", "mimeType": "application/json"}
 VERSIONS = ("2025-03-26", "2025-06-18", "2025-11-25")
 LIMIT = 32768
-
-
-def encode(data: object) -> bytes:
-    return json.dumps(data, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
 
 
 def decode(raw: bytes) -> dict:
@@ -49,8 +47,6 @@ def server(
     report: dict, port: int, *, checks: bool = False, access: AgentAccess | None = None
 ) -> HTTPServer:
     """Serve a full snapshot to peers or restricted checks to individually managed readers."""
-    from .insights import aggregate, prometheus
-
     if access is not None and checks:
         raise ValueError("choose one access model")
     data = (
@@ -246,8 +242,6 @@ def local_requester(port: int, credential: str):
 
 def fetch(port: int, credential: str, pin: str, *, section: str | None = None) -> dict:
     """Direct loopback only. No environment proxies, redirects, SSE or auto-repin."""
-    from .insights import aggregate
-
     if section is not None and section not in journal_checks.SECTIONS:
         raise ValueError("unknown journal section")
 
