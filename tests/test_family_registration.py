@@ -3,17 +3,15 @@
 import csv
 import io
 import json
-from contextlib import ExitStack, contextmanager
-from functools import cache
+from contextlib import contextmanager
 from types import SimpleNamespace
 
 from moonmcp import pipeline, sdk, server
 from moonmcp.audit import AuditLog
-from moonmcp.config import Settings
-from moonmcp.context import build_context
 from moonmcp.families import memory, monitoring
 from moonmcp.families import pipeline as pipeline_tools
 from moonmcp.families.composition import JournalRegistration
+from moonmcp.journal_state import journal_context
 from moonmcp.memory import MemoryStore
 from moonmcp.telemetry.collector import TelemetryCollector
 
@@ -123,21 +121,9 @@ def test_extracted_tools_remain_available_as_python_server_exports():
 
 @contextmanager
 def _journal_app(directory):
-    with ExitStack() as stack:
-        @cache
-        def context():
-            ctx = build_context(Settings(state_dir=str(directory)))
-            for store in (ctx.memory, ctx.runs, ctx.findings, ctx.flags):
-                stack.callback(store.close)
-            return ctx
-
+    with journal_context(directory) as context:
         app = sdk.MoonMCPFastMCP("journal")
-        registration = JournalRegistration(app, server.safe_tool, context)
-        registration.register_audit_log()
-        registration.register_documents()
-        registration.register_resources()
-        registration.register_outputs()
-        assert context.cache_info().currsize == 0
+        JournalRegistration(app, server.safe_tool, context).register_readers()
         yield app, context
 
 

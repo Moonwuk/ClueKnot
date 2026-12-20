@@ -7,6 +7,7 @@ from typing import Any
 
 from .. import check_status, ci_status
 from ..context import AppContext
+from ..journal_state import JournalView
 from ..memory import RELATIONS
 from . import local_registration
 
@@ -31,7 +32,7 @@ def _note_bookmarks(title: str, page: dict) -> dict:
     return {"status": "ambiguous" if ids else "no_match", "count": len(ids)}
 
 
-def register_resource(mcp: Any, get_context: Callable[[], AppContext]) -> Callable[[], str]:
+def register_resource(mcp: Any, get_context: Callable[[], JournalView]) -> Callable[[], str]:
     @mcp.resource("memory://recent")
     def memory_resource() -> str:
         """The shared memory hub: stats + the most recent items (trust-labeled)."""

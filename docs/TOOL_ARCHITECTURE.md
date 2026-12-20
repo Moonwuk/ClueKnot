@@ -28,7 +28,9 @@ See the [code map](../CODE-MAP.md) and [architecture review](ARCHITECTURE_V2.md)
 | `toolspec.py` | Sanitized capabilities and descriptions combining policy metadata with actual registered schemas/gates |
 | `execution.py` | Validation, receipts, budgeting, target/auth binding, cancellation and replay; policy sets are derived views |
 | `sdk.py` | SDK manager/function-metadata access, native validation and conversion, profile removal and protocol adapter |
-| `outcomes.py` | Versioned execution status, error classification, legacy text errors and exception guard; compatibility imports remain available |
+| `outcomes.py`, `result_status.py` | Compatibility exports, exception guard and the shared result contract |
+| `journal_state.py` | Lazy ownership and cleanup of local journal stores |
+| `serialization.py` | Typed conversion of records and nested containers |
 | `families/composition.py` | Explicit family registration, journal bindings and duplicate export checks |
 | `families/discovery.py` | Server status, catalog and search bound to one live server |
 | `families/knowledge.py` | Offline reference and signature lookup tools |
@@ -55,6 +57,11 @@ provide 101 registered tool handlers after the document refactor. The earlier
 had 96. `JournalRegistration` shares one context getter across four registration
 positions to preserve the published order. The SDK adapter rejects duplicate tool
 names and static resource URIs within an application.
+An embedded journal can bind the same readers together with `register_readers()`.
+The directory belongs to that instance. Its audit log and telemetry stay in memory.
+The default stdio server keeps a single application context for its lifetime.
+It releases owned database handles on shutdown. Callers remain responsible for
+closing any context they explicitly supplied.
 The 12 catalog groups classify tools independently of their implementation modules.
 `composition.assemble` also calls the optional peer registrar and `agent_tools.register`.
 Imports of the extracted families do not construct application state. Registrations

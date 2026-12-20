@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from ..context import AppContext
+    from ..journal_state import JournalView
 
 
 @dataclass(frozen=True)
@@ -19,7 +19,14 @@ class JournalRegistration:
 
     mcp: Any
     safe: Callable
-    context: Callable[[], AppContext]
+    context: Callable[[], JournalView]
+
+    def register_readers(self) -> None:
+        """Install the existing local readers together for an embedded journal."""
+        self.register_audit_log()
+        self.register_documents()
+        self.register_resources()
+        self.register_outputs()
 
     def register_audit_log(self) -> Callable:
         from . import monitoring

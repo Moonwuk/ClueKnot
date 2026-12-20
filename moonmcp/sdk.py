@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import re
 import time
+from collections.abc import Set
 from dataclasses import asdict
 from typing import Any
 
@@ -18,6 +19,7 @@ from mcp.types import CallToolResult, TextContent, Tool, ToolAnnotations
 from .redaction import sensitive_field
 from .registry import policy
 from .report import contracts
+from .result_status import RESULT_META, outcome
 
 SDK2 = "is_error" in CallToolResult.model_fields
 if SDK2:
@@ -128,8 +130,6 @@ def convert_result(tool: Any, result: Any) -> Any:
 
 def checked_result(tool: Any, result: Any) -> Any:
     """Validate declared output once at each invocation boundary, before caching."""
-    from .outcomes import outcome
-
     if (tool is None or isinstance(result, CallToolResult) or not outcome(result).ok
             or output_schema(tool) is None):
         return result
@@ -158,7 +158,7 @@ class MoonMCPFastMCP(FastMCP):
     """Adapt at the protocol boundary so nested Python calls remain compatible."""
 
     compact_requested: bool = False
-    advertised_tools: set[str] | None = None
+    advertised_tools: Set[str] | None = None
 
     # The SDK normally accepts duplicate registrations with a warning. Stop
     # before a second provider can silently inherit another handler's name.
@@ -199,7 +199,6 @@ class MoonMCPFastMCP(FastMCP):
         from pydantic import ValidationError
 
         from . import usage
-        from .outcomes import RESULT_META, outcome
 
         started = time.monotonic()
         tool = get_registered(self, name)

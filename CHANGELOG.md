@@ -47,6 +47,10 @@ Earlier maintenance entries are available in the [changelog archive](changelog/R
   require attestations before publication on future version tags.
 
 ### Changed
+- Bind embedded journal readers to one directory per instance. Open connections
+  lazily and release owned handles on initialization failure and stdio shutdown.
+- Separate result metadata from the SDK adapter and add precise container return
+  types for document conversion. Keep the existing Python imports.
 - Separate the in-memory state tree and count-only journal formats. Preserve
   existing imports. Require explicit names for denial audit events.
 - Include two more modules in the default mypy check.

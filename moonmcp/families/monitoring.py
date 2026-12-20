@@ -5,12 +5,12 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from ..context import AppContext
+from ..journal_state import JournalView
 from . import local_registration
 
 
 def register_audit_log(
-    mcp: Any, safe_tool: Callable, get_context: Callable[[], AppContext],
+    mcp: Any, safe_tool: Callable, get_context: Callable[[], JournalView],
 ) -> Callable[..., Awaitable[dict]]:
     @local_registration(mcp, safe_tool)
     async def audit_log(limit: int = 100, event: str | None = None) -> dict:
@@ -30,7 +30,7 @@ def register_audit_log(
 
 
 def register_audit_resource(
-    mcp: Any, get_context: Callable[[], AppContext],
+    mcp: Any, get_context: Callable[[], JournalView],
 ) -> Callable[[], str]:
     @mcp.resource("audit://recent")
     def audit_resource() -> str:
@@ -45,7 +45,7 @@ def register_audit_resource(
 
 
 def register_telemetry(
-    mcp: Any, safe_tool: Callable, get_context: Callable[[], AppContext],
+    mcp: Any, safe_tool: Callable, get_context: Callable[[], JournalView],
 ) -> Callable[..., Awaitable[dict]]:
     @local_registration(mcp, safe_tool)
     async def telemetry(action: str = "stats",
