@@ -6,18 +6,24 @@ import json
 import sqlite3
 from collections import Counter
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING, Annotated, Literal
+from typing import TYPE_CHECKING, Annotated, Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, StringConstraints
 
 from .review import assess, fingerprint
 
 if TYPE_CHECKING:
-    from ..findings import FindingsStore
     from ..flags import FlagStore
 
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+
+
+class ReviewReader(Protocol):
+    """The local review projection needs only a read-only snapshot of record metadata."""
+
+    def review_view(self, target: str | None, severity: str | None, run_id: str | None,
+                    *, project: str = "") -> dict: ...
 
 
 class Decision(BaseModel):
@@ -237,7 +243,7 @@ def quality(db: sqlite3.Connection, run_id: str | None) -> dict:
     }
 
 
-def finding_view(store: FindingsStore, flags: FlagStore, target: str | None = None,
+def finding_view(store: ReviewReader, flags: FlagStore, target: str | None = None,
                  severity: str | None = None, *, run_id: str | None = None,
                  project: str = "", local: bool = False,
                  citations: dict[int, list[int]] | None = None,

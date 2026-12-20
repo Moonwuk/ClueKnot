@@ -60,6 +60,8 @@ def test_counts_keep_their_public_imports_and_wire_encoding():
     (["serialization"], ["context", "server"]),
     (["result_status"], ["sdk", "outcomes", "server"]),
     (["sdk"], ["outcomes", "server"]),
+    (["visibility"], ["context", "server", "journal_state"]),
+    (["report.editorial"], ["findings", "server"]),
     (["outcomes", "sdk"], ["server"]),
     (["sdk", "outcomes"], ["server"]),
     (["report.editorial", "findings"], ["server"]),

@@ -136,3 +136,11 @@ def test_roadmap_verifier_detects_broken_links_and_symbols(tmp_path, monkeypatch
     problems = code_map.verify_references([Path("example.py")])
     for fragment in ("absent.md", "`moved`", "undefined reference unknown"):
         assert any(fragment in problem for problem in problems)
+
+
+def test_review_reader_does_not_depend_on_the_store_even_for_type_checking():
+    files = {path: (ROOT / path).read_bytes() for path in (
+        "moonmcp/findings.py", "moonmcp/report/editorial.py",
+    )}
+    edges = import_map.dependencies(files)
+    assert ("moonmcp.report.editorial", "moonmcp.findings") not in edges["all"]

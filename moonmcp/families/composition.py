@@ -2,12 +2,20 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import os
+from collections.abc import Awaitable, Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from ..journal_state import JournalView
+    from ..journal_state import JournalReader, JournalView
+    from ..sdk import MoonMCPFastMCP
+
+
+_ReaderTool = Callable[..., Awaitable[dict]]
+_Resource = Callable[[], str]
 
 
 @dataclass(frozen=True)
@@ -17,28 +25,34 @@ class JournalRegistration:
     The server calls these at their legacy positions to preserve the stdio order.
     """
 
-    mcp: Any
-    safe: Callable
+    mcp: MoonMCPFastMCP
+    safe: Callable[[_ReaderTool], _ReaderTool]
     context: Callable[[], JournalView]
 
     def register_readers(self) -> None:
         """Install the existing local readers together for an embedded journal."""
+        from ..journal_state import JournalReader
+        from ..sdk import MoonMCPFastMCP
+
         self.register_audit_log()
         self.register_documents()
         self.register_resources()
         self.register_outputs()
+        # A failed second registration must not redirect an existing journal's counters.
+        if isinstance(self.context, JournalReader) and isinstance(self.mcp, MoonMCPFastMCP):
+            self.mcp.usage_directory = self.context.directory
 
-    def register_audit_log(self) -> Callable:
+    def register_audit_log(self) -> _ReaderTool:
         from . import monitoring
 
         return monitoring.register_audit_log(self.mcp, self.safe, self.context)
 
-    def register_documents(self) -> tuple[Callable, Callable]:
+    def register_documents(self) -> tuple[_ReaderTool, _ReaderTool]:
         from . import reporting
 
         return reporting.register_documents(self.mcp, self.safe, self.context)
 
-    def register_resources(self) -> tuple[Callable[[], str], ...]:
+    def register_resources(self) -> tuple[_Resource, _Resource, _Resource, _Resource]:
         from . import memory, monitoring, reporting, runs
 
         return (
@@ -48,13 +62,28 @@ class JournalRegistration:
             runs.register_resource(self.mcp, self.context),
         )
 
-    def register_outputs(self) -> tuple[Callable, Callable]:
+    def register_outputs(self) -> tuple[_ReaderTool, _ReaderTool]:
         from . import monitoring, reporting
 
         return (
             reporting.register_csv(self.mcp, self.safe, self.context),
             monitoring.register_telemetry(self.mcp, self.safe, self.context),
         )
+
+
+@contextmanager
+def journal_application(directory: Path) -> Iterator[tuple[MoonMCPFastMCP, JournalReader]]:
+    """Build only the embedded journal readers. Closing the application releases its stores."""
+    from ..journal_state import journal_context
+    from ..outcomes import safe_tool
+    from ..sdk import MoonMCPFastMCP
+    from ..visibility import finalize_visibility
+
+    with journal_context(directory) as read:
+        app = MoonMCPFastMCP("journal")
+        JournalRegistration(app, safe_tool, read).register_readers()
+        finalize_visibility(app, os.environ)
+        yield app, read
 
 
 def assemble(mcp: Any, safe: Callable, active: Callable, context: Callable,
