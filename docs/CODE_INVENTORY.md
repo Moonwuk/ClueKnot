@@ -2,7 +2,7 @@
 
 [Карта кода](../CODE-MAP.md) · [План V3](ARCHITECTURE_V3_ROADMAP.md) · [Архитектура V2](ARCHITECTURE_V2.md)
 
-В Git числится **414** файлов `.py`. Из них **223** входят в каталог пакета `moonmcp/`. Учтены инициализаторы пакетов и встроенные таблицы данных. Число файлов ничего не говорит о количестве доступных инструментов или тестов.
+В Git числится **415** файлов `.py`. Из них **224** входят в каталог пакета `moonmcp/`. Учтены инициализаторы пакетов и встроенные таблицы данных. Число файлов ничего не говорит о количестве доступных инструментов или тестов.
 
 Индекс собран из `git ls-files`. Числа рядом с каталогами учитывают только непосредственно лежащие в них файлы. После добавления путей в Git выполните `python scripts/code_map.py`. Не редактируйте этот документ вручную.
 
@@ -39,12 +39,12 @@
 
 - [`__init__.py`](../moonmcp/external/__init__.py) · [`cli.py`](../moonmcp/external/cli.py) · [`nuclei.py`](../moonmcp/external/nuclei.py)
 
-## moonmcp/families · 14
+## moonmcp/families · 15
 
 - [`__init__.py`](../moonmcp/families/__init__.py) · [`composition.py`](../moonmcp/families/composition.py) · [`discovery.py`](../moonmcp/families/discovery.py) · [`infrastructure.py`](../moonmcp/families/infrastructure.py)
-- [`journal_peers.py`](../moonmcp/families/journal_peers.py) · [`knowledge.py`](../moonmcp/families/knowledge.py) · [`memory.py`](../moonmcp/families/memory.py) · [`monitoring.py`](../moonmcp/families/monitoring.py)
-- [`network.py`](../moonmcp/families/network.py) · [`passive.py`](../moonmcp/families/passive.py) · [`pipeline.py`](../moonmcp/families/pipeline.py) · [`reporting.py`](../moonmcp/families/reporting.py)
-- [`research.py`](../moonmcp/families/research.py) · [`runs.py`](../moonmcp/families/runs.py)
+- [`journal.py`](../moonmcp/families/journal.py) · [`journal_peers.py`](../moonmcp/families/journal_peers.py) · [`knowledge.py`](../moonmcp/families/knowledge.py) · [`memory.py`](../moonmcp/families/memory.py)
+- [`monitoring.py`](../moonmcp/families/monitoring.py) · [`network.py`](../moonmcp/families/network.py) · [`passive.py`](../moonmcp/families/passive.py) · [`pipeline.py`](../moonmcp/families/pipeline.py)
+- [`reporting.py`](../moonmcp/families/reporting.py) · [`research.py`](../moonmcp/families/research.py) · [`runs.py`](../moonmcp/families/runs.py)
 
 ## moonmcp/intel · 11
 
