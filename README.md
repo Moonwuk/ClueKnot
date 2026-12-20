@@ -10,7 +10,7 @@ ClueKnot runs locally as a [Model Context Protocol](https://modelcontextprotocol
 
 [How it works](#how-it-works) · [Tools](#tool-surface) · [Quick start](#quick-start) · [Client setup](#mcp-client-configuration) · [Journal](#bookmarking-saved-work) · [Report review](#reviewing-saved-records) · [Configuration](#configuration) · [Documentation](#documentation)
 
-[Code map](CODE-MAP.md) · [Architecture V2](docs/ARCHITECTURE_V2.md) · [Python inventory](docs/CODE_INVENTORY.md) (in Russian)
+[Code map](CODE-MAP.md) · [Architecture V2](docs/ARCHITECTURE_V2.md) · [Architecture V3 Roadmap](docs/ARCHITECTURE_V3_ROADMAP.md) · [Python inventory](docs/CODE_INVENTORY.md) (in Russian)
 
 [Security roadmap and recovery](docs/SECURITY_ROADMAP.md) · [Incident response](SECURITY.md) (in Russian)
 
