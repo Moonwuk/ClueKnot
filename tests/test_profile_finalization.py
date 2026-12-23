@@ -15,7 +15,7 @@ async def test_profile_after_all_registrations(tmp_path, profile, compact):
     expected = catalog.select_profile(registry.POLICIES, profile=profile)
     active = compact and {"run_execute", "run_start"} <= expected
     visible = expected & registry.COMPACT_TOOLS if active else expected
-    async with _session(tmp_path, MOONMCP_PROFILE=profile, MOONMCP_COMPACT=str(int(compact))) as c:
+    async with _session(tmp_path, fixture_policy=False, MOONMCP_PROFILE=profile, MOONMCP_COMPACT=str(int(compact))) as c:
         names, _ = await _inventory(c)
         assert names == visible
         status = await _ok(c, "server_status")
@@ -50,7 +50,7 @@ async def test_profile_after_all_registrations(tmp_path, profile, compact):
     ],
 )
 async def test_restrictions_apply_to_late_registrations(tmp_path, settings):
-    async with _session(tmp_path, **settings) as c:
+    async with _session(tmp_path, fixture_policy=False, **settings) as c:
         names, _ = await _inventory(c)
         assert "detect_prompt_injection" not in names
         if "MOONMCP_PROFILE" in settings:

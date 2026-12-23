@@ -44,7 +44,7 @@ Mark each item `open`, `in_progress`, `covered`, `not_applicable`, or `blocked`.
 
 ## Create the run
 
-1. Authorize with `program_use` or `scope_add`.
+1. Read `scope_list`. Stop unless the owner has already authorised the target.
 2. Call `run_start(target, focus, max_requests, max_tool_calls, max_intrusive_calls)`.
 3. Inspect the seeded coordinator→mapper→hypothesis→validator→reporter graph.
 4. Add target-specific tasks with `run_task_add`; connect prerequisites with `depends_on`.

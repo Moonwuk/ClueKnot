@@ -102,6 +102,7 @@ def _public_fields(event: str, fields: dict[str, Any]) -> dict[str, Any]:
         clean["tool"] = name if isinstance(name, str) and name in POLICIES else "other"
     if clean.get("decision") == "deny":
         clean["reason"] = {"scope_check": "scope_denied", "ssrf_blocked": "address_denied",
+                           "scope_change_denied": "owner_only",
                            "intrusive_blocked": "policy_denied"}.get(event, "denied")
     if fields.keys() - clean.keys():
         clean.update(redacted=True, policy_version=1, withheld_fields=len(fields.keys() - clean.keys()))

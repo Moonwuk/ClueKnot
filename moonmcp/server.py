@@ -5,7 +5,7 @@ they are written to guide correct, safe usage.
 
 Tool families
 -------------
-* **meta / scope**     — inspect capabilities, manage the authorization scope.
+* **meta / scope**     — inspect capabilities and read the owner scope.
 * **passive OSINT**    — never touch the target: subdomains, wayback, CVE, host intel.
 * **active (light)**   — benign requests to an in-scope target: DNS, HTTP, TLS,
   headers, fingerprint, well-known files.
@@ -155,8 +155,8 @@ CONFIRM -> RECORD.
   `hypothesis_record` retain supporting AND contradicting evidence, alternatives
   and a test plan. `hypothesis_update` records the check outcome. Failed checks
   are inconclusive; correlated flags never automatically become findings.
-- AUTHORISE: `scope_add` (or a `program_*` profile that also attaches the
-  program's identifying header); `auth_set` for authenticated testing.
+- AUTHORISATION: scope is owner-managed and read-only. Check `scope_list`.
+  If an entry is missing or excluded, stop. Profiles cannot grant permission.
 - PASSIVE (no packets to the target): `web_search` + `web_read`, `search_dorks`,
   `enumerate_subdomains`, `wayback_urls`, `cve_search`, `host_intel`.
 - LIGHT: `recon_target` for a one-shot sweep, then `http_probe`, `fingerprint`,
@@ -181,6 +181,7 @@ sdk.set_server_version(mcp, __version__)
 
 def _default_context() -> AppContext:
     ctx = build_context()
+    ctx.scope.seal()
     ctx.flags.references_enabled = lambda: sdk.get_registered(mcp, "report_reference") is not None
     ctx.flags.notes_enabled = lambda: sdk.get_registered(mcp, "search_knowledge_base") is not None
     return ctx
@@ -202,7 +203,7 @@ async def _require_scope(target: str, *, tool: str, intrusive: bool = False) -> 
     if intrusive and not ctx.settings.allow_intrusive:
         ctx.audit.record("intrusive_blocked", tool=tool, target=str(target), decision="deny")
         raise ToolBlocked(
-            "intrusive tools are disabled. Enable with MOONMCP_ALLOW_INTRUSIVE=1."
+            "Disabled by owner policy or MOONMCP_ALLOW_INTRUSIVE."
         )
     try:
         host = ctx.scope.check(target)
@@ -643,76 +644,35 @@ async def scope_list() -> dict:
     """List the current in-scope and out-of-scope entries."""
 
     ctx = get_context()
-    return {"enforced": ctx.scope.enforce, "empty": ctx.scope.is_empty, **ctx.scope.entries()}
+    return {"enforced": ctx.scope.enforce, "empty": ctx.scope.is_empty,
+            "read_only": True, "policy": ctx.settings.scope_policy, **ctx.scope.entries()}
 
 
-def _persist_scope(ctx) -> None:
-    """Persist runtime scope additions so a restart keeps the engagement
-    surface (study gap B4). Best-effort — failures never break the tool."""
-    from .scope import persisted_scope_path, save_persisted_scope
-    try:
-        state_dir = getattr(getattr(ctx, "settings", None), "state_dir", "") or ""
-        entries = ctx.scope.entries()
-        save_persisted_scope(
-            persisted_scope_path(state_dir),
-            list(entries.get("allow", [])),
-            list(entries.get("deny", [])),
-        )
-    except Exception:
-        pass
+def _deny_scope_edit(ctx: AppContext, tool: str) -> dict:
+    # No caller-supplied identity, token or target is sufficient to grant scope.
+    ctx.audit.record("scope_change_denied", tool=tool, decision="deny")
+    return {"error": "disabled", "detail": "Scope is owner-managed and read-only. Check scope_list."}
 
 
 @mcp.tool()
 @safe_tool
 async def scope_add(target: str) -> dict:
-    """Authorize a target for active testing.
-
-    Accepts a domain (``example.com`` matches the apex and every subdomain),
-    a wildcard (``*.example.com`` for subdomains only), an exact host
-    (``api.example.com``), an IP, or a CIDR (``10.0.0.0/8``). Active tools refuse
-    to touch anything not covered by the scope.
-    """
-
-    ctx = get_context()
-    added = ctx.scope.add(target)
-    _persist_scope(ctx)
-    return {"added": added, "scope": ctx.scope.entries(), "persisted": True}
+    """Disabled compatibility endpoint. Only the owner can change scope."""
+    return _deny_scope_edit(get_context(), "scope_add")
 
 
 @mcp.tool()
 @safe_tool
 async def scope_exclude(target: str) -> dict:
-    """Mark a target as out-of-scope. Exclusions always override the allowlist."""
-
-    ctx = get_context()
-    excluded = ctx.scope.exclude(target)
-    _persist_scope(ctx)
-    return {"excluded": excluded, "scope": ctx.scope.entries(), "persisted": True}
+    """Disabled compatibility endpoint. Exclusions belong to the owner policy."""
+    return _deny_scope_edit(get_context(), "scope_exclude")
 
 
 @mcp.tool()
 @safe_tool
 async def scope_remove(target: str) -> dict:
-    """Remove a previously added scope entry (from allow or deny lists)."""
-
-    ctx = get_context()
-    removed = ctx.scope.remove(target)
-    return {"removed": removed, "scope": ctx.scope.entries()}
-
-
-# ---------------------------------------------------------------------------
-# programs (bug-bounty engagement profiles)
-# ---------------------------------------------------------------------------
-def _activate_program(ctx: AppContext, prog: Program) -> None:
-    """Make *prog* the active engagement: swap the scope to its entries and start
-    attaching its header/UA (the HTTP client reads ``programs.active_headers``)."""
-
-    ctx.programs.use(prog.name)
-    ctx.scope.clear()
-    for entry in prog.scope:
-        ctx.scope.add(entry)
-    for entry in prog.scope_exclude:
-        ctx.scope.exclude(entry)
+    """Disabled compatibility endpoint. Scope is read-only through MCP and CLI."""
+    return _deny_scope_edit(get_context(), "scope_remove")
 
 
 @mcp.tool()
@@ -720,17 +680,10 @@ def _activate_program(ctx: AppContext, prog: Program) -> None:
 async def program_add(name: str, scope: str | None = None, exclude: str | None = None,
                       header: str | None = None, user_agent: str | None = None,
                       note: str = "", activate: bool = True) -> dict:
-    """Register a bug-bounty **program / engagement profile** — the tidy way to run
-    many programs at once, each with its own scope and its own required header.
+    """Save a profile. Its scope and exclusions are descriptive metadata only.
 
-    Every program tends to want its own IDENTIFYING header on your traffic so its
-    WAF/SOC recognises authorised testing: pass `header` as a raw ``"Name: value"``
-    (e.g. ``"X-HackerOne-Research: yourhandle"`` or ``"X-Bug-Bounty: you@example.com"``)
-    and, optionally, a per-program `user_agent`. `scope` / `exclude` accept
-    comma/space/newline-separated entries (same syntax as `scope_add`). When
-    `activate` (default), MoonMCP swaps in this program's scope and auto-attaches
-    its header + UA to every in-scope request. Profiles persist across restarts
-    when MOONMCP_STATE_DIR is set. Switch later with `program_use`.
+    Both lists must match the owner policy, even for inactive profiles.
+    No profile can change authorization.
     """
 
     ctx = get_context()
@@ -746,10 +699,12 @@ async def program_add(name: str, scope: str | None = None, exclude: str | None =
         user_agent=(user_agent or None),
         note=note,
     )
+    if not prog.matches_scope(ctx.scope.entries()):
+        return _deny_scope_edit(ctx, "program_add")
     ctx.programs.add(prog)
     result: dict[str, Any] = {"added": prog.name, "program": prog.summary(), "active": False}
     if activate:
-        _activate_program(ctx, prog)
+        ctx.programs.use(prog.name)
         result["active"] = True
         result["scope"] = ctx.scope.entries()
     return result
@@ -758,17 +713,16 @@ async def program_add(name: str, scope: str | None = None, exclude: str | None =
 @mcp.tool()
 @safe_tool
 async def program_use(name: str) -> dict:
-    """Activate a registered program: swap in ITS scope and start attaching its
-    bug-bounty header + User-Agent to every in-scope request. See `program_list`
-    for the available names.
-    """
+    """Select a matching profile. The owner policy does not change."""
 
     ctx = get_context()
     prog = ctx.programs.get(name)
     if prog is None:
         return {"error": "not_found", "detail": f"no program named {name!r}",
                 "known": [p.name for p in ctx.programs.list()]}
-    _activate_program(ctx, prog)
+    if not prog.matches_scope(ctx.scope.entries()):
+        return _deny_scope_edit(ctx, "program_use")
+    ctx.programs.use(prog.name)
     return {"active": prog.name, "program": prog.summary(), "scope": ctx.scope.entries()}
 
 
@@ -790,7 +744,7 @@ async def program_list() -> dict:
 @safe_tool
 async def program_remove(name: str) -> dict:
     """Remove a registered program. If it was active its header/UA stop being
-    attached; the current scope is left in place (clear it with scope_remove)."""
+    attached. The owner policy is unchanged."""
 
     ctx = get_context()
     was_active = ctx.programs.active_name == name
@@ -1305,7 +1259,7 @@ async def firebase_exposure(target: str, database_url: str | None = None, max_js
         await _require_scope(probe, tool="firebase_exposure")
     except ScopeError as exc:
         out["verdict"] = "backend_out_of_scope"
-        out["note"] = f"discovered RTDB {db} but it is out of scope ({exc}) — add it to scope to test"
+        out["note"] = f"discovered RTDB {db} but it is out of scope ({exc}) — stop and contact the owner"
         return out
     r = await ctx.http.fetch(probe, follow_redirects=True, timeout=12.0, scope_check=sc)
     out["rtdb_url"] = db
@@ -1354,7 +1308,7 @@ async def supabase_exposure(target: str, project_url: str | None = None, anon_ke
         await _require_scope(surl, tool="supabase_exposure")
     except ScopeError as exc:
         out["verdict"] = "backend_out_of_scope"
-        out["note"] = f"discovered {surl} but it is out of scope ({exc}) — add it to scope to test"
+        out["note"] = f"discovered {surl} but it is out of scope ({exc}) — stop and contact the owner"
         return out
     hdr = {"apikey": key, "Authorization": f"Bearer {key}"}
     schema = await ctx.http.fetch(supabasemod.schema_url(surl, key), headers=hdr,
@@ -4813,7 +4767,7 @@ async def run_scanner(tool: str, args: list[str], target: str | None = None) -> 
         ctx.audit.record("intrusive_blocked", tool="run_scanner", target=(target or tool),
                          decision="deny")
         return {"error": "disabled",
-                "detail": f"{tool} is an intrusive scanner; enable with MOONMCP_ALLOW_INTRUSIVE=1."}
+                "detail": f"{tool} is disabled by owner policy or MOONMCP_ALLOW_INTRUSIVE."}
     # Refuse file-I/O flags/paths: run_scanner is a network-recon passthrough, not
     # a way to read/write arbitrary files past the host scope check.
     bad = _reject_dangerous_scanner_args(args)
@@ -5044,7 +4998,7 @@ def recon_methodology(target: str = "example.com") -> str:
         f"You are performing authorised bug-bounty reconnaissance on `{target}` using MoonMCP.\n"
         "Follow this methodology, staying strictly within authorised scope:\n\n"
         "1. Call `server_status` to see capabilities and current scope.\n"
-        f"2. Authorise the target: `scope_add` for `{target}` (and any wildcard the program allows).\n"
+        "2. Check `scope_list`. Stop unless the owner has authorised the target.\n"
         "3. Passive mapping (no packets to target):\n"
         f"   - `enumerate_subdomains` for `{target}`\n"
         f"   - `wayback_urls` for `{target}` to surface old endpoints\n"

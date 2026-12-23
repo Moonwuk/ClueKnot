@@ -112,7 +112,7 @@ def test_stdio_shutdown_preserves_borrowed_state_and_resets_owned_state(monkeypa
     monkeypatch.delenv("MOONMCP_JOURNAL_PEERS", raising=False)
     monkeypatch.setattr(server, "_owner", ContextOwner(server._default_context))
     monkeypatch.setattr(server, "_CTX", None)
-    owned = SimpleNamespace(close_journal=Mock(), flags=SimpleNamespace())
+    owned = SimpleNamespace(close_journal=Mock(), flags=SimpleNamespace(), scope=Mock())
     borrowed = SimpleNamespace(close_journal=Mock())
     factory = Mock(return_value=owned)
     monkeypatch.setattr(server, "build_context", factory)
@@ -124,11 +124,13 @@ def test_stdio_shutdown_preserves_borrowed_state_and_resets_owned_state(monkeypa
     monkeypatch.setattr(server.mcp, "run", interrupted)
     with pytest.raises(RuntimeError, match="interrupted"):
         server.run()
+    owned.scope.seal.assert_called_once_with()
     owned.close_journal.assert_called_once_with()
-    replacement = SimpleNamespace(close_journal=Mock(), flags=SimpleNamespace())
+    replacement = SimpleNamespace(close_journal=Mock(), flags=SimpleNamespace(), scope=Mock())
     factory.return_value = replacement
     monkeypatch.setattr(server.mcp, "run", server.get_context)
     server.run()
+    replacement.scope.seal.assert_called_once_with()
     replacement.close_journal.assert_called_once_with()
     monkeypatch.setattr(server, "_CTX", borrowed)
     server.run()

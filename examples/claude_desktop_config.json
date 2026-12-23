@@ -5,8 +5,6 @@
       "command": "uvx",
       "args": ["--from", "/path/to/your/mcp-server-install", "moonmcp"],
       "env": {
-        "MOONMCP_SCOPE": "*.example.com, 203.0.113.0/24",
-        "MOONMCP_SCOPE_EXCLUDE": "admin.example.com",
         "MOONMCP_ENFORCE_SCOPE": "1",
         "MOONMCP_ALLOW_INTRUSIVE": "0",
         "MOONMCP_RATE_LIMIT": "10",
@@ -17,7 +15,7 @@
     "//moonmcp-installed": {
       "command": "moonmcp",
       "args": [],
-      "env": { "MOONMCP_SCOPE": "*.example.com" }
+      "env": {}
     }
   }
 }

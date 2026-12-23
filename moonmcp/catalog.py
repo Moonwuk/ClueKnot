@@ -26,8 +26,7 @@ WORKFLOW: list[str] = [
     "coordinator→mapper→hypothesis→validator→reporter task graph; run_next hands out one "
     "dependency-ordered task at a time; run_usage records actual spend; run_finish refuses "
     "unfinished work (force=true to override). Without a run, continue ad-hoc.",
-    "program_add / scope_add — authorise the target and set the program's bug-bounty header. "
-    "The profile/family is NOT permission: scope, auth and intrusive gates apply to every tool.",
+    "Read scope_list. A profile or family is NOT permission. Stop unless the owner has granted scope.",
     "Passive OSINT — web_search (multi-engine) then web_read a promising result, "
     "enumerate_subdomains, wayback_urls, cve_search, host_intel.",
     "Light active — recon_target for a one-shot sweep, then http_probe / fingerprint / "

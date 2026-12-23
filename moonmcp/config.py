@@ -1,8 +1,7 @@
 """Runtime configuration for MoonMCP.
 
-All settings are sourced from environment variables so the server can be
-configured declaratively from an MCP client's ``env`` block.  Nothing here
-performs I/O; :func:`load_settings` is a pure snapshot of the environment.
+Operational settings use the environment. Only the administrator policy
+can supply authorizations to the standalone server.
 """
 
 from __future__ import annotations
@@ -100,19 +99,14 @@ class Settings:
     """Immutable snapshot of MoonMCP configuration."""
 
     # --- Scope / safety ---------------------------------------------------
-    # Enforce the authorization scope on every packet-sending tool.  When True
-    # (the default) active tools refuse to touch a target that is not in scope.
+    # The standalone server always enforces the owner scope. Explicit
+    # settings constructed inside Python are for trusted embedding.
     enforce_scope: bool = True
-    # Initial scope entries (domains / IPs / CIDRs), e.g. "*.example.com,10.0.0.0/8".
+    # Snapshot of the owner policy, never a list supplied by an MCP request.
     scope: list[str] = field(default_factory=list)
     # Out-of-scope entries that always override the allowlist.
     scope_exclude: list[str] = field(default_factory=list)
-    # Allow intrusive tools (port scan, content discovery, active fuzzing).
-    # Even when enabled these still honour the scope. Default OFF — the safe
-    # posture for a tool whose most restrictive RoE (gosuslugi/k2-cloud/rambler)
-    # bans scanners. The launcher and MOONMCP_ALLOW_INTRUSIVE=1 enable per
-    # engagement; the dataclass must not default to ON, or a run without the
-    # launcher would violate those programs silently (audit 2026-07-27, debt #4).
+    # The client cannot raise either capability above the owner's ceiling.
     allow_intrusive: bool = False
     # Hard-block private / loopback / link-local / reserved IP targets (SSRF
     # guard). No active tool can bypass this. Turn OFF for internal-network
@@ -157,17 +151,32 @@ class Settings:
     # server creates it on startup and memory/programs/snapshots survive
     # restarts. Default: ~/.hermes/moonmcp_state (auto-created).
     state_dir: str = ""
+    scope_policy: str = "embedded"
 
 
 def load_settings() -> Settings:
-    """Build a :class:`Settings` snapshot from the current environment."""
+    """Take a snapshot without accepting grants from the invoking client."""
+    from .owner_scope import OwnerScope, read_owner_scope
 
+    state_dir = _default_state_dir()
+    policy = read_owner_scope(state_dir)
+    # Legacy launcher values can detect a mismatch, never confer authority.
+    if policy.status == "loaded":
+        for key, rules in (("MOONMCP_SCOPE", policy.allow), ("MOONMCP_SCOPE_EXCLUDE", policy.deny)):
+            if key in os.environ and set(_env_list(key)) != set(rules):
+                policy = OwnerScope("legacy_conflict")
+                break
+    if not _env_bool("MOONMCP_ENFORCE_SCOPE", True) or not _env_bool("MOONMCP_BLOCK_PRIVATE", True):
+        policy = OwnerScope("unsafe_settings")
+
+    has_grants = bool(policy.allow)
     return Settings(
-        enforce_scope=_env_bool("MOONMCP_ENFORCE_SCOPE", True),
-        scope=_env_list("MOONMCP_SCOPE"),
-        scope_exclude=_env_list("MOONMCP_SCOPE_EXCLUDE"),
-        allow_intrusive=_env_bool("MOONMCP_ALLOW_INTRUSIVE", False),
-        block_private=_env_bool("MOONMCP_BLOCK_PRIVATE", True),
+        enforce_scope=True,
+        scope=list(policy.allow),
+        scope_exclude=list(policy.deny),
+        scope_policy=policy.status,
+        allow_intrusive=has_grants and policy.allow_intrusive and _env_bool("MOONMCP_ALLOW_INTRUSIVE", False),
+        block_private=True,
         timeout=_env_float("MOONMCP_TIMEOUT", 10.0),
         rate_limit=_env_float("MOONMCP_RATE_LIMIT", Settings.rate_limit) or Settings.rate_limit,
         max_concurrency=_env_int("MOONMCP_MAX_CONCURRENCY", 20),
@@ -180,10 +189,11 @@ def load_settings() -> Settings:
         max_redirects=_env_int("MOONMCP_MAX_REDIRECTS", 5),
         shodan_api_key=os.environ.get("MOONMCP_SHODAN_API_KEY") or os.environ.get("SHODAN_API_KEY"),
         nvd_api_key=os.environ.get("MOONMCP_NVD_API_KEY") or os.environ.get("NVD_API_KEY"),
-        allow_external_tools=_env_bool("MOONMCP_ALLOW_EXTERNAL_TOOLS", True),
+        allow_external_tools=(has_grants and policy.allow_external_tools
+                              and _env_bool("MOONMCP_ALLOW_EXTERNAL_TOOLS", False)),
         external_timeout=_env_float("MOONMCP_EXTERNAL_TIMEOUT", 300.0),
         screenshot_dir=os.environ.get("MOONMCP_SCREENSHOT_DIR", ""),
-        state_dir=_default_state_dir(),
+        state_dir=state_dir,
     )
 
 
@@ -213,7 +223,7 @@ def validate_config() -> dict:
             valid = raw.strip().lower() in {"yes","no","true","false","0","1","on","off"}
         else:
             valid = _env_bool(field_name, True) == _env_bool(field_name, False)
-        if not valid:
+        if not valid or (key in ("ENFORCE_SCOPE", "BLOCK_PRIVATE") and not _env_bool(field_name, True)):
             errors.append(field_name)
     for key in ("TIMEOUT", "RATE_LIMIT", "MAX_CONCURRENCY", "MAX_REDIRECTS", "EXTERNAL_TIMEOUT",
                 "AUDIT_BACKUPS", "AUDIT_MAX_BYTES"):

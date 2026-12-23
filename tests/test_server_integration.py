@@ -105,18 +105,15 @@ async def test_intrusive_gate(fresh_context):
 
 
 @pytest.mark.asyncio
-async def test_scope_management_tools():
-    # These do not require network; verify the flow end to end.
-    from moonmcp.context import build_context
-
-    ctx = build_context()
-    srv._CTX = ctx
-    add = await srv.scope_add(target="example.org")
-    assert "example.org" in add["scope"]["in_scope"]
-    excl = await srv.scope_exclude(target="secret.example.org")
-    assert "secret.example.org" in excl["scope"]["out_of_scope"]
-    listing = await srv.scope_list()
-    assert listing["enforced"] in (True, False)
-    rem = await srv.scope_remove(target="example.org")
-    assert rem["removed"] is True
-    srv._CTX = None  # reset global for other tests
+async def test_scope_management_tools(fresh_context):
+    before = await srv.scope_list()
+    assert before["read_only"] is True
+    assert before["enforced"] is True
+    for tool in (srv.scope_add, srv.scope_exclude, srv.scope_remove):
+        result = await tool(target="private-name.example")
+        assert result["error"] == "disabled"
+        assert await srv.scope_list() == before
+    denied = [e for e in fresh_context.audit.recent() if e["event"] == "scope_change_denied"]
+    assert [e["tool"] for e in denied] == ["scope_add", "scope_exclude", "scope_remove"]
+    assert all(e["decision"] == "deny" and e["reason"] == "owner_only" for e in denied)
+    assert "private-name" not in repr(denied)

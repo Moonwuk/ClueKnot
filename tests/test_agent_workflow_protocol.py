@@ -17,11 +17,24 @@ TARGET = "workflow.test"
 PROJECT = "protocol-fixture"
 
 
+# Only this offline fixture supplies a synthetic owner policy. No test
+# argument or environment variable on the installed server can grant scope.
+_FIXTURE_SERVER = """
+from unittest.mock import patch
+from moonmcp import owner_scope
+from moonmcp.__main__ import main
+policy = owner_scope.OwnerScope("loaded", ("workflow.test",))
+with patch.object(owner_scope, "read_owner_scope", return_value=policy):
+    raise SystemExit(main())
+"""
+
+
 @asynccontextmanager
-async def _session(state_dir, **configuration):
+async def _session(state_dir, *, fixture_policy=True, **configuration):
     env = {key: value for key, value in os.environ.items() if not key.startswith("MOONMCP_")}
-    env.update(MOONMCP_STATE_DIR=str(state_dir), MOONMCP_SCOPE=TARGET, **configuration)
-    params = StdioServerParameters(command=sys.executable, args=["-m", "moonmcp"], env=env)
+    env.update(MOONMCP_STATE_DIR=str(state_dir), **configuration)
+    args = ["-c", _FIXTURE_SERVER] if fixture_policy else ["-m", "moonmcp"]
+    params = StdioServerParameters(command=sys.executable, args=args, env=env)
     async with stdio_client(params) as (reader, writer):
         async with ClientSession(reader, writer) as client:
             initialized = await client.initialize()

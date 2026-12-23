@@ -241,7 +241,7 @@ examples](docs/REPORT_REVIEW.md) for scope, trust limits and denominators.
 
 ### Checking a saved journal
 
-Clients using the same state directory share the journal **and saved scope**. Use separate directories for different access groups. Back up the journal before upgrading. [Check both clients and compare record versions after a restart](docs/JOURNAL_HANDOFF.md).
+Clients using the same state directory share the journal. Only the administrator policy grants scope. Use separate directories for different access groups. Back up the journal before upgrading. [Check both clients and compare record versions after a restart](docs/JOURNAL_HANDOFF.md).
 
 See the [offline journal guide](docs/JOURNAL_INTEGRITY.md) for version checks, client storage comparison, historical reviews and anonymized event counts.
 
@@ -320,7 +320,9 @@ describe planning, evidence validation and coordination through these MCP tools.
 
 ## Scope and safety
 
-Configure the authorized scope for active checks. A local configuration cannot grant permission to test a system.
+**Breaking change for existing installations.** The standalone server uses a read-only [owner policy](docs/OWNER_SCOPE.md). Without a matching policy the scope is empty. The local journal remains available. A local setting cannot grant permission to test a system.
+
+On supported POSIX hosts the administrator controls `/etc/clueknot/scope.d/<uid>.json` outside the journal. Run the server as an unprivileged user. The policy must match its state directory. Stop all instances before changing or revoking permissions. Restart and check `scope_list` for the effective policy. Existing `scope.json` and program records are never imported as permissions. The old MCP editing methods return an audited denial.
 
 | Entry | Meaning |
 | --- | --- |
@@ -330,9 +332,9 @@ Configure the authorized scope for active checks. A local configuration cannot g
 | `203.0.113.10` | one IP |
 | `203.0.113.0/24` | CIDR range |
 
-Exclusions override inclusions. With scope enforcement enabled, active tools refuse targets that are not authorized. Private, loopback, link-local and reserved addresses are blocked by default.
+Exclusions override inclusions. The scope check refuses targets that are not authorized. Private, loopback, link-local and reserved addresses remain blocked.
 
-Intrusive capabilities have a separate `MOONMCP_ALLOW_INTRUSIVE` switch. Requests made through the shared HTTP client use its rate and concurrency controls. Check the limits of each external integration separately.
+The environment can only narrow the owner’s permissions. Requests made through the shared HTTP client use its rate and concurrency controls. Check the limits of each external integration separately.
 
 Some tools create temporary files. For example, when handling a .NET assembly, `analyze_binary` can write a local copy, invoke an external decompiler and attempt to remove the temporary copy afterwards. Take this into account when handling sensitive data.
 
@@ -343,15 +345,15 @@ Set these variables in the server process. Restart it after changing the configu
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `MOONMCP_PROFILE` | `full` | tool families available to the client. The quick start selects `passive` |
-| `MOONMCP_SCOPE` | empty | authorized domains, hosts, IPs or CIDRs |
-| `MOONMCP_SCOPE_EXCLUDE` | empty | explicit exclusions |
-| `MOONMCP_ENFORCE_SCOPE` | `1` | enforce active-tool scope checks |
-| `MOONMCP_BLOCK_PRIVATE` | `1` | block private/reserved destinations |
-| `MOONMCP_ALLOW_INTRUSIVE` | `0` | enable separately gated intrusive tools |
+| `MOONMCP_SCOPE` | empty | legacy consistency check only, cannot grant access |
+| `MOONMCP_SCOPE_EXCLUDE` | empty | legacy consistency check only, cannot change exclusions |
+| `MOONMCP_ENFORCE_SCOPE` | `1` | required, disabling is rejected |
+| `MOONMCP_BLOCK_PRIVATE` | `1` | required, disabling is rejected |
+| `MOONMCP_ALLOW_INTRUSIVE` | `0` | restricted by the owner policy |
 | `MOONMCP_RATE_LIMIT` | `10` | requests per second through the shared HTTP client. Legacy `0` applies the default with a warning |
 | `MOONMCP_MAX_CONCURRENCY` | `20` | concurrent connections through the shared HTTP client |
 | `MOONMCP_TIMEOUT` | `10` | default request timeout in seconds |
-| `MOONMCP_ALLOW_EXTERNAL_TOOLS` | `1` | permit installed CLI integrations |
+| `MOONMCP_ALLOW_EXTERNAL_TOOLS` | `0` | restricted by the owner policy |
 | `MOONMCP_STATE_DIR` | `~/.hermes/moonmcp_state` | persistent runs, findings, flags and program/memory state |
 | `HERMES_PIPELINE_KB` | empty | absolute directory for knowledge search and report references. The `targets.yaml` lookup stays separate. |
 | `MOONMCP_COMPACT` | `0` | advertise the run facade when the selected profile supports it |

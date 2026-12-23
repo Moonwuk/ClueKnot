@@ -55,7 +55,7 @@ def test_program_store_remove_clears_active(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_program_add_activates_scope_and_injects_header(local_server, fresh_context):
+async def test_program_add_preserves_matching_scope_and_header(local_server, fresh_context):
     base, _ = local_server
     res = await srv.program_add(
         name="local", scope="127.0.0.1",
@@ -96,7 +96,7 @@ async def test_program_use_unknown_returns_error(fresh_context):
 
 @pytest.mark.asyncio
 async def test_program_list_and_remove(fresh_context):
-    await srv.program_add(name="acme", scope="acme.com",
+    await srv.program_add(name="acme", scope="127.0.0.1",
                           header="X-BB: h", activate=False)
     listing = await srv.program_list()
     assert listing["count"] >= 1

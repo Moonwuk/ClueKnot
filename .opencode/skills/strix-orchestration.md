@@ -17,11 +17,9 @@ Think of it as: **MoonMCP finds, Strix confirms.**
 
 ## The pipeline (find → decide → validate → merge)
 
-1. **Recon & detect with MoonMCP** (cheap first). Use the operator prompts already
-   built in (`bug_bounty_operator`, `deep_recon`, `injection_hunt`): set
-   `scope_add` / a `program`, sweep passive → light active, and collect leads with
-   `add_finding`. Confirm what you can cheaply *inside MoonMCP* — differential
-   `passive_scan`, `http_repeater`, `intruder`, and blind-vuln `oast_*` callbacks.
+1. **Check the owner policy.** Stop on missing or denied authorization.
+   ClueKnot does not enforce network isolation for external processes.
+   Do not assume a profile or external agent can grant permission.
 2. **Decide what deserves Strix.** Only delegate leads that are (a) in scope, (b)
    high-value (RCE/SSRF/IDOR/auth/injection/logic), and (c) not already confirmed
    or refuted cheaply. Do **not** send Strix "test everything" — hand it a

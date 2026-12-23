@@ -9,7 +9,7 @@ Scope is expressed as a list of entries:
 
 * ``example.com``      — the apex **and** every subdomain (``*.example.com``).
 * ``*.example.com``    — subdomains only (not the apex).
-* ``api.example.com``  — that exact host only.
+* ``api.example.com``  — this host and its subdomains.
 * ``203.0.113.10``     — a single IP address.
 * ``10.0.0.0/8``       — a CIDR range (IPv4 or IPv6).
 
@@ -175,8 +175,9 @@ class ScopeManager:
 
     def __init__(self, enforce: bool = True, block_private: bool = True,
                  resolver: Callable[[str], list[str]] | None = None) -> None:
-        self.enforce = enforce
-        self.block_private = block_private
+        self._sealed = False
+        self._enforce = enforce
+        self._block_private = block_private
         # resolver(host) -> list of IP strings; defaults to the system resolver.
         # Injectable so the SSRF guard can be tested without real DNS.
         self._resolver = resolver
@@ -186,6 +187,32 @@ class ScopeManager:
         self._deny_nets: list[ipaddress._BaseNetwork] = []
         self._raw_allow: list[str] = []
         self._raw_deny: list[str] = []
+
+    def seal(self) -> None:
+        """Make public scope mutations unavailable before publishing a context."""
+        self._sealed = True
+
+    def _require_mutable(self) -> None:
+        if self._sealed:
+            raise ScopeError("scope is read-only")
+
+    @property
+    def enforce(self) -> bool:
+        return self._enforce
+
+    @enforce.setter
+    def enforce(self, value: bool) -> None:
+        self._require_mutable()
+        self._enforce = value
+
+    @property
+    def block_private(self) -> bool:
+        return self._block_private
+
+    @block_private.setter
+    def block_private(self, value: bool) -> None:
+        self._require_mutable()
+        self._block_private = value
 
     def _resolve(self, host: str) -> list[str]:
         """Resolve *host* to a list of IP strings.
@@ -236,8 +263,7 @@ class ScopeManager:
             # We could not verify where this host points; fail closed rather than
             # let a resolver error open a private-IP path (defence against a resolver
             # that disagrees with the one urllib/socket will use at connect time).
-            return (f"{host} could not be resolved for the SSRF guard — blocked (fail-closed; "
-                    "set MOONMCP_BLOCK_PRIVATE=0 for authorised internal testing)")
+            return (f"{host} could not be resolved for the SSRF guard — blocked (fail-closed)")
         for raw in resolved:
             try:
                 addr = ipaddress.ip_address(raw)
@@ -246,7 +272,7 @@ class ScopeManager:
             if _ip_is_blocked(addr):
                 return (
                     f"{host} resolves to {addr}, a private/reserved address — blocked by the "
-                    "SSRF guard (set MOONMCP_BLOCK_PRIVATE=0 for authorised internal testing)"
+                    "SSRF guard"
                 )
         return None
 
@@ -281,8 +307,7 @@ class ScopeManager:
         try:
             resolved = self._resolve(host)
         except Exception:
-            return (f"{host} could not be resolved for the SSRF guard — blocked (fail-closed; "
-                    "set MOONMCP_BLOCK_PRIVATE=0 for authorised internal testing)", None)
+            return (f"{host} could not be resolved for the SSRF guard — blocked (fail-closed)", None)
         pin: str | None = None
         for raw in resolved:
             try:
@@ -294,13 +319,13 @@ class ScopeManager:
                         "(fail-closed)", None)
             if _ip_is_blocked(addr):
                 return (f"{host} resolves to {addr}, a private/reserved address — blocked by the "
-                        "SSRF guard (set MOONMCP_BLOCK_PRIVATE=0 for authorised internal testing)",
+                        "SSRF guard",
                         None)
             if pin is None:
                 pin = str(addr)  # first vetted address becomes the pinned connect target
         if pin is None:
             return (f"{host} has no vetted DNS address for the SSRF guard — blocked "
-                    "(fail-closed; set MOONMCP_BLOCK_PRIVATE=0 for authorised internal testing)", None)
+                    "(fail-closed)", None)
         return (None, pin)
 
     # -- mutation ----------------------------------------------------------
@@ -314,6 +339,7 @@ class ScopeManager:
         return _DomainRule(host=e, subdomains=True, apex=True)
 
     def _add(self, entry: str, *, deny: bool) -> str:
+        self._require_mutable()
         entry = entry.strip()
         if not entry:
             return ""
@@ -339,6 +365,7 @@ class ScopeManager:
 
     def remove(self, entry: str) -> bool:
         """Remove a previously added entry from both allow and deny lists."""
+        self._require_mutable()
         entry = entry.strip().lower()
         removed = False
         for raw, domains, nets in (
@@ -360,6 +387,7 @@ class ScopeManager:
         return removed
 
     def clear(self) -> None:
+        self._require_mutable()
         self.__init__(enforce=self.enforce, block_private=self.block_private,  # type: ignore[misc]
                       resolver=self._resolver)
 
@@ -415,10 +443,7 @@ class ScopeManager:
             return True, "scope enforcement disabled"
 
         if self.is_empty:
-            return False, (
-                "no scope configured — add authorised targets with scope_add "
-                "(or disable enforcement) before touching a host"
-            )
+            return False, "no scope configured — the owner must supply a policy"
 
         if self._ip_in(host, self._allow_nets):
             return True, f"{host} is in scope (IP/CIDR match)"
@@ -444,7 +469,7 @@ class ScopeManager:
 
 
 def persisted_scope_path(state_dir: str | None) -> str | None:
-    """``<state_dir>/scope.json`` — the runtime-added scope survives restarts."""
+    """Legacy journal file, never loaded as an authorization source."""
     if not state_dir:
         return None
     import os

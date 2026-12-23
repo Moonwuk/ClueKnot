@@ -17,12 +17,13 @@
 | S11 | Неожиданное описание источника сводки блокирует чтение у него. Независимый источник остаётся доступен | [`Federation`](../moonmcp/reader_federation.py) | [`test_drift_never_leaks_data_or_disables_healthy_peer`](../tests/test_reader_federation.py) |
 | S12 | Выдача сводки перепроверяет разрешение и расходует лимит атомарно | [`AgentAccess`](../moonmcp/journal_access.py) | [`test_spend_rechecks_after_authorization_and_is_atomic`](../tests/test_journal_access.py) |
 | S13 | Удаление производных данных требует подтверждения неизменившегося плана | [`expire`](../moonmcp/report_retention.py) | [`test_prune_dry_run_change_then_confirm`](../tests/test_journal_safety.py) |
+| S14 | Клиент не может изменить разрешения, подменить исключения или восстановить права из журнала | [Политика владельца](../moonmcp/owner_scope.py), [контекст](../moonmcp/context.py) | [Проверки политик и отказа через stdio](../tests/test_owner_scope.py) |
 
 ## Как перепроверить
 
 ```sh
 python scripts/code_map.py --check
-python -m pytest -q tests/test_safeguard.py tests/test_journal_safety.py tests/test_reader_federation.py tests/test_journal_access.py
+python -m pytest -q tests/test_owner_scope.py tests/test_safeguard.py tests/test_journal_safety.py tests/test_reader_federation.py tests/test_journal_access.py
 ```
 
 В [CI](../.github/workflows/ci.yml) проверяется появление отдельного файла CycloneDX. [Проверка установленного wheel](../scripts/mcp_smoke.py) на обеих поддерживаемых ветках SDK включает попытку клиентской записи с `curated` и проверку пустой памяти после отказа. Для [выпуска](../.github/workflows/release.yml) проверка прав и синтаксиса дополняется сверкой аттестаций только при фактической поставке. Подробности и критерии приёмки приведены в [дорожной карте](SECURITY_ROADMAP.md).
