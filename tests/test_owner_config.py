@@ -274,3 +274,54 @@ def test_graph_command_reads_same_directory_and_pins(draft, tmp_path, monkeypatc
     assert note_graph.main() == 0
     assert json.loads(capsys.readouterr().out)["pages"] == 0
     assert "MOONMCP_NOTES_DIR" not in os.environ
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX journal mode checks")
+def test_direct_context_keeps_strict_permissions_and_audit(draft, tmp_path, monkeypatch):
+    from moonmcp.context import build_context
+
+    journal = tmp_path / "Журнал"
+    journal.mkdir()
+    journal.chmod(0o755)
+    audit = tmp_path / "audit.jsonl"
+    raw = draft.replace('path = ""', f'path = "{audit}"')
+    reader = Mock(return_value=raw.encode())
+    monkeypatch.setattr(owner_scope, "read_settings_file", reader)
+    with pytest.raises(ValueError, match="unsafe owner or permissions"):
+        build_context()
+    assert not list(journal.iterdir())
+    assert "MOONMCP_STRICT_STATE" not in os.environ
+    journal.chmod(0o700)
+    ctx = build_context()
+    try:
+        assert ctx.audit.path == str(audit)
+        assert ctx.settings.state_dir == str(journal)
+        assert reader.call_count == 2
+    finally:
+        ctx.close_journal()
+    assert "MOONMCP_AUDIT_LOG" not in os.environ
+
+
+def test_imported_server_keeps_owner_settings_until_shutdown(draft, tmp_path, monkeypatch):
+    from moonmcp import server
+    from moonmcp.journal_state import ContextOwner
+
+    raw = draft.replace('path = ""', f'path = "{tmp_path}/audit.jsonl"')
+    reader = Mock(return_value=raw.encode())
+    monkeypatch.setattr(owner_scope, "read_settings_file", reader)
+    monkeypatch.setattr(server, "_owner", ContextOwner(server._default_context))
+    monkeypatch.setattr(server, "_CTX", None)
+
+    def serve():
+        assert os.environ.get("MOONMCP_STRICT_STATE") == "1"
+        reader.return_value = b"invalid"
+        ctx = server.get_context()
+        assert ctx.audit.path == str(tmp_path / "audit.jsonl")
+        assert os.environ.get("MOONMCP_STATE_DIR") == str(tmp_path / "Журнал")
+        raise RuntimeError("interrupted")
+
+    monkeypatch.setattr(server.mcp, "run", serve)
+    with pytest.raises(RuntimeError, match="interrupted"):
+        server.run()
+    reader.assert_called_once()
+    assert "MOONMCP_STATE_DIR" not in os.environ and "MOONMCP_AUDIT_LOG" not in os.environ

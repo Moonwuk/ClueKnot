@@ -5582,6 +5582,14 @@ def run() -> None:
     first tool call, i.e. inside the running event loop.
     """
 
+    from .owner_config import configured
+
+    # The Python entry point can also run outside the command-line wrapper.
+    with configured():
+        _run_stdio()
+
+
+def _run_stdio() -> None:
     # Credentials have been captured by the isolated journal readers. Do not
     # pass per-source tokens to programs later launched by this stdio process.
     for spec in os.environ.get("MOONMCP_JOURNAL_PEERS", "").split():

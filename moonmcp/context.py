@@ -80,7 +80,17 @@ class AppContext(JournalView):
 
 
 def build_context(settings: Settings | None = None) -> AppContext:
-    settings = settings or load_settings()
+    from .owner_config import configured
+
+    # An explicitly embedded context has its own trusted settings. The default
+    # context must keep owner controls active until all stores have opened.
+    if settings is not None and settings.scope_policy == "embedded":
+        return _build_context(settings)
+    with configured():
+        return _build_context(settings or load_settings())
+
+
+def _build_context(settings: Settings) -> AppContext:
     if settings.state_dir and settings.state_dir != ":memory:":
         from .persistence import check_journal_root
         check_journal_root(settings.state_dir, prepare=True)
