@@ -288,3 +288,93 @@ def test_owner_config_and_demo_isolation(tmp_path, monkeypatch):
     assert dashboard.main(argparse.Namespace(demo=True, port=0)) == 0
     assert os.environ["MOONMCP_EXPECTED_LOCATION_ID"] == "pin"
     assert dashboard.main(argparse.Namespace(port=65536)) == 2
+
+
+def test_effective_bookmark_status(tmp_path):
+    app = example(tmp_path)
+    with closing(sqlite3.connect(app.root / "memory.db")) as db, db:
+        db.execute(
+            "UPDATE observation_flags SET expires_at='2001-01-01T00:00:00+00:00' WHERE rowid<=3"
+        )
+        db.execute("UPDATE observation_flags SET status='refuted' WHERE rowid=3")
+        db.execute(
+            "UPDATE observation_flags SET expires_at='2999-01-01T00:00:00+00:00' WHERE rowid=4"
+        )
+    states = {n["id"]: n["state"] for n in ledger.snapshot(app.root)["nodes"]}
+    assert [states[f"B{i}"] for i in range(1, 6)] == [
+        "stale",
+        "stale",
+        "refuted",
+        "reviewed",
+        "new",
+    ]
+
+
+def test_qualified_entities_keep_identity_and_reject_ambiguous_names(tmp_path):
+    root = tmp_path / "store"
+    ctx = build_context(Settings(state_dir=str(root)))
+    try:
+        for kind, name, group in [
+            ("book", "one", "group1"),
+            ("chapter", "one", "group1"),
+            ("book", "one", "group2"),
+        ]:
+            ctx.memory.add_entity(kind=kind, name=name, target=group)
+        ctx.memory.add_relation("book:one", "pair", "chapter:one", target="group1")
+        ctx.memory.add_relation("book:one", "pair", "chapter:one", target="group2")
+        ctx.memory.add_relation("one", "pair", "chapter:one", target="group1")
+    finally:
+        for store in (ctx.flags, ctx.memory, ctx.runs, ctx.findings):
+            store.close()
+    data = ledger.snapshot(root)
+    assert data["edges"] == [["E1", "E2", "relations"]]
+    assert data["sections"]["relations"]["missing"] == 2
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX cold copies")
+def test_owner_can_archive_after_viewing_closed_wal_journal(tmp_path):
+    root = tmp_path / "live"
+    folder = tmp_path / "copies"
+    folder.mkdir(mode=0o700)
+    app = Dashboard(root, folder, None)
+    app.access.issue("owner", "owner", 5)
+    ctx = build_context(Settings(state_dir=str(root)))
+    try:
+        ctx.memory.add(kind="note", title=PRIVATE)
+    finally:
+        for store in (ctx.flags, ctx.memory, ctx.runs, ctx.findings):
+            store.close()
+    assert not list(root.glob("*-wal"))
+    assert app.request("owner", "view", {})["journal"]["totals"]["nodes"] == 1
+    assert not list(root.glob("*-wal")) and not list(root.glob("*-shm"))
+    saved = app.request("owner", "backup", {"closed": True})
+    copied = app.request("owner", "restore", {"copy": saved["name"], "pin": saved["sha256"]})
+    assert ledger.snapshot(folder / copied["name"])["nodes"] == ledger.snapshot(root)["nodes"]
+
+
+def test_live_wal_visible_and_copy_stays_blocked(tmp_path):
+    app = example(tmp_path)
+    with closing(sqlite3.connect(app.root / "memory.db")) as db:
+        assert db.execute("PRAGMA journal_mode=WAL").fetchone()[0] == "wal"
+        db.execute("UPDATE memory SET trust='untrusted' WHERE id=1")
+        db.commit()
+        assert (app.root / "memory.db-wal").exists()
+        data = app.view("reader")["journal"]
+        assert next(n for n in data["nodes"] if n["id"] == "M1")["state"] == "untrusted"
+        with pytest.raises(ValueError):
+            app.archives.action("backup", {"closed": True})
+        assert (app.root / "memory.db-wal").exists()
+
+
+def test_writer_appearing_mid_snapshot_discards_results(tmp_path, monkeypatch):
+    app = example(tmp_path)
+    build = ledger.Projection.build
+
+    def changed(self):
+        data = build(self)
+        (app.root / "memory.db-wal").touch()
+        return data
+
+    monkeypatch.setattr(ledger.Projection, "build", changed)
+    assert app.view("owner")["journal"]["coverage"] == "unavailable"
+    assert (app.root / "memory.db-wal").exists()

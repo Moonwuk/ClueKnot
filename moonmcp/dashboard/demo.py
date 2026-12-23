@@ -24,10 +24,10 @@ def example(base: Path) -> Dashboard:
     with closing(sqlite3.connect(root / "memory.db")) as db, db:
         db.executescript("""
         CREATE TABLE memory(id INTEGER PRIMARY KEY, created_at, trust, revision, target_key, provenance, finding_id, source);
-        CREATE TABLE entities(id INTEGER PRIMARY KEY, created_at, trust, revision, name, target_identity);
+        CREATE TABLE entities(id INTEGER PRIMARY KEY, created_at, trust, revision, name, target_identity, kind);
         CREATE TABLE memory_revisions(id INTEGER PRIMARY KEY, item_type, item_id, revision,
                                       recorded_at, trust, accepted, content);
-        CREATE TABLE observation_flags(id, created_at, status);
+        CREATE TABLE observation_flags(id, created_at, status, expires_at);
         CREATE TABLE analysis_events(id INTEGER PRIMARY KEY,object_id,created_at,kind,detail);
         CREATE TABLE flag_marks(flag_id,subject,active);
         CREATE TABLE flag_relations(src,dst,active);
@@ -54,7 +54,8 @@ def example(base: Path) -> Dashboard:
                 )
         for i in range(1, 8):
             db.execute(
-                "INSERT INTO entities VALUES (?,?,'curated',1,?,'')", (i, dt(i * 35), str(i))
+                "INSERT INTO entities VALUES (?,?,'curated',1,?,'','example')",
+                (i, dt(i * 35), str(i)),
             )
             db.execute(
                 "INSERT INTO memory_revisions VALUES(NULL,'entities',?,1,?,'curated',1,'{}')",
@@ -62,7 +63,7 @@ def example(base: Path) -> Dashboard:
             )
         for i in range(1, 9):
             db.execute(
-                "INSERT INTO observation_flags VALUES (?,?,?)",
+                "INSERT INTO observation_flags VALUES (?,?,?,'')",
                 (str(i), dt(i * 28), "new" if i % 2 else "reviewed"),
             )
             db.execute(
@@ -89,7 +90,7 @@ def example(base: Path) -> Dashboard:
             (1, 5),
             (12, 1),
         ]:
-            db.execute("INSERT INTO relations VALUES (?,?,'','')", (f"finding:{a}", str(b)))
+            db.execute("INSERT INTO relations VALUES (?,?,'','')", (f"finding:{a}", f"example:{b}"))
     with closing(sqlite3.connect(root / "findings.db")) as db, db:
         db.executescript("""
         CREATE TABLE findings(id INTEGER PRIMARY KEY, created_at, outcome);

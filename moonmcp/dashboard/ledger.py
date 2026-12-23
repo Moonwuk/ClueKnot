@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .. import check_status
+from ..flags import _effective_status
 from ..journal_check import check_location, journal_reader, state_info
 
 LIMIT = 600
@@ -25,9 +26,9 @@ STATES = frozenset(
 SOURCES = {
     "notes": """id,created_at,trust,revision,target_key,provenance,
               finding_id IS NOT NULL OR source IN ('memory_add','memory_lesson') FROM mem.memory""",
-    "entities": "id,created_at,trust,revision,name,target_identity FROM mem.entities",
+    "entities": "id,created_at,trust,revision,name,target_identity,kind FROM mem.entities",
     "records": "id,created_at,outcome FROM main.findings",
-    "marks": "rowid,id,created_at,status FROM mem.observation_flags",
+    "marks": "rowid,id,created_at,status,expires_at FROM mem.observation_flags",
     "revisions": """id,item_type,item_id,revision,recorded_at,trust,accepted,
         CASE WHEN length(CAST(content AS BLOB))<=65536 THEN content END
         FROM mem.memory_revisions""",
@@ -75,6 +76,7 @@ class Projection:
         self.sections: dict[str, dict] = {}
         self.flags: dict[str, str] = {}
         self.entities: dict[tuple, list[str]] = {}
+        self.qualified: dict[tuple, list[str]] = {}
         self.targets: dict[str, str] = {}
         self.client_notes: set[str] = set()
         self.reviews: dict[int, str] = {}
@@ -125,15 +127,17 @@ class Projection:
             origin = provenance if provenance in ("manual", "inferred", "extracted") else "notes"
             self.add("notes", code, dt, trust, rev, origin)
             self.targets[code] = key
-        for i, dt, trust, rev, name, identity in self.rows("entities"):
+        for i, dt, trust, rev, name, identity, kind in self.rows("entities"):
             code = ref("E", i)
             self.add("entities", code, dt, trust, rev)
             self.entities.setdefault((identity, name), []).append(code)
+            self.qualified.setdefault((identity, f"{kind}:{name}"), []).append(code)
         for i, dt, outcome in self.rows("records"):
             self.add("records", ref("R", i), dt, outcome)
-        for i, fid, dt, state in self.rows("marks"):
+        now = datetime.now(timezone.utc).isoformat()
+        for i, fid, dt, state, expiry in self.rows("marks"):
             code = ref("B", i)
-            self.add("marks", code, dt, state)
+            self.add("marks", code, dt, _effective_status(state, expiry, now))
             self.flags[fid] = code
 
     def compare_keys(self, code: str, raw: str | None) -> dict | None:
@@ -231,7 +235,7 @@ class Projection:
         if isinstance(value, str) and re.fullmatch(r"finding:[1-9][0-9]{0,18}", value):
             code = "M" + value[8:]
             return code if not target or self.targets.get(code) == target else ""
-        hits = self.entities.get((identity, value), [])
+        hits = self.qualified.get((identity, value)) or self.entities.get((identity, value), [])
         return hits[0] if len(hits) == 1 else ""
 
     def links(self) -> None:
@@ -283,7 +287,7 @@ class Projection:
 
 def snapshot(root: Path) -> dict:
     check_location(str(root))
-    with journal_reader(root) as db:
+    with journal_reader(root, preserve_idle=True) as db:
         deadline = time.monotonic() + 3
         db.set_progress_handler(lambda: int(time.monotonic() > deadline), 5000)
         data = Projection(db).build()
