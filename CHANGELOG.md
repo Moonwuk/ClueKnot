@@ -34,6 +34,11 @@ Earlier maintenance entries are available in the [changelog archive](changelog/R
   limited or skipped searches as partial.
 
 ### Security
+- **Breaking change.** The standalone server now takes scope from a
+  [read-only administrator policy](docs/OWNER_SCOPE.md) bound to the server
+  UID and journal. Without it, scope is empty. Restart every server after
+  policy changes. Client settings, saved programs and legacy journals cannot
+  grant permissions. Scope editing calls return an audited refusal.
 - Return a fixed message for unexpected exceptions handled by `safe_tool`.
   Preserve the `internal_error` code without exposing exception names or text.
 - Validate settings before stdio and CLI calls, refuse shared write access to

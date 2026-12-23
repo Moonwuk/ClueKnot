@@ -146,7 +146,7 @@ _DECLARATIONS = (
         compact=True,
         execution_control=True,
     ),
-    ToolPolicy("scope_exclude", "setup", aliases="scope exclude deny target", compact=True),
+    ToolPolicy("scope_exclude", "setup", aliases="scope exclude deny target", compact=True, execution_control=True),
     ToolPolicy(
         "scope_remove",
         "setup",

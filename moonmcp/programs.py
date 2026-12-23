@@ -64,6 +64,14 @@ class Program:
     user_agent: str | None = None
     note: str = ""
 
+    def matches_scope(self, entries: dict[str, list[str]]) -> bool:
+        """A profile may describe the owner's policy, never replace it."""
+        if not isinstance(self.scope, list) or not isinstance(self.scope_exclude, list):
+            return False
+        return (all(isinstance(rule, str) for rule in self.scope + self.scope_exclude)
+                and set(self.scope) == set(entries["in_scope"])
+                and set(self.scope_exclude) == set(entries["out_of_scope"]))
+
     def headers(self) -> dict[str, str]:
         """The header dict this program contributes to in-scope requests."""
 
@@ -138,6 +146,12 @@ class ProgramStore:
             pass
 
     # -- mutation ----------------------------------------------------------
+    def check_selection(self, entries: dict[str, list[str]]) -> None:
+        """Ignore incompatible saved selections without rewriting the journal."""
+        selected = self.active
+        if selected is not None and not selected.matches_scope(entries):
+            self._active = None
+
     def add(self, program: Program) -> Program:
         program.name = program.name.strip()
         if not program.name:

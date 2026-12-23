@@ -48,7 +48,7 @@ def safe_tool(func: Callable[..., Awaitable[Any]]) -> Callable[..., Awaitable[An
             return await func(*args, **kwargs)
         except ScopeError as exc:
             return {"error": "out_of_scope", "detail": redact(str(exc)),
-                    "hint": "Add the target to scope with scope_add, or check scope_list."}
+                    "hint": "Stop and check scope_list. Only the owner can change scope."}
         except ToolBlocked as exc:
             return {"error": "disabled", "detail": redact(str(exc))}
         except TimeoutError as exc:

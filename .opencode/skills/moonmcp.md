@@ -8,11 +8,10 @@ lightest tool that answers the question, and escalate noise only with consent.
 
 ## Rules of engagement (non-negotiable)
 
-1. **Authorised targets only.** No scope → set it first (`scope_add` or a `program_*`
-   profile). Never probe a host the user hasn't authorised.
-2. **The scope gate fails closed.** Out-of-scope / private-reserved-IP targets are
-   refused by design — don't work around it (don't set `MOONMCP_BLOCK_PRIVATE=0`
-   unless the user is doing an authorised *internal* engagement and asks).
+1. **Owner-only scope.** Read `scope_list`. Stop if scope is empty, the target
+   is excluded, or authorization is uncertain.
+2. **Respect denials.** Never change the policy, launcher, environment or journal
+   to work around a refusal. Ask the owner to review it.
 3. **Intrusive = consent.** Noisier tools are gated behind `MOONMCP_ALLOW_INTRUSIVE`;
    ask first and prefer light tools. (Marked *intrusive* in the cheatsheet below.)
 4. **Detection-only here; weaponise elsewhere.** These tools produce **signals/leads**.
@@ -34,7 +33,7 @@ lightest tool that answers the question, and escalate noise only with consent.
 1. **ORIENT** — `server_status` (config, active program, which CLIs are on PATH,
    intrusive on/off) and `tool_catalog` (grouped map of all tools with `scope_gated` /
    `intrusive` flags; pass a `family` to drill in). Use the cheatsheet to choose.
-2. **AUTHORISE** — `scope_add` or a `program_*` profile (below).
+2. **CHECK SCOPE** — inspect `scope_list` and respect exclusions.
 3. Work down the cheatsheet: **PASSIVE → LIGHT → MAP** (light first, intrusive on consent).
 4. **CONFIRM** — `promote_lead` → `confirm_finding` → `cvss_score`; a lead that won't
    confirm cheaply → delegate to Strix, don't report it.
@@ -72,21 +71,10 @@ lightest tool that answers the question, and escalate noise only with consent.
 | **Remember / learn** | `memory_add` (trust-tagged), `memory_link` / `memory_graph` (knowledge graph), `memory_lesson(add/recall)` — see the `memory` skill |
 | **Drive an installed Kali CLI** | `external_tools` (inventory) → `run_scanner` (scope-checked; file-I/O flags refused; native fallback everywhere) |
 
-## Authorise the target
+## Scope ownership
 
-- **Ad-hoc:** `scope_add("example.com")` (apex + subs), `*.example.com` (subs only),
-  an exact host, IP, or CIDR; `scope_exclude` overrides.
-- **Program (preferred when juggling several):**
-  ```
-  program_add(name="acme", scope="*.acme.com, api.acme.io", exclude="blog.acme.com",
-              header="X-HackerOne-Research: yourhandle", user_agent="acme-recon/1.0")
-  ```
-  Activating swaps in **its** scope and auto-attaches its identifying header + UA to
-  every in-scope request (so the program's WAF/SOC sees authorised testing). Switch
-  with `program_use`; persists via `MOONMCP_STATE_DIR`. **Set the header** — each
-  program has its own.
-- **Authenticated testing:** `auth_set(bearer=… | cookie=… | headers=…)`. Credentials
-  travel to in-scope hosts only and layer on top of the program header.
+Only the administrator can change scope. A saved program is metadata and
+cannot grant permission. Do not retry denied calls using another profile.
 
 ## Shared memory & trust discipline
 

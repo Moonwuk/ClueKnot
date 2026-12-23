@@ -146,6 +146,7 @@ def main(argv: list[str] | None = None) -> int:
             "checkout": checkout(),
             "scope": ctx.scope.entries(),
             "scope_enforced": ctx.settings.enforce_scope,
+            "scope_policy": ctx.settings.scope_policy,
             "intrusive_allowed": ctx.settings.allow_intrusive,
             "dnspython": dnsmod.dnspython_available(),
             "report_references": diagnose(),
