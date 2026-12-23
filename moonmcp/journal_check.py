@@ -62,8 +62,16 @@ def check_location(path: str) -> None:
         raise ValueError("Expected an existing journal at the configured location")
 
 
+def _idle_database(path: Path) -> tuple[int, ...] | None:
+    """Identify a quiescent file without opening a SQLite connection."""
+    info = path.lstat()
+    if any(os.path.lexists(str(path) + suffix) for suffix in ("-wal", "-shm", "-journal")):
+        return None
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
 @contextmanager
-def journal_reader(folder: Path) -> Iterator[sqlite3.Connection]:
+def journal_reader(folder: Path, *, preserve_idle: bool = False) -> Iterator[sqlite3.Connection]:
     """Never initialize stores or replay pending writes."""
     from .persistence import check_journal_root
 
@@ -75,13 +83,25 @@ def journal_reader(folder: Path) -> Iterator[sqlite3.Connection]:
         or any(p.is_symlink() or not p.is_file() for p in files)
     ):
         raise ValueError("unavailable journal")
-    with closing(sqlite3.connect(files[0].as_uri() + "?mode=ro", uri=True, timeout=1)) as db:
+    # Even a read-only WAL connection can leave -wal/-shm files behind, preventing
+    # a subsequent cold copy. Only skip WAL handling for an idle file. Discard
+    # the projection if a writer appears or replaces that file during the read.
+    idle = {p: _idle_database(p) for p in files} if preserve_idle else {}
+
+    def uri(path: Path) -> str:
+        suffix = "&immutable=1" if idle.get(path) is not None else ""
+        return path.as_uri() + "?mode=ro" + suffix
+
+    with closing(sqlite3.connect(uri(files[0]), uri=True, timeout=1)) as db:
         db.execute("PRAGMA trusted_schema=OFF")
-        db.execute("ATTACH DATABASE ? AS mem", (files[1].as_uri() + "?mode=ro",))
+        db.execute("ATTACH DATABASE ? AS mem", (uri(files[1]),))
         db.execute("PRAGMA query_only=ON")
         db.execute("BEGIN")
 
         yield db
+    for path, identity in idle.items():
+        if identity is not None and _idle_database(path) != identity:
+            raise ValueError("journal changed during snapshot")
 
 
 def inspect_state(folder: Path) -> dict:

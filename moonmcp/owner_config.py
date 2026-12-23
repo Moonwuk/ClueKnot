@@ -40,9 +40,11 @@ FIELDS = {
     "notes.knowledge_dir": ("HERMES_PIPELINE_KB", ""),
     "reports.directory": ("MOONMCP_REPORTS_DIR", ""),
     "reports.vault_dir": ("MOONMCP_VAULT_DIR", ""),
+    "dashboard.archive_dir": ("MOONMCP_DASHBOARD_ARCHIVES", ""),
+    "dashboard.usage_file": ("MOONMCP_DASHBOARD_USAGE", ""),
 }
 _PATHS = {"journal.state_dir", "audit.path", "notes.directory", "notes.knowledge_dir",
-          "reports.directory", "reports.vault_dir"}
+          "reports.directory", "reports.vault_dir", "dashboard.archive_dir", "dashboard.usage_file"}
 _GROUPS = {key.split(".")[0] for key in FIELDS}
 _SCOPE_KEYS = {"allow", "deny", "allow_intrusive", "allow_external_tools"}
 
@@ -63,7 +65,7 @@ def _check_path(key: str, value: str) -> None:
     path = Path(value)
     if (not path.is_absolute() or value.startswith("//") or not path.name
             or str(path) != value or os.path.realpath(value) != value
-            or (path.exists() and not (path.is_file() if key == "audit.path" else path.is_dir()))):
+            or (path.exists() and not (path.is_file() if key in {"audit.path", "dashboard.usage_file"} else path.is_dir()))):
         raise ConfigError(key)
 
 
@@ -120,6 +122,9 @@ def _parse(raw: bytes) -> Snapshot:
     state = values["journal.state_dir"]
     if values["audit.path"] == state or values["audit.path"] in {str(Path(state) / name) for name in JOURNAL_FILES}:
         raise ConfigError("audit.path")
+    archives = values["dashboard.archive_dir"]
+    if archives and (Path(archives).is_relative_to(state) or Path(state).is_relative_to(archives)):
+        raise ConfigError("dashboard.archive_dir")
     notes, vault = values["notes.directory"], values["reports.vault_dir"]
     if notes and vault and Path(vault).is_relative_to(notes):
         raise ConfigError("reports.vault_dir")

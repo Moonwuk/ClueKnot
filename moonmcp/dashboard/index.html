@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>ClueKnot · Журнал</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/ui.css">
+  <script defer src="/ui.js"></script>
+</head>
+<body>
+  <svg width="0" height="0" class="defs" aria-hidden="true">
+    <symbol id="knot" viewBox="0 0 42 42">
+      <g fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round">
+        <path d="M12 19 6 13a6.3 6.3 0 0 1 9-9l23 23a6.3 6.3 0 0 1-9 9l-7-7"/>
+        <path d="M23 12 29 6a6.3 6.3 0 0 1 9 9L15 38a6.3 6.3 0 0 1-9-9l7-7"/>
+        <path d="m13 13 16 16M13 29l16-16"/>
+      </g>
+    </symbol>
+  </svg>
+  <section id="gate">
+    <div class="login">
+      <div class="brand"><svg><use href="#knot"/></svg>ClueKnot</div>
+      <h1>Локальный журнал</h1>
+      <p>Введите код из терминала, где запущена панель, или код, который выдал владелец.</p>
+      <form id="login">
+        <label for="key">Код доступа</label>
+        <input id="key" type="password" maxlength="32" minlength="32" required autocomplete="off" autofocus>
+        <button class="primary">Открыть панель <span>→</span></button>
+        <p id="error" role="alert"></p>
+      </form>
+      <small>Код хранится в памяти вкладки до выхода или перезагрузки.</small>
+      <noscript>Для просмотра нужен JavaScript.</noscript>
+    </div>
+  </section>
+  <div id="shell" hidden>
+    <aside id="rail"></aside>
+    <main>
+      <header id="top"></header>
+      <div id="notice" role="status" hidden></div>
+      <div id="work"></div>
+    </main>
+  </div>
+  <dialog id="modal" aria-labelledby="modal-heading"></dialog>
+</body>
+</html>
