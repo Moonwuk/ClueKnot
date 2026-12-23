@@ -149,6 +149,14 @@ In the `full` profile, MCP `tools/list` returned 236 tools by default and 27 in 
 
 For client-specific syntax, see the notebook examples for [Hermes](examples/notes/hermes.yaml) and [OpenCode](examples/notes/opencode.json). These examples use a narrower list of tools. Copy only the services you need. See also the [Claude Desktop example](examples/claude_desktop_config.json).
 
+## ClueKnot Dashboard
+
+Run `clueknot dashboard --demo` for a disposable sample, or `clueknot dashboard`
+for your local journal. Open the loopback address and enter the owner code
+printed in the terminal. Explore links, compare revisions and see gaps in the
+timeline. The Russian-language interface displays metadata only. Local backup
+and token totals are opt-in. See the [screenshot and operator guide](docs/DASHBOARD.md).
+
 ## Working with the journal
 
 ### Bookmarking saved work

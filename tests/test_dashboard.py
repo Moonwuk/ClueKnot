@@ -1,0 +1,290 @@
+"""Offline tests for local dashboards. Only synthetic journal state and loopback HTTP."""
+
+import argparse
+import json
+import os
+import sqlite3
+import threading
+from contextlib import closing
+from http.client import HTTPConnection
+
+import pytest
+
+from moonmcp import dashboard, owner_config
+from moonmcp.config import Settings
+from moonmcp.context import build_context
+from moonmcp.dashboard import ledger, storage
+from moonmcp.dashboard.demo import example
+from moonmcp.dashboard.server import Access, Dashboard, server
+
+PRIVATE = "synthetic-private-value"
+
+
+@pytest.fixture(autouse=True)
+def isolated(monkeypatch):
+    for k in os.environ.copy():
+        if k.startswith("MOONMCP_"):
+            monkeypatch.delenv(k)
+
+
+def test_current_schema_versions_and_provenance(tmp_path):
+    root = tmp_path / "live"
+    ctx = build_context(Settings(state_dir=str(root)))
+    try:
+        for text in ("First", "Second"):
+            ctx.memory.add(kind="note", title=PRIVATE, body=text, provenance="inferred")
+        for n in ("alpha", "beta"):
+            ctx.memory.add_entity(kind="example", name=n)
+        ctx.memory.add_relation("alpha", "pair", "beta")
+    finally:
+        for store in (ctx.flags, ctx.memory, ctx.runs, ctx.findings):
+            store.close()
+    with closing(sqlite3.connect(root / "memory.db")) as db, db:
+        db.execute("UPDATE memory SET trust='curated', source='memory_add'")
+        db.execute("UPDATE memory_revisions SET trust='curated' WHERE item_type='memory'")
+    before = (root / "memory.db").read_bytes()
+    data = ledger.snapshot(root)
+    assert (root / "memory.db").read_bytes() == before
+    assert not any(v["error"] for v in data["sections"].values())
+    assert data["sections"]["entities"]["missing"] == 2  # no created_at on these objects
+    assert data["coverage"] == "partial"
+    assert ["E1", "E2", "relations"] in data["edges"]
+    note = next(n for n in data["nodes"] if n["id"] == "M1")
+    assert note["origin"] == "inferred"
+    a, b = note["versions"]
+    assert a["fields"]["title"] == b["fields"]["title"]
+    assert a["fields"]["body"] != b["fields"]["body"]
+    assert a["state"] == b["state"] == note["state"] == "untrusted"
+    for marker in (PRIVATE, "alpha", "beta", "First", "Second", str(root)):
+        assert marker not in json.dumps(data)
+
+
+def test_snapshot_is_bounded_and_reports_gaps(tmp_path):
+    app = example(tmp_path)
+    data = ledger.snapshot(app.root)
+    assert data["coverage"] == "complete"
+    assert {e["kind"] for e in data["events"]} >= {
+        "created",
+        "revision",
+        "external",
+        "reviews",
+        "decisions",
+        "marked",
+    }
+    assert len(data["nodes"]) == 33 and len(data["edges"]) == 35
+    assert ["R1", "M1", "copies"] in data["edges"] and ["B1", "M1", "tags"] in data["edges"]
+    assert sum(e["kind"] == "decisions" and e["node"] == "R1" for e in data["events"]) == 2
+    with closing(sqlite3.connect(app.root / "memory.db")) as db, db:
+        db.executemany(
+            "INSERT INTO relations VALUES (?,?,'','')", [(PRIVATE, PRIVATE)] * (ledger.LIMIT + 1)
+        )
+        db.execute(
+            "UPDATE memory_revisions SET content=? WHERE item_type='memory' AND item_id=1",
+            (PRIVATE,),
+        )
+        db.execute(
+            "UPDATE memory SET provenance=?,trust=?,created_at=? WHERE id=2",
+            (PRIVATE, PRIVATE, PRIVATE),
+        )
+        db.execute("DROP TABLE flag_relations")
+        db.execute(
+            "INSERT INTO analysis_events VALUES(NULL,'1','2026-02-01','review',?)",
+            (json.dumps({"before": "new", "status": "refuted", "reason": PRIVATE}),),
+        )
+    data = ledger.snapshot(app.root)
+    assert any(e.get("before") == "new" and e["state"] == "refuted" for e in data["events"])
+    assert data["coverage"] == "partial"
+    assert data["sections"]["connections"]["coverage"] == "unavailable"
+    assert data["sections"]["relations"]["count"] == ledger.LIMIT
+    assert data["sections"]["relations"]["limited"]
+    assert data["sections"]["relations"]["missing"] == ledger.LIMIT
+    assert data["sections"]["revisions"]["missing"] == 4
+    assert PRIVATE not in json.dumps(data)
+
+
+def test_missing_empty_and_wrong_location(tmp_path, monkeypatch):
+    root = tmp_path / "absent"
+    app = Dashboard(root, None, None)
+    assert app.view("owner")["journal"]["totals"] == {}
+    assert not root.exists()
+    ctx = build_context(Settings(state_dir=str(root)))
+    for store in (ctx.flags, ctx.memory, ctx.runs, ctx.findings):
+        store.close()
+    assert app.view("reader")["journal"]["coverage"] == "empty"
+    monkeypatch.setenv("MOONMCP_EXPECTED_LOCATION_ID", "unexpected")
+    assert app.view("reader")["journal"]["coverage"] == "unavailable"
+
+
+def test_usage_input(tmp_path):
+    assert storage.usage(None)["reason"] == "unset"
+    f = tmp_path / "usage.json"
+    assert storage.usage(f)["reason"] == "invalid"
+    row = {"day": "2026-01-03", "input": 42, "output": 7}
+    for data in (
+        [row, row],
+        [dict(row, input=True)],
+        [dict(row, output=-1)],
+        [dict(row, message=PRIVATE)],
+        [dict(row, day="2026-02-30")],
+        {"days": [row]},
+    ):
+        f.write_text(json.dumps(data))
+        assert storage.usage(f) == {"coverage": "unavailable", "reason": "invalid", "rows": []}
+    f.write_text('[{"day":"2026-03-04","input":1,"input":2,"output":3}]')
+    assert storage.usage(f)["reason"] == "invalid"
+    f.write_text("[]")
+    assert storage.usage(f)["coverage"] == "empty"
+    f.write_text(json.dumps([row, dict(row, day="2026-01-02")]))
+    assert storage.usage(f)["rows"][1] == row
+    link = tmp_path / "link"
+    link.symlink_to(f)
+    assert storage.usage(link)["reason"] == "invalid"
+    f.write_bytes(b" " * (storage.MAX_BYTES + 1))
+    assert storage.usage(f)["reason"] == "invalid"
+
+
+def test_owner_only_cold_archive(tmp_path):
+    if os.name != "posix":
+        pytest.skip("cold archives require POSIX")
+    app = example(tmp_path)
+    archives = app.archives
+    before = ledger.snapshot(app.root)
+    assert archives.inventory()["total"] == 0
+    assert storage.Archives(app.root, None).inventory()["status"] == "disabled"
+    assert storage.Archives(app.root, app.root).inventory()["status"] == "unavailable"
+    for invalid in ({}, {"closed": False}, {"closed": 1}, {"closed": True, "path": str(tmp_path)}):
+        with pytest.raises(ValueError):
+            archives.action("backup", invalid)
+    saved = archives.action("backup", {"closed": True})
+    assert archives.inventory()["copies"] == [saved["name"]]
+    args = {"copy": saved["name"], "pin": saved["sha256"]}
+    for invalid in (dict(args, copy=".."), dict(args, pin="a" * 64), dict(args, path=".")):
+        with pytest.raises(ValueError):
+            archives.action("restore", invalid)
+    assert archives.action("verify", args)["ok"]
+    restored = archives.action("restore", args)
+    assert restored["name"].startswith("restored-")
+    target = archives.folder / restored["name"]
+    assert ledger.snapshot(target)["nodes"] == before["nodes"]
+    assert ledger.snapshot(app.root) == before
+    (archives.folder / saved["name"] / "memory.db.snapshot").write_bytes(b"changed")
+    with pytest.raises(ValueError):
+        archives.action("verify", args)
+    archives.folder.chmod(0o755)
+    assert archives.inventory()["status"] == "unavailable"
+
+
+def test_lifetimes_and_revocation(monkeypatch):
+    monkeypatch.setattr("moonmcp.dashboard.server.time.monotonic", lambda: 100)
+    users = Access()
+    owner = users.issue("owner", "owner", 5)
+    key = users.issue("desk", "reader", 480)
+    for args in (
+        ("desk", "billing", 8),
+        ("a", "owner", 8),
+        ("b", "reader", True),
+        ("c", "summary", 0),
+    ):
+        with pytest.raises(ValueError):
+            users.issue(*args)
+    assert users.authenticate("Bearer " + owner) == "owner"
+    assert users.authenticate("Bearer " + key) == "desk"
+    with pytest.raises(ValueError):
+        users.revoke("owner")
+    users.revoke("desk")
+    assert users.authenticate("Bearer " + key) is None
+    other = users.issue("guest", "summary", 480)
+    monkeypatch.setattr("moonmcp.dashboard.server.time.monotonic", lambda: 400)
+    assert users.authenticate("Bearer " + other) is None
+    assert users.authenticate("Bearer " + owner) is None
+
+
+def test_http_roles_and_local_origin(tmp_path):
+    app = example(tmp_path)
+    owner = app.access.issue("owner", "owner", 10)
+    with server(app) as http:
+        assert http.server_address[0] == "127.0.0.1"
+        thread = threading.Thread(target=http.serve_forever, daemon=True)
+        thread.start()
+
+        def send(action="view", token=owner, body=None, expect=200, **extra):
+            headers = {
+                "Authorization": "Bearer " + token,
+                "Content-Type": "application/json",
+                "Origin": f"http://127.0.0.1:{http.server_port}",
+                **extra,
+            }
+            with closing(HTTPConnection("127.0.0.1", http.server_port, timeout=5)) as client:
+                client.request("POST", "/api/" + action, json.dumps(body or {}), headers)
+                r = client.getresponse()
+                assert r.status == expect
+                assert r.getheader("Cache-Control") == "no-store"
+                assert not r.getheader("Access-Control-Allow-Origin")
+                return json.loads(r.read())
+
+        try:
+            for path in ("/", "/ui.css", "/ui.js"):
+                with closing(HTTPConnection("127.0.0.1", http.server_port, timeout=5)) as c:
+                    c.request("GET", path)
+                    response = c.getresponse()
+                    assert (
+                        response.status == 200
+                        and "frame-ancestors 'none'"
+                        in response.getheader("Content-Security-Policy")
+                    )
+                    assert owner.encode() not in response.read()
+            send(token="", expect=401)
+            send(Host="other.invalid", expect=403)
+            send(Origin="null", expect=403)
+            send(body={"path": "other"}, expect=400)
+            assert send()["archives"]["status"] in ("ready", "unavailable")
+            for role in ("reader", "summary", "billing"):
+                key = send("grant", body={"name": role, "role": role, "minutes": 10})["key"]
+                data = send(token=key)
+                assert ("tokens" in data) == (role == "billing")
+                assert ("journal" in data) == (role != "billing")
+                assert ("nodes" in data.get("journal", {})) == (role == "reader")
+                assert "users" not in data and "archives" not in data
+                if role == "summary":
+                    assert set(data["journal"]) == {"totals", "coverage", "sections"}
+                for action in ("grant", "backup", "verify", "restore", "revoke"):
+                    send(action, key, expect=403)
+                assert send("alive", key) == {"role": role}
+                send("revoke", body={"name": role})
+                send(token=key, expect=401)
+                assert key not in json.dumps(send())
+        finally:
+            http.shutdown()
+            thread.join(timeout=3)
+
+
+def test_owner_config_and_demo_isolation(tmp_path, monkeypatch):
+    app = example(tmp_path)
+    archive = app.archives.folder
+    raw = (
+        f'version=1\n[journal]\nstate_dir="{app.root}"\n[scope]\nallow=[]\ndeny=[]\n'
+        f'[dashboard]\narchive_dir="{archive}"\nusage_file="{app.totals}"\n'
+    ).encode()
+    snapshot = owner_config.parse(raw)
+    assert snapshot.environment["MOONMCP_DASHBOARD_USAGE"] == str(app.totals)
+    with pytest.raises(ValueError):
+        owner_config.parse(raw.replace(str(app.totals).encode(), str(archive).encode()))
+    with pytest.raises(ValueError):
+        owner_config.parse(raw.replace(str(archive).encode(), str(app.root).encode()))
+    monkeypatch.setattr(owner_config, "installed", lambda: snapshot)
+
+    def inspect(instance, port):
+        assert port == 0
+        if instance.demo:
+            assert instance.root != app.root
+        else:
+            assert instance.root == app.root and instance.totals == app.totals
+        assert instance.view("reader")["journal"]["coverage"] == "complete"
+        return 0
+
+    monkeypatch.setattr(dashboard, "_serve", inspect)
+    assert dashboard.main(argparse.Namespace(demo=False, port=0)) == 0
+    monkeypatch.setenv("MOONMCP_EXPECTED_LOCATION_ID", "pin")
+    assert dashboard.main(argparse.Namespace(demo=True, port=0)) == 0
+    assert os.environ["MOONMCP_EXPECTED_LOCATION_ID"] == "pin"
+    assert dashboard.main(argparse.Namespace(port=65536)) == 2

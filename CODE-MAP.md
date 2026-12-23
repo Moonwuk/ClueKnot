@@ -14,6 +14,7 @@
 | `clueknot ci-status` | [`evaluate`](moonmcp/ci_status.py) | Считывает снимок CI из stdin и вычисляет полноту и результат. [Формат данных](docs/LOCAL_CHECK_STATUS.md). |
 | `moonmcp` | [`main`](moonmcp/__main__.py) | Без подкоманды вызывает [`run`](moonmcp/server.py) и обслуживает MCP по stdio. `python -m moonmcp` приводит в тот же файл. Ветви CLI для списка и вызова используют реестр SDK. |
 | `moonmcp doctor` | [`run`](moonmcp/doctor.py) | Показывает идентификатор сборки и локальные установки. По запросу ведёт историю обновлений. |
+| `clueknot dashboard` | [CLI](moonmcp/dashboard/__init__.py), [HTTP](moonmcp/dashboard/server.py) | [Чтение метаданных](moonmcp/dashboard/ledger.py), [архивы и агрегаты](moonmcp/dashboard/storage.py), [панель](moonmcp/dashboard/ui.js) и [инструкция](docs/DASHBOARD.md). |
 | `moonmcp-journal` | [`main`](moonmcp/insights.py) | Ветви `export`, `serve`, `retention` и `federate`. Ветвь чтения сводок других процессов не открывает локальный журнал. |
 | `moonmcp-notes` | [`main`](moonmcp/note_jobs.py) | Команды владельца управляют локальной очередью. `work` обрабатывает готовые пакеты, `publish` обслуживает снимок завершённого пакета. |
 | `python -m moonmcp.safeguard` | [`main`](moonmcp/safeguard.py) | Локальные команды владельца для диагностики, холодного копирования, восстановления и сверки аудита. [Порядок работы](docs/SECURITY_ROADMAP.md) и [проверки](docs/SECURITY_INVARIANTS.md) |

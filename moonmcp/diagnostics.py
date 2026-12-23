@@ -10,6 +10,10 @@ from . import __version__
 
 
 def add_commands(sub: argparse._SubParsersAction) -> None:
+    dashboard = sub.add_parser("dashboard", help="Local journal dashboard on 127.0.0.1.")
+    dashboard.add_argument("--demo", action="store_true", help="Disposable synthetic journal.")
+    dashboard.add_argument("--port", type=int, default=0, help="Local port, default automatic.")
+    dashboard.set_defaults(diagnostic=_dashboard)
     ci = sub.add_parser("ci-status", help="Evaluate a local ClueKnot CI snapshot from JSON stdin.")
     ci.set_defaults(diagnostic=_ci_status)
     config = sub.add_parser("validate-config", help="Check configuration without opening the journal.")
@@ -25,6 +29,12 @@ def add_commands(sub: argparse._SubParsersAction) -> None:
     doctor.add_argument("--history", type=Path, help="Local JSON file in a private directory.")
     doctor.add_argument("--record", action="store_true", help="Record the observed build in --history.")
     doctor.set_defaults(diagnostic=_doctor, doctor_parser=doctor)
+
+
+def _dashboard(args: argparse.Namespace) -> int:
+    from .dashboard import main
+
+    return main(args)
 
 
 def _ci_status(args: argparse.Namespace) -> int:

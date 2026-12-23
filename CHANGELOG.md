@@ -7,6 +7,10 @@ Earlier maintenance entries are available in the [changelog archive](changelog/R
 ## [Unreleased]
 
 ### Added
+- [ClueKnot Dashboard](docs/DASHBOARD.md) on loopback. Run `clueknot dashboard --demo`
+  for a disposable journal. Browse metadata, trace links, compare revisions and
+  check coverage. Owners can issue temporary role codes, import daily token totals
+  and make verified cold copies with restore to a fresh directory.
 - One administrator-owned [clueknot.toml](clueknot.toml) for the journal, owner policy,
   notes, audit and export directories. Create a private draft with `clueknot config-init`
   or migrate existing preferences with `--from-current`. Check it offline with
