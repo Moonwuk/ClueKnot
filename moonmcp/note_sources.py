@@ -112,6 +112,10 @@ def note_pins() -> dict[str, str] | None:
         pins = json.loads(value, object_pairs_hook=unique)
     except (ValueError, RecursionError):
         raise ValueError("invalid note policy") from None
+    return validate_pins(pins)
+
+
+def validate_pins(pins: object) -> dict[str, str]:
     if not isinstance(pins, dict) or len(pins) > 128 or any(
         not valid_name(name) or not isinstance(digest, str)
         or not re.fullmatch("[0-9a-f]{64}", digest)

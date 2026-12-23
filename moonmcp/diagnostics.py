@@ -13,7 +13,12 @@ def add_commands(sub: argparse._SubParsersAction) -> None:
     ci = sub.add_parser("ci-status", help="Evaluate a local ClueKnot CI snapshot from JSON stdin.")
     ci.set_defaults(diagnostic=_ci_status)
     config = sub.add_parser("validate-config", help="Check configuration without opening the journal.")
+    config.add_argument("--file", type=Path, help="Check a TOML draft only. Never apply it.")
     config.set_defaults(diagnostic=_validate)
+    draft = sub.add_parser("config-init", help="Create a private commented TOML draft without overwriting.")
+    draft.add_argument("file", type=Path, nargs="?", default=Path("clueknot.toml"))
+    draft.add_argument("--from-current", action="store_true", help="Migrate supported legacy settings.")
+    draft.set_defaults(diagnostic=_init)
     doctor = sub.add_parser("doctor", help="Identify the installation and compare observed builds.")
     doctor.add_argument("--checkout", action="append", type=Path, default=[])
     doctor.add_argument("--running-fingerprint", help="Fingerprint from the running MCP server.")
@@ -34,10 +39,37 @@ def _ci_status(args: argparse.Namespace) -> int:
 
 def _validate(args: argparse.Namespace) -> int:
     from .config import validate_config
+    from .config_draft import check_draft
+    from .owner_config import ConfigError, configured
 
-    validation = validate_config()
+    try:
+        if args.file is not None:
+            check_draft(args.file)
+            validation = {"ok": True, "source": "draft", "invalid": [], "warnings": []}
+        else:
+            with configured() as snapshot:
+                validation = validate_config()
+                validation["source"] = "clueknot.toml" if snapshot else "legacy"
+    except (OSError, ConfigError) as exc:
+        error = str(exc) if isinstance(exc, ConfigError) else "file_error"
+        validation = {"ok": False, "invalid": [error], "warnings": [],
+                      "source": "draft" if args.file is not None else "clueknot.toml"}
     print(json.dumps(validation, indent=2))
     return 0 if validation["ok"] else 2
+
+
+def _init(args: argparse.Namespace) -> int:
+    from .config_draft import create_draft
+    from .owner_config import ConfigError
+
+    try:
+        create_draft(args.file, migrate=args.from_current)
+    except (OSError, ConfigError) as exc:
+        error = str(exc) if isinstance(exc, ConfigError) else "file_error"
+        print(json.dumps({"ok": False, "error": "file_exists" if isinstance(exc, FileExistsError) else error}))
+        return 2
+    print(json.dumps({"ok": True, "source": "draft", "installed": False}))
+    return 0
 
 
 def _doctor(args: argparse.Namespace) -> int:

@@ -226,4 +226,6 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    from .owner_config import run_configured
+
+    raise SystemExit(run_configured(main))

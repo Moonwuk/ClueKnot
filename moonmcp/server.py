@@ -5573,8 +5573,6 @@ async def detect_prompt_injection(target: str) -> dict:
 # Preserve Python imports of legacy handler names at this one compatibility boundary.
 globals().update(assemble(mcp, safe_tool, active_tool, get_context,
                           _scope_check, _split_host_port, _host_key))
-# Finalize visibility only after *all* native and family registrations.
-_journal.finalize(os.environ, expected_tools=POLICIES.keys())
 
 
 def run() -> None:
@@ -5596,5 +5594,18 @@ def run() -> None:
         previous.close()
 
 
+# Finalize visibility only after *all* registrations and the CLI settings.
+def _finalize() -> None:
+    _journal.finalize(os.environ, expected_tools=POLICIES.keys())
+
+
 if __name__ == "__main__":
-    run()
+    from .owner_config import run_configured
+
+    def _stdio() -> None:
+        _finalize()
+        run()
+
+    raise SystemExit(run_configured(_stdio))
+else:
+    _finalize()

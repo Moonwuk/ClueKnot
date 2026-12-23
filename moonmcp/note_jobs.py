@@ -270,6 +270,12 @@ def work(db, root: Path, once: bool = False) -> dict:
 
 
 def main() -> int:
+    from .owner_config import run_configured
+
+    return run_configured(_main)
+
+
+def _main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     actions = parser.add_subparsers(dest="action", required=True)
     batch = actions.add_parser("plan", help="pin Markdown files in MOONMCP_NOTES_DIR")

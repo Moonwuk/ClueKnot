@@ -322,7 +322,7 @@ describe planning, evidence validation and coordination through these MCP tools.
 
 **Breaking change for existing installations.** The standalone server uses a read-only [owner policy](docs/OWNER_SCOPE.md). Without a matching policy the scope is empty. The local journal remains available. A local setting cannot grant permission to test a system.
 
-On supported POSIX hosts the administrator controls `/etc/clueknot/scope.d/<uid>.json` outside the journal. Run the server as an unprivileged user. The policy must match its state directory. Stop all instances before changing or revoking permissions. Restart and check `scope_list` for the effective policy. Existing `scope.json` and program records are never imported as permissions. The old MCP editing methods return an audited denial.
+On supported POSIX hosts the administrator controls `/etc/clueknot/<uid>/clueknot.toml` outside the journal. Legacy JSON applies only when TOML is absent. Run the server as an unprivileged user. The policy must match its state directory. Stop all instances before changing or revoking permissions. Restart and check `scope_list` for the effective policy. Existing `scope.json` and program records are never imported as permissions. The old MCP editing methods return an audited denial.
 
 | Entry | Meaning |
 | --- | --- |
@@ -340,7 +340,26 @@ Some tools create temporary files. For example, when handling a .NET assembly, `
 
 ## Configuration
 
-Set these variables in the server process. Restart it after changing the configuration.
+On Linux, use the [commented `clueknot.toml` template](clueknot.toml) for the shared journal,
+owner policy, compact display, local counters, audit rotation, notes, knowledge directory and report paths.
+
+```bash
+clueknot config-init ./clueknot.toml
+clueknot validate-config --file ./clueknot.toml
+```
+
+Use `config-init --from-current` for a new migration draft. Existing files are never overwritten.
+The administrator reviews and installs the file at `/etc/clueknot/<uid>/clueknot.toml` for the
+unprivileged server UID. Restart all instances and run `clueknot validate-config` as that user.
+Expect `source` to equal `clueknot.toml`. The working directory cannot supply permissions.
+Remove duplicate client settings. Conflicts stop startup before opening the journal.
+Archive the previous JSON policy outside its live location to prevent fallback on TOML removal.
+Keep credentials and external program configuration separate.
+[Installation and rollback in Russian](docs/OWNER_SCOPE.md#единый-файл-на-linux).
+
+### Environment compatibility
+
+These defaults apply to legacy launches. Fresh TOML drafts enable strict journal permissions.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
