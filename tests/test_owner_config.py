@@ -253,3 +253,24 @@ with patch.object(owner_scope, "read_settings_file", return_value=Path(sys.argv[
             path.write_bytes(b"invalid")
             assert await _ok(session, "scope_list") == before
     assert (tmp_path / "Журнал" / "memory.db").is_file()
+
+
+def test_graph_command_reads_same_directory_and_pins(draft, tmp_path, monkeypatch, capsys):
+    from moonmcp import note_graph
+
+    directory = tmp_path / "Заметки"
+    directory.mkdir()
+    raw = draft.replace('directory = ""', f'directory = "{directory}"', 1)
+    raw = raw.replace("# [notes.pins]", "[notes.pins]")
+    monkeypatch.setattr(owner_scope, "read_settings_file", lambda: raw.encode())
+    monkeypatch.setattr(sys, "argv", ["note_graph", str(tmp_path / "snapshot")])
+
+    def inspect_config(destination):
+        assert note_sources.configured_root() == directory
+        assert note_sources.note_pins() == {}
+        return {"pages": 0, "references": 0}
+
+    monkeypatch.setattr(note_graph, "snapshot", inspect_config)
+    assert note_graph.main() == 0
+    assert json.loads(capsys.readouterr().out)["pages"] == 0
+    assert "MOONMCP_NOTES_DIR" not in os.environ
