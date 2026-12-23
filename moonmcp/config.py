@@ -1,7 +1,7 @@
 """Runtime configuration for MoonMCP.
 
-Operational settings use the environment. Only the administrator policy
-can supply authorizations to the standalone server.
+The standalone CLI applies local TOML settings before importing the application.
+Only the administrator policy can supply authorizations.
 """
 
 from __future__ import annotations
@@ -63,7 +63,7 @@ def _env_list(name: str) -> list[str]:
 def _default_state_dir() -> str:
     """Return the persistent state directory, creating it if needed.
 
-    Priority: MOONMCP_STATE_DIR env var → ~/.hermes/moonmcp_state (auto-created).
+    Priority: owner TOML via CLI → MOONMCP_STATE_DIR → ~/.hermes/moonmcp_state.
     Returns "" only if both home and env are unavailable. When a default is
     chosen, also sets MOONMCP_STATE_DIR in os.environ so downstream modules
     (MemoryStore.from_env, ProgramStore.from_env) pick it up automatically.
@@ -156,10 +156,18 @@ class Settings:
 
 def load_settings() -> Settings:
     """Take a snapshot without accepting grants from the invoking client."""
-    from .owner_scope import OwnerScope, read_owner_scope
+    from .owner_config import configured
+
+    with configured():
+        return _load_settings()
+
+
+def _load_settings() -> Settings:
+    from .owner_config import policy_for
+    from .owner_scope import OwnerScope
 
     state_dir = _default_state_dir()
-    policy = read_owner_scope(state_dir)
+    policy = policy_for(state_dir)
     # Legacy launcher values can detect a mismatch, never confer authority.
     if policy.status == "loaded":
         for key, rules in (("MOONMCP_SCOPE", policy.allow), ("MOONMCP_SCOPE_EXCLUDE", policy.deny)):

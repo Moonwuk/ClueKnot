@@ -98,7 +98,10 @@ python -m moonmcp.note_card --read
 
 [Graphify](https://github.com/Graphify-Labs/graphify) запускается отдельно от
 сервера ClueKnot. Для работы с файлами без графа этот пакет не нужен. Команды
-ниже выполняются из корня репозитория на Linux или macOS. Пример использует
+ниже выполняются из корня репозитория на Linux или macOS. Команда `moonmcp.note_graph` читает
+`notes.directory` и ограничения `notes.pins` из [файла владельца](../clueknot.toml).
+Если файл установлен, пропустите строку `export MOONMCP_NOTES_DIR` в примере.
+Построение графа запускается вручную. Пример использует
 Python 3.12 и отдельное окружение, чтобы версии MCP SDK не влияли друг на друга.
 
 ```bash

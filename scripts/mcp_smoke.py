@@ -32,6 +32,12 @@ async def smoke(workdir: Path) -> dict:
     installed_path = Path(spec.origin).resolve()
     if installed_path.is_relative_to(repository):
         raise AssertionError(f"Wheel smoke resolved a source checkout: {installed_path}")
+    from moonmcp.config_draft import check_draft, create_draft
+
+    draft = workdir / "clueknot.toml"
+    create_draft(draft, migrate=False)
+    check_draft(draft)
+    assert "настройки владельца" in draft.read_text(encoding="utf-8")
 
     env = {key: value for key, value in os.environ.items()
            if not key.startswith("MOONMCP_") and key != "PYTHONPATH"}

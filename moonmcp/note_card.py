@@ -197,4 +197,6 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    from .owner_config import run_configured
+
+    raise SystemExit(run_configured(main))

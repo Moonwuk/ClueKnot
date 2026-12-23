@@ -97,7 +97,13 @@ def snapshot(destination: Path) -> dict:
     return {"pages": len(graph["nodes"]), "references": len(graph["links"])}
 
 
-def main() -> None:
+def main() -> int:
+    from .owner_config import run_configured
+
+    return run_configured(_main)
+
+
+def _main() -> None:
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("destination", type=Path, help="New folder for graph.json")
     args = cli.parse_args()
@@ -108,4 +114,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

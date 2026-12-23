@@ -130,6 +130,12 @@ def main(argv: list[str] | None = None) -> int:
     if hasattr(args, "diagnostic"):
         return args.diagnostic(args)
 
+    from .owner_config import run_configured
+
+    return run_configured(lambda: _run(args))
+
+
+def _run(args: argparse.Namespace) -> int:
     if args.check:
         import json
 

@@ -154,6 +154,12 @@ border-bottom:1px solid #dfe6e2;overflow-wrap:anywhere}}th{{color:#10685f}}p{{co
 
 
 def main() -> int:
+    from .owner_config import run_configured
+
+    return run_configured(_main)
+
+
+def _main() -> int:
     import hashlib
 
     from . import (

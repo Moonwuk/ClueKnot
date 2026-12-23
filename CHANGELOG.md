@@ -7,6 +7,10 @@ Earlier maintenance entries are available in the [changelog archive](changelog/R
 ## [Unreleased]
 
 ### Added
+- One administrator-owned [clueknot.toml](clueknot.toml) for the journal, owner policy,
+  notes, audit and export directories. Create a private draft with `clueknot config-init`
+  or migrate existing preferences with `--from-current`. Check it offline with
+  `clueknot validate-config --file ./clueknot.toml`. Legacy installations keep their settings.
 - Compare package imports against the pull request base. Include alternative
   references for modules without incoming package imports in the CI report.
 - Compare MCP metadata from two trusted checkouts across all five profiles
