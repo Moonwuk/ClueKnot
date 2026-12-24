@@ -23,11 +23,18 @@ const osi = (()=>{
     browser:"M3 4h18v16H3zM3 9h18M6 6.5h1m2 0h1",
     service:"M3 3h18v7H3zM3 14h18v7H3zM7 6.5h1M7 17.5h1",
   };
-  let route=0, layer="L7", anchor="";
+  let route=-1, layer="L7", selectionPending=true;
   const routes=()=>state.osi?.routes||[];
   function reset(){
     osiLayout.clear();
-    route=0; layer="L7"; anchor="";
+    route=-1; layer="L7"; selectionPending=true;
+  }
+  const isEndpoint=edge=>edge.src===selected || edge.dst===selected;
+  // Follow explicit visits, including repeats. Keep a matching layer and
+  // leave manual group or layer changes alone on subsequent redraws.
+  function recordSelected(){
+    const edge=routes()[route];
+    selectionPending=!edge || !(isEndpoint(edge) || edge.notes[layer]?.includes(selected));
   }
   function select(index){
     route=index;
@@ -146,9 +153,9 @@ const osi = (()=>{
       '. Проверьте номера, направление связи и полноту выборки.</p>':"";
     const start='<section class="panel osi">'+graphHeader("Карта взаимодействий")+summary(all,groups)+warning;
     if(!all.length) return start+empty("В выборке нет связей «использует» или «зависит от» между компонентами приложения. Для карты нужны такие связи графа. Уровни описываются в clueknot.toml.")+'</section>';
-    if(anchor!==selected || !all[route]){
-      anchor=selected;
-      const related=e=>e.src===selected||e.dst===selected||Object.values(e.notes).some(ids=>ids.includes(selected));
+    if(selectionPending || !all[route]){
+      selectionPending=false;
+      const related=e=>isEndpoint(e)||Object.values(e.notes).some(ids=>ids.includes(selected));
       const match=all[route]&&related(all[route])?route:all.findIndex(related);
       select(match<0?0:match);
     }
@@ -162,5 +169,5 @@ const osi = (()=>{
       '<div class="osi-info">Источник · '+(state.demo?"Деможурнал":'Граф журнала и раздел dashboard.osi в clueknot.toml')+
       '. Компоненты и заметки открываются в графе. Разделение по уровням условное.</div></section>';
   }
-  return {reset,panel,pick};
+  return {reset,recordSelected,panel,pick};
 })();

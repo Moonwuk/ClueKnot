@@ -22,6 +22,7 @@ function resetGraph(){
 function visit(id){
   if(!nodes.has(id)) return;
   selected=id;
+  osi.recordSelected();
   if(visits[cursor]===id) return;
   visits=visits.slice(0,cursor+1);
   visits.push(id);
@@ -32,6 +33,7 @@ function visit(id){
 function travel(index){
   if(!Number.isInteger(index)||!visits[index]) return;
   selected=visits[index]; cursor=index; offset=0;
+  osi.recordSelected();
   render();
   $(".vertex.root")?.focus({preventScroll:true});
 }
