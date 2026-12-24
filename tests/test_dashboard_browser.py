@@ -62,7 +62,7 @@ def test_local_dashboard(tmp_path, monkeypatch):
             assert page.locator(".osi-edge").count() == 1
             assert page.locator(".osi-row.missing").count() == 7
             assert "Библиотека" in page.inner_text(".osi-path")
-            page.select_option("#osi-group", index=0)
+            _check_osi_reselection(page)
             assert page.locator(".osi-row").count() == 7
             assert page.locator(".osi-row.missing").count() == 2
             assert "HTTP/1.1" in page.inner_text("#osi-detail")
@@ -228,6 +228,29 @@ def test_local_dashboard(tmp_path, monkeypatch):
             chromium.close()
             http.shutdown()
             thread.join(timeout=3)
+
+
+def _check_osi_reselection(page):
+    def open_browser():
+        page.click(".osi-directory summary")
+        page.click('.osi-directory [data-id="E8"]')
+        assert page.locator("#network .root").get_attribute("data-id") == "E8"
+        page.click('[data-do="osi"]')
+
+    open_browser()
+    assert page.locator('.osi-node.on[data-id="E8"]').is_visible()
+    page.click('.osi-row[data-id="L6"]')
+    open_browser()
+    assert "JSON" in page.inner_text("#osi-detail")
+
+    page.select_option("#osi-group", index=1)
+    page.click('.osi-row[data-id="L4"]')
+    assert "Библиотека" in page.inner_text(".osi-path")
+    assert page.locator(".osi-row[aria-pressed=true]").get_attribute("data-id") == "L4"
+
+    open_browser()
+    assert page.locator('.osi-node.on[data-id="E8"]').is_visible()
+    assert "HTTP/1.1" in page.inner_text("#osi-detail")
 
 
 def _check_incomplete_map(page, app):

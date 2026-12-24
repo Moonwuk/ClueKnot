@@ -40,6 +40,8 @@ Earlier maintenance entries are available in the [changelog archive](changelog/R
 - Include the running build identity in server status.
 
 ### Fixed
+- Reopening the same graph record after manually switching OSI groups now
+  returns to a connection for that record when one is available.
 - Read local OWASP excerpts from the directory selected for the document.
   A file with the same name in the default directory no longer supplies its text.
   End the selected section before the next peer or parent heading.
