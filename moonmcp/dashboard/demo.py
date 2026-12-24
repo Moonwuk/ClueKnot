@@ -8,6 +8,7 @@ from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from .. import osi_map
 from .server import Dashboard
 
 
@@ -52,7 +53,17 @@ def example(base: Path) -> Dashboard:
                         json.dumps(content),
                     ),
                 )
-        categories = ("project", "module", "library", "document", "service", "dataset", "team")
+        categories = (
+            "project",
+            "module",
+            "library",
+            "document",
+            "service",
+            "dataset",
+            "team",
+            "browser",
+            "sqlite",
+        )
         for i, category in enumerate(categories, 1):
             db.execute(
                 "INSERT INTO entities VALUES (?,?,'curated',1,?,'',?)",
@@ -62,6 +73,10 @@ def example(base: Path) -> Dashboard:
                 "INSERT INTO memory_revisions VALUES(NULL,'entities',?,1,?,'curated',1,'{}')",
                 (i, dt(i * 35)),
             )
+        db.executemany(
+            "INSERT INTO relations VALUES (?,?,'','',?)",
+            [("browser:8", "service:5", "uses"), ("service:5", "sqlite:9", "depends_on")],
+        )
         for i in range(1, 9):
             db.execute(
                 "INSERT INTO observation_flags VALUES (?,?,?,'')",
@@ -139,4 +154,28 @@ def example(base: Path) -> Dashboard:
     )
     for item in (path, root / "memory.db", root / "runs.db", root / "findings.db"):
         item.chmod(0o600)
-    return Dashboard(root, folder, path, demo=True)
+    annotations = osi_map.parse(
+        [
+            {
+                "from": "E8",
+                "to": "E5",
+                "kind": "network",
+                "layers": {
+                    "L7": "http11",
+                    "L6": "json",
+                    "L5": "integrated",
+                    "L4": "tcp",
+                    "L3": "ip",
+                },
+                "notes": {"L7": ["M1"], "L6": ["M1"], "L4": ["M10"]},
+            },
+            {
+                "from": "E5",
+                "to": "E9",
+                "relation": "depends_on",
+                "kind": "local",
+                "notes": {"local": ["M10"]},
+            },
+        ]
+    )
+    return Dashboard(root, folder, path, demo=True, osi=annotations)

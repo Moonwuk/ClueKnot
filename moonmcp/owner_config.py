@@ -19,7 +19,7 @@ if sys.version_info >= (3, 11):
 else:
     import tomli as tomllib
 
-from . import note_sources, owner_scope
+from . import note_sources, osi_map, owner_scope
 from .persistence import JOURNAL_FILES
 
 # This is a closed list of local preferences, never an arbitrary env bridge.
@@ -57,6 +57,7 @@ class ConfigError(ValueError):
 class Snapshot:
     environment: Mapping[str, str]
     policy: owner_scope.OwnerScope
+    osi: tuple[osi_map.Connection, ...] = ()
 
 
 def _check_path(key: str, value: str) -> None:
@@ -83,7 +84,8 @@ def _parse(raw: bytes) -> Snapshot:
         raise ConfigError("unknown_section")
     for group, table in data.items():
         if not isinstance(table, dict) or any(
-            f"{group}.{key}" not in FIELDS and (group, key) != ("notes", "pins")
+            f"{group}.{key}" not in FIELDS
+            and (group, key) not in (("notes", "pins"), ("dashboard", "osi"))
             for key in table
         ):
             raise ConfigError(group)
@@ -134,7 +136,11 @@ def _parse(raw: bytes) -> Snapshot:
         raise ConfigError("scope") from None
     if policy.status != "loaded":
         raise ConfigError("journal.state_dir")
-    return Snapshot(MappingProxyType(env), policy)
+    try:
+        osi = osi_map.parse(data.get("dashboard", {}).get("osi", []))
+    except ValueError:
+        raise ConfigError("dashboard.osi") from None
+    return Snapshot(MappingProxyType(env), policy, osi)
 
 
 def parse(raw: bytes) -> Snapshot:

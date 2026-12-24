@@ -1,6 +1,7 @@
 "use strict";
 // Per-view labels and navigation. Never persist these or send them to the journal.
 const categoryNames = {
+  browser:"Браузер", sqlite:"SQLite",
   project:"Проект", module:"Модуль", service:"Сервис", document:"Документ",
   technology:"Технология", team:"Команда", component:"Компонент", library:"Библиотека",
   database:"База данных", dataset:"Набор данных", application:"Приложение"
@@ -11,11 +12,12 @@ const predicates = {
   depends_on:"зависит от", contains:"содержит", related_to:"связь"
 };
 const aliases = new Map();
-let visits=[], cursor=-1, contextMode=false, offset=0;
+let visits=[], cursor=-1, graphMode="direct", offset=0;
 const pageSize=6;
 
 function resetGraph(){
-  aliases.clear(); visits=[]; cursor=-1; contextMode=false; offset=0; drag=null;
+  osi.reset();
+  aliases.clear(); visits=[]; cursor=-1; graphMode="direct"; offset=0; drag=null;
 }
 function visit(id){
   if(!nodes.has(id)) return;
@@ -76,12 +78,21 @@ function relatedList(edges){
     '<span class="relation">'+relative(e)+'</span><span class="neighbor-name">'+esc(caption(e.other))+
     '</span><small>'+code(e.other)+'</small></button>').join("");
 }
+function graphArea(large=false){
+  if(graphMode==="osi") return osi.panel();
+  return '<div class="pair'+(large?' large':'')+'">'+graphPanel()+detail()+'</div>';
+}
+function graphHeader(title="Граф знаний"){
+  const modes=[["direct","Связи"],["context","Окружение"],["osi","Карта OSI"]];
+  return '<div class="phead"><h2>'+title+'</h2><div class="mode" role="group" aria-label="Вид графа">'+
+    modes.map(([key,title])=>'<button aria-pressed="'+(graphMode===key)+'" data-do="'+key+'">'+title+'</button>').join("")+'</div>'+
+    (view==="home"?mini("graph","Открыть граф знаний","open"):"")+'</div>';
+}
 function graphPanel(){
+  const contextMode=graphMode==="context";
   const step=(a,name,disabled)=>'<button data-do="'+a+'" class="mini" aria-label="'+name+'" title="'+name+'"'+(disabled?' disabled':'')+'>'+icon("right",16)+'</button>';
   const total=links.get(selected).length;
-  return '<section class="panel graph"><div class="phead"><h2>Граф знаний</h2><div class="mode">'+
-    ["Связи","Окружение"].map((t,i)=>'<button aria-pressed="'+(Boolean(i)===contextMode)+'" data-do="'+(i?"context":"direct")+'">'+t+'</button>').join("")+'</div>'+
-    (view==="home"?mini("graph","Открыть граф знаний","open"):"")+'</div>'+
+  return '<section class="panel graph">'+graphHeader()+
     '<div class="trail">'+step("back","Назад",cursor<=0)+step("forward","Вперёд",cursor>=visits.length-1)+
     '<select aria-label="История переходов" id="trail">'+visits.map((id,i)=>opt(i,(i+1)+". "+label(id),cursor)).join("")+'</select>'+
     '<div class="zoom">'+mini("minus","Отдалить","minus")+mini("center","К центру","center")+mini("plus","Приблизить","plus")+'</div></div>'+
@@ -94,15 +105,15 @@ function graphPanel(){
 
 let width=672, height=346, compact=false;
 const graphSize=new ResizeObserver(([entry])=>{
-  if(entry.target===$("#network") && !contextMode && compact!==(entry.contentRect.width<555)) draw();
+  if(entry.target===$("#network") && graphMode==="direct" && compact!==(entry.contentRect.width<555)) draw();
 });
 function draw(){
   const svg=$("#network");
   if(!svg||!selected) return;
-  compact=!contextMode && svg.clientWidth<555;
+  compact=graphMode==="direct" && svg.clientWidth<555;
   width=compact?360:672; height=compact?432:346;
   graphSize.disconnect();graphSize.observe(svg);
-  if(contextMode) return drawContext();
+  if(graphMode==="context") return drawContext();
   const edges=links.get(selected), visible=edges.slice(offset,offset+pageSize);
   const cx=width/2,cy=compact?47:height/2;
   let pathsSVG='<defs><marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0 L7 3.5 L0 7Z" fill="#41877c"/></marker></defs>';
