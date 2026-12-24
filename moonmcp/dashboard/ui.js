@@ -139,6 +139,7 @@ function render() {
     (nodes.size && ["home","graph","time"].includes(view)?'<button data-do="search" class="search">'+icon("search",16)+'Найти запись<kbd>/</kbd></button>':'')+
     '</div>'+fn[view]();
   graphSize.disconnect();
+  osiLayout.mount();
   if($("#network")) draw();
 }
 function stats() {
@@ -385,6 +386,7 @@ document.addEventListener("click", async e=>{
 document.addEventListener("change",e=>{
   const {id,value}=e.target;
   if(id==="from"||id==="to") return changes();
+  if(id==="osi-group") return osi.pick("osi-group",value);
   if(id==="osi-select") return osi.pick("osi-edge",value);
   if(id==="trail") return travel(Number(value));
   if(id==="item"){ graphMode="direct";visit(value); }

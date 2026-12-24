@@ -1,30 +1,67 @@
 .osi { container-type:inline-size }
 .osi .phead { gap:8px; padding:13px 15px 9px }
 .osi .phead h2 { margin-right:auto }
-.osi-toolbar { display:flex; align-items:center; gap:12px; padding:6px 18px 15px }
+.osi-summary { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:24px; padding:14px 18px; border-block:1px solid var(--border); background:#f9fbfc }
+.osi-total,.osi-count { font-size:12px; color:var(--muted); min-width:0 }
+.osi-total>b { display:block; font-size:13px; color:var(--ink) }
+.osi-quality { padding:2px 0; gap:4px; background:none; border:none; font-size:12px; color:var(--green) }
+.osi-quality:hover { text-decoration:underline }
+.osi-quality.limited { color:#8a5010 }
+.osi-count { display:grid; grid-template-columns:1fr auto; align-items:center; gap:5px }
+.osi-count b { color:var(--ink); margin-left:3px }
+.osi-count progress,.osi-count small { grid-column:1/-1 }
+.osi-count progress { appearance:none; border:none; height:5px; width:100%; min-width:0; background:#e2eaee; border-radius:4px; overflow:hidden }
+.osi-count progress::-webkit-progress-bar { background:#e2eaee }
+.osi-count progress::-webkit-progress-value { background:var(--green) }
+.osi-count progress::-moz-progress-bar { background:var(--green) }
+.osi-directory { font-size:13px; margin:0 18px; border-bottom:1px solid #e8edef }
+.osi-directory summary { color:var(--green); font-weight:600; padding:10px 0; cursor:pointer }
+.osi-directory summary small { display:inline; margin-left:10px; font-weight:400 }
+.osi-directory>div { display:flex; flex-wrap:wrap; gap:8px; align-items:center; padding:5px 0 }
+.osi-directory>div>b { min-width:150px; font-size:12px }
+.osi-directory>div>span { display:flex; flex-wrap:wrap; min-width:0; align-items:center; gap:5px }
+.osi-toolbar { display:flex; align-items:center; gap:10px; padding:12px 18px }
 .osi-toolbar label { margin:0; color:var(--muted); font-weight:500; flex:none }
-#osi-select { min-width:0; padding-block:7px; font-size:13px; text-overflow:ellipsis }
+.osi-toolbar select { min-width:0; padding-block:6px; font-size:13px; text-overflow:ellipsis }
+#osi-group { margin-right:12px }
+#osi-select { flex:1 }
 .osi-path {
-  display:flex; align-items:center; justify-content:center; padding:24px 3%;
+  padding:12px 2%; max-height:380px; overflow:auto;
   background:radial-gradient(#d5e4e6 1px,transparent 1px) #f7fafb; background-size:16px 16px;
   border-block:1px solid var(--border)
 }
-.osi-node { flex:1 1 190px; min-width:0; max-width:245px; min-height:72px; justify-content:flex-start; text-align:left; font-size:15px; padding:10px 15px; border-radius:13px }
+.osi-flow { display:flex; align-items:stretch; justify-content:center }
+.osi-col { display:flex; flex-direction:column; min-width:0 }
+.osi-col.components { flex:1; max-width:225px }
+.osi-col.arrows { width:128px }
+.osi-slot { display:flex; align-items:center; justify-content:center; flex:1 0 78px; position:relative }
+.osi-wires { flex:1 0 23px; max-width:52px; width:0; height:auto; min-width:0; align-self:stretch; overflow:visible }
+.osi-wires path { stroke:#93aab6; fill:none; stroke-width:1.6 }
+.osi-wires path.on { stroke:#009b82; stroke-width:2.3 }
+.osi-col.components:not(:first-child) .osi-slot::before {
+  content:""; position:absolute; left:-9px; top:calc(50% - 5px); width:8px; height:8px;
+  transform:rotate(45deg); border:solid #698897; border-width:2px 2px 0 0
+}
+.osi-node { width:100%; min-width:0; height:60px; justify-content:flex-start; text-align:left; font-size:14px; padding:9px; border-radius:12px }
 .osi-node.on { border-color:#24af97; box-shadow:0 0 0 3px #def3ed }
-.osi-node span { overflow-wrap:anywhere; min-width:0 }
+.osi-node span { min-width:0 }
+.osi-node b,.osi-node small { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 .osi-node small { font:12px monospace; margin-top:3px }
-.osi-node .icon { width:38px; height:38px; padding:9px; color:#306cd6; background:#e9f1ff; border-radius:10px }
-.osi-node:nth-child(3) .icon { color:var(--green); background:#e1f5ee }
-.osi-node:last-child .icon { color:#765ada; background:#eeeafa }
-.osi-edge { --line:#9cb7bf; flex:1 0 142px; max-width:220px; flex-direction:column; gap:4px; background:none; border:none; position:relative; padding:4px 0 }
-.osi-edge::before,.osi-edge::after { content:""; position:absolute; top:19px; right:4px }
-.osi-edge::before { left:3px; border-top:2px solid var(--line) }
-.osi-edge::after { width:8px; height:8px; border:solid var(--line); border-width:2px 2px 0 0; transform:translateY(-4px) rotate(45deg) }
-.osi-edge span { z-index:1; border-radius:24px; padding:6px 11px; font-size:12px; background:#fff; border:1px solid var(--border) }
-.osi-edge small { font-weight:400 }
-.osi-edge[aria-pressed=true],.osi-edge:hover { --line:#009e86 }
-.osi-edge:hover span { border-color:var(--line) }
-.osi-edge[aria-pressed=true] span { background:var(--green); border-color:var(--green); color:#fff }
+.osi-node .icon { width:34px; height:34px; padding:8px; color:#306cd6; background:#e9f1ff; border-radius:10px }
+.osi-node.service .icon,.osi-node.module .icon { color:var(--green); background:#e1f5ee }
+.osi-node.database .icon,.osi-node.sqlite .icon,.osi-node.library .icon { color:#765ada; background:#eeeafa }
+.osi-edge { flex-direction:column; gap:0; width:100%; padding:6px 3px; border-radius:11px; font-size:12px }
+.osi-edge small { font-weight:400; font-size:11px }
+.osi-edge.osi-unknown:not([aria-pressed=true]) { border-style:dashed; border-color:#c4aa7f; color:#895312 }
+.osi-edge[aria-pressed=true] { background:var(--green); border-color:var(--green); color:#fff }
+.osi-edge[aria-pressed=true] small { color:#e6fff7 }
+.osi-fan { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,2fr); gap:12px; align-items:center; max-width:835px; margin:auto }
+.osi-fan+.osi-fan { border-top:1px solid var(--border); padding-top:10px; margin-top:10px }
+.osi-branch { display:grid; align-items:center; grid-template-columns:minmax(125px,1fr) 12px minmax(0,1.5fr); gap:8px }
+.osi-branch::before { content:"→"; grid-column:2; grid-row:1; color:var(--green) }
+.osi-branch .osi-node { grid-column:3; grid-row:1 }
+.osi-branch .osi-edge { grid-column:1; grid-row:1 }
+.osi-branch+.osi-branch { margin-top:7px }
 .osi-grid { display:grid; grid-template-columns:minmax(0,1.8fr) minmax(245px,1fr) }
 .osi-list { padding:15px 12px }
 .osi-list h3 { margin:0 8px 8px; font-size:16px }
@@ -53,19 +90,28 @@
   #osi-detail { border:0; border-top:1px solid var(--border); padding:16px }
   .osi-node { font-size:13px; padding:7px; gap:6px }
   .osi-node .icon { width:29px; height:29px; padding:6px }
-  .osi-edge { flex-basis:130px }
+  .osi-summary { grid-template-columns:1fr 1fr; gap:13px 22px }
+  .osi-count b { white-space:nowrap }
 }
 @container (max-width:680px) {
-  .osi-toolbar { flex-direction:column; align-items:stretch; gap:5px; padding:5px 12px 10px }
-  .osi-path { flex-direction:column; padding:15px }
-  .osi-node,.osi-edge { flex:auto; width:100%; max-width:330px; min-height:42px }
-  .osi-node span { flex:1; display:flex; align-items:center; justify-content:space-between; gap:10px }
-  .osi-edge { flex-direction:row; min-height:51px; gap:10px; padding:0 4px 0 44px; justify-content:start }
-  .osi-edge span { padding:3px 8px }
-  .osi-edge::before { left:21px; top:3px; bottom:4px; border:0; border-left:2px solid var(--line) }
-  .osi-edge::after { left:17px; top:auto; bottom:5px; transform:rotate(135deg) }
+  .osi-toolbar { display:grid; grid-template-columns:auto minmax(0,1fr); gap:6px 10px; padding:9px 12px }
+  .osi-toolbar select { width:100% }
+  .osi-path { padding:12px }
+  .osi-fan { grid-template-columns:100%; gap:7px }
+  .osi-branch { gap:5px; margin-left:14px }
+  .osi-edge { width:100%; padding:5px 2px }
+  .osi-node { height:47px }
+  .osi-fan>.osi-node span { display:flex; align-items:center; justify-content:space-between; flex:1; gap:8px }
+  .osi-fan>.osi-node small { flex-shrink:0; max-width:45% }
+  .osi-directory { margin:0 12px }
+  .osi-directory summary small { margin-left:4px }
 }
 @container (max-width:490px) {
+  .osi-summary { padding:10px 12px; gap:12px }
+  .osi-count { display:flex; align-items:flex-start; flex-direction:column; gap:3px }
+  .osi-count b { margin:auto 0 0 }
+  .osi-quality { text-align:left }
+  .osi-branch { margin-left:0; grid-template-columns: minmax(0,1fr) 12px minmax(0,1.1fr) }
   .osi .phead { padding-inline:10px }
   .osi-list { padding:10px 6px }
   .osi-row { padding:6px; gap:1px 9px; grid-template-columns:34px 1fr auto }
