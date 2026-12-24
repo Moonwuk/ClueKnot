@@ -45,6 +45,24 @@ def test_local_dashboard(tmp_path, monkeypatch):
             page.wait_for_selector("#network .root")
             assert "M-001" in page.inner_text(".details")
             page.click('[data-do="osi"]')
+            assert page.locator("#osi-group option").count() == 2
+            assert page.locator(".osi-flow .osi-node").count() == 5
+            assert page.locator(".osi-flow .osi-edge").count() == 4
+            assert page.locator(".osi-wires path").count() == 8
+            assert page.locator(".osi-count b").all_text_contents() == [
+                "2 из 5",
+                "5 из 7",
+                "2 из 5",
+            ]
+            page.click(".osi-directory summary")
+            assert page.locator(".osi-directory .entry").count() == 8
+            assert "Без связей на карте · 1" in page.inner_text(".osi-directory")
+            page.click(".osi-directory summary")
+            page.select_option("#osi-group", index=1)
+            assert page.locator(".osi-edge").count() == 1
+            assert page.locator(".osi-row.missing").count() == 7
+            assert "Библиотека" in page.inner_text(".osi-path")
+            page.select_option("#osi-group", index=0)
             assert page.locator(".osi-row").count() == 7
             assert page.locator(".osi-row.missing").count() == 2
             assert "HTTP/1.1" in page.inner_text("#osi-detail")
@@ -186,6 +204,11 @@ def test_local_dashboard(tmp_path, monkeypatch):
             page.click('[data-do="prev-set"]')
             assert page.locator(".mobile-edge").count() == 6
             page.click('[data-do="osi"]')
+            page.wait_for_selector(".osi-rows")
+            assert page.locator(".osi-rows .osi-edge:visible").count() == 4
+            page.click('.osi-edge[data-id="1"]')
+            assert page.locator(".osi-row.na").count() == 7
+            page.select_option("#osi-select", "0")
             page.click('.osi-row[data-id="L4"]')
             assert "TCP" in page.inner_text("#osi-detail")
             assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
@@ -193,6 +216,10 @@ def test_local_dashboard(tmp_path, monkeypatch):
             assert "SQLite" in page.inner_text(".details")
             page.click('[data-do="osi"]')
             assert page.input_value("#osi-select") == "1"
+            page.set_viewport_size({"width": 1350, "height": 900})
+            page.wait_for_selector(".osi-flow")
+            assert page.locator(".osi-edge[aria-pressed=true]").get_attribute("data-id") == "1"
+            _check_incomplete_map(page, app)
             page.click('[data-do="logout"]')
             assert not page.inner_text("#work")
             assert page.evaluate("localStorage.length+sessionStorage.length") == 0
@@ -201,3 +228,36 @@ def test_local_dashboard(tmp_path, monkeypatch):
             chromium.close()
             http.shutdown()
             thread.join(timeout=3)
+
+
+def _check_incomplete_map(page, app):
+    # A cycle, two predicates on the same pair and a missing endpoint.
+    app.osi = ()
+    with closing(sqlite3.connect(app.root / "memory.db")) as db, db:
+        db.executemany(
+            "INSERT INTO relations VALUES (?,?,'','',?)",
+            [
+                ("service:5", "browser:8", "depends_on"),
+                ("service:5", "sqlite:9", "uses"),
+                ("service:5", "missing", "uses"),
+            ],
+        )
+    page.click('[data-do="refresh"]')
+    page.wait_for_selector("#network")
+    page.click('[data-do="osi"]')
+    assert "Частично" in page.inner_text(".osi-quality")
+    assert page.locator(".osi-rows .osi-edge").count() == 6
+    assert page.locator(".osi-count b").all_text_contents() == ["0 из 7", "—", "0 из 7"]
+    assert page.locator(".osi-count progress").count() == 2
+    assert page.locator(".osi-row.missing").count() == 7
+    page.click(".osi-quality")
+    assert page.locator(".segments").is_visible()
+    with closing(sqlite3.connect(app.root / "memory.db")) as db, db:
+        db.execute("DELETE FROM relations WHERE rel IN ('uses','depends_on')")
+    page.click('nav [data-do="graph"]')
+    page.click('[data-do="refresh"]')
+    page.wait_for_selector("#network")
+    page.click('[data-do="osi"]')
+    assert "В выборке нет связей" in page.inner_text(".osi")
+    assert "Без связей на карте · 8" in page.inner_text(".osi-directory")
+    assert page.locator(".osi-count progress").count() == 0

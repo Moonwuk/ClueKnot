@@ -19,6 +19,7 @@ from . import ledger, storage
 ASSETS = {
     "/": ("index.html", "text/html"),
     "/ui.css": ("ui.css", "text/css"),
+    "/osi-layout.js": ("osi-layout.js", "text/javascript"),
     "/osi.js": ("osi.js", "text/javascript"),
     "/osi.css": ("osi.css", "text/css"),
     "/graph.js": ("graph.js", "text/javascript"),

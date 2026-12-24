@@ -26,6 +26,7 @@ const osi = (()=>{
   let route=0, layer="L7", anchor="";
   const routes=()=>state.osi?.routes||[];
   function reset(){
+    osiLayout.clear();
     route=0; layer="L7"; anchor="";
   }
   function select(index){
@@ -36,11 +37,11 @@ const osi = (()=>{
   }
   function pick(action,id){
     let target;
-    if(action==="osi-edge"){
+    if(action==="osi-edge" || action==="osi-group"){
       const index=Number(id);
       if(!Number.isInteger(index)||!routes()[index]) return;
       select(index);
-      target="#osi-select";
+      target=action==="osi-group"?"#osi-group":"#osi-select";
     }else{
       if(!Object.hasOwn(levels,id)) return;
       layer=id;
@@ -54,24 +55,61 @@ const osi = (()=>{
   function component(id,active){
     const type=nodes.get(id).category;
     const glyph=type==="database"||type==="sqlite"?paths.database:symbols[type]||paths.E;
-    return '<button class="osi-node'+(active?' on':'')+'" data-do="choose" data-id="'+id+
+    return '<button class="osi-node '+type+(active?' on':'')+'" data-do="choose" data-id="'+id+
       '" title="Открыть в графе · '+esc(label(id))+'"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="'+glyph+'"/></svg>'+
       '<span><b>'+esc(caption(id))+'</b><small>'+code(id)+'</small></span></button>';
   }
-  function diagram(all,edge){
-    // Show one connected excerpt. Other branches are always available via the selector.
-    const before=all.findIndex(e=>e.dst===edge.src && e.src!==edge.dst);
-    const after=all.findIndex(e=>e.src===edge.dst && e.dst!==edge.src);
-    const indices=before>=0?[before,route]:after>=0?[route,after]:[route];
-    const parts=indices.map(i=>{
+  function diagram(group,all,edge){
+    const node=id=>component(id,id===edge.src||id===edge.dst);
+    const arrow=i=>{
       const e=all[i];
-      return component(e.src,e.src===edge.src||e.src===edge.dst)+
-        '<button class="osi-edge" data-do="osi-edge" data-id="'+i+'" aria-pressed="'+(i===route)+
-        '" aria-label="'+esc(linkDescription({from:e.src,to:e.dst,verb:e.verb}))+'">'+
-        '<span>'+kinds[e.kind]+'</span><small>'+predicates[e.verb]+'</small></button>';
-    });
-    const tail=all[indices.at(-1)].dst;
-    return '<div class="osi-path">'+parts.join("")+component(tail,tail===edge.dst)+'</div>';
+      const text=linkDescription({from:e.src,to:e.dst,verb:e.verb})+" · "+kinds[e.kind];
+      return '<button class="osi-edge osi-'+e.kind+'" data-do="osi-edge" data-id="'+i+'" aria-pressed="'+(i===route)+
+        '" aria-label="'+esc(text)+'" title="'+esc(text)+'"><span>'+kinds[e.kind]+'</span><small>'+predicates[e.verb]+'</small></button>';
+    };
+    return osiLayout.diagram(group,all,route,node,arrow);
+  }
+  function summary(all,groups){
+    const {known,layers,possible,noted}=osiLayout.completeness(all);
+    const metric=(title,count,total,hint)=>'<div class="osi-count">'+
+      '<span>'+title+'</span><b>'+(total?count+' из '+total:'—')+'</b>'+
+      (total?'<progress aria-label="'+title+'" max="'+total+'" value="'+count+'"></progress>':'<small>'+hint+'</small>')+'</div>';
+    const coverage=journal.coverage;
+    const complete=coverage==="complete";
+    const status='<button class="osi-quality '+(complete?'':'limited')+'" data-do="quality">'+icon("quality",16)+
+      'Журнал · '+words[coverage]+icon("right",14)+'</button>';
+    const ids=state.osi.components, linked=new Set(groups.flatMap(g=>g.ids));
+    const types=new Map();
+    for(const id of ids){
+      const type=nodes.get(id).category;
+      if(!types.has(type)) types.set(type,[]);
+      types.get(type).push(id);
+    }
+    const categoryList=[...types].map(([type,items])=>
+      '<div><b>'+categoryNames[type]+' · '+items.length+'</b>'+
+      items.map(id=>'<span>'+entryButton(id)+(linked.has(id)?'':'<small>Без связей на карте</small>')+'</span>').join("")+'</div>').join("");
+    const directory=ids.length?'<details class="osi-directory"><summary>Компоненты по типам · '+ids.length+
+      ' <small>Без связей на карте · '+(ids.length-linked.size)+'</small></summary>'+categoryList+'</details>':"";
+    return '<div class="osi-summary"><div class="osi-total"><b>Вся выборка</b>'+status+'</div>'+
+      metric("Указан тип связи",known,all.length,"Нет связей в выборке")+
+      metric("Уровни сетевых связей",layers,possible,"Нет связей с типом «По сети»")+
+      metric("Связи с заметками",noted,all.length,"Нет связей в выборке")+'</div>'+
+      (complete?'':'<p class="osi-warning">Журнал прочитан не полностью. Карта и счётчики учитывают только доступные записи.</p>')+
+      directory;
+  }
+  function toolbar(groups,all,group){
+    const plural=new Intl.PluralRules("ru"), units={one:"узел",few:"узла",many:"узлов"};
+    const groupOptions=groups.map((g,i)=>{
+      const count=g.ids.length;
+      return opt(g.indices[0],"Группа "+(i+1)+" · "+count+" "+units[plural.select(count)],group.indices[0]);
+    }).join("");
+    const options=group.indices.map(i=>{
+      const e=all[i];
+      return opt(i,label(e.src)+" → "+label(e.dst)+" · "+predicates[e.verb],route);
+    }).join("");
+    return '<div class="osi-toolbar">'+
+      (groups.length>1?'<label for="osi-group">Группы · '+groups.length+'</label><select id="osi-group">'+groupOptions+'</select>':'')+
+      '<label for="osi-select">Связи · '+group.indices.length+'</label><select id="osi-select">'+options+'</select></div>';
   }
   function layerRow(edge,key){
     const local=edge.kind==="local", choice=edge.layers[key];
@@ -102,11 +140,11 @@ const osi = (()=>{
         others.map(k=>'<button data-do="osi-level" data-id="'+k+'">'+k+' →</button>').join("")+'</div>':"")+'</aside>';
   }
   function panel(){
-    const all=routes();
+    const all=routes(), groups=osiLayout.groups(all);
     const skipped=state.osi?.skipped||0;
     const warning=skipped?'<p class="osi-warning">Пропущено привязок из настроек · '+skipped+
       '. Проверьте номера, направление связи и полноту выборки.</p>':"";
-    const start='<section class="panel osi">'+graphHeader("Карта взаимодействий")+warning;
+    const start='<section class="panel osi">'+graphHeader("Карта взаимодействий")+summary(all,groups)+warning;
     if(!all.length) return start+empty("В выборке нет связей «использует» или «зависит от» между компонентами приложения. Для карты нужны такие связи графа. Уровни описываются в clueknot.toml.")+'</section>';
     if(anchor!==selected || !all[route]){
       anchor=selected;
@@ -115,9 +153,10 @@ const osi = (()=>{
       select(match<0?0:match);
     }
     const edge=all[route];
-    const options=all.map((e,i)=>opt(i,label(e.src)+" → "+label(e.dst)+" · "+predicates[e.verb],route)).join("");
-    return start+'<div class="osi-toolbar"><label for="osi-select">Связи компонентов · '+all.length+'</label>'+
-      '<select id="osi-select">'+options+'</select></div>'+diagram(all,edge)+
+    const group=groups.find(g=>g.indices.includes(route));
+    const isolated=state.osi.components.includes(selected)&&!groups.some(g=>g.ids.includes(selected));
+    return start+(isolated?'<p class="osi-warning">'+code(selected)+' без связей на карте. Ниже показана выбранная группа.</p>':'')+
+      toolbar(groups,all,group)+diagram(group,all,edge)+
       '<div class="osi-grid"><div class="osi-list"><h3>Уровни OSI</h3>'+
       Object.keys(levels).map(k=>layerRow(edge,k)).join("")+'</div>'+details(edge)+'</div>'+
       '<div class="osi-info">Источник · '+(state.demo?"Деможурнал":'Граф журнала и раздел dashboard.osi в clueknot.toml')+

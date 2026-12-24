@@ -124,4 +124,8 @@ def project(journal: dict, entries: tuple[Connection, ...]) -> dict:
         )
     for a, b, verb in visible:
         routes.append(dict(src=a, dst=b, verb=verb, kind="unknown", layers={}, notes={}))
-    return {"routes": routes, "skipped": skipped}
+    return {
+        "routes": routes,
+        "skipped": skipped,
+        "components": sorted(components, key=lambda x: int(x[1:])),
+    }

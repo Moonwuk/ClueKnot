@@ -71,7 +71,7 @@ def test_snapshot_is_bounded_and_reports_gaps(tmp_path):
         "decisions",
         "marked",
     }
-    assert len(data["nodes"]) == 35 and len(data["edges"]) == 37
+    assert len(data["nodes"]) == 38 and len(data["edges"]) == 40
     assert ["R1", "M1", "copies"] in data["edges"] and ["B1", "M1", "tags"] in data["edges"]
     assert sum(e["kind"] == "decisions" and e["node"] == "R1" for e in data["events"]) == 2
     with closing(sqlite3.connect(app.root / "memory.db")) as db, db:
@@ -224,7 +224,15 @@ def test_http_roles_and_local_origin(tmp_path):
                 return json.loads(r.read())
 
         try:
-            for path in ("/", "/ui.css", "/ui.js", "/graph.js", "/osi.js", "/osi.css"):
+            for path in (
+                "/",
+                "/ui.css",
+                "/ui.js",
+                "/graph.js",
+                "/osi-layout.js",
+                "/osi.js",
+                "/osi.css",
+            ):
                 with closing(HTTPConnection("127.0.0.1", http.server_port, timeout=5)) as c:
                     c.request("GET", path)
                     response = c.getresponse()
@@ -284,7 +292,8 @@ def test_owner_config_and_demo_isolation(tmp_path, monkeypatch):
 
     def inspect(instance, port):
         assert port == 0
-        first, second = instance.view("reader")["osi"]["routes"]
+        first, second, *rest = instance.view("reader")["osi"]["routes"]
+        assert len(rest) == 3 and all(edge["kind"] == "unknown" for edge in rest)
         assert first["notes"]["L7"] == ["M1"]
         if instance.demo:
             assert first["layers"]["L7"] == "http11" and second["kind"] == "local"
@@ -425,7 +434,7 @@ def test_osi_projection_uses_only_visible_directed_links_and_adjacent_notes(tmp_
     info = osi_map.project(journal, osi_map.parse(rows))
     assert info["skipped"] == 5
     assert "999" not in json.dumps(info)
-    annotated, other = info["routes"]
+    annotated, *others = info["routes"]
     assert annotated == dict(
         src="E8",
         dst="E5",
@@ -434,8 +443,13 @@ def test_osi_projection_uses_only_visible_directed_links_and_adjacent_notes(tmp_
         layers={"L7": "http"},
         notes={"L7": ["M1"]},
     )
-    assert other["kind"] == "unknown" and not other["layers"]
-    assert osi_map.project({**journal, "edges": []}, app.osi) == {"routes": [], "skipped": 2}
+    assert len(others) == 4 and all(e["kind"] == "unknown" and not e["layers"] for e in others)
+    assert info["components"] == ["E2", "E3", "E5", "E8", "E9", "E10", "E11", "E12"]
+    assert osi_map.project({**journal, "edges": []}, app.osi) == {
+        "routes": [],
+        "skipped": 2,
+        "components": info["components"],
+    }
 
 
 @pytest.mark.parametrize(

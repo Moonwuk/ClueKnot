@@ -63,6 +63,9 @@ def example(base: Path) -> Dashboard:
             "team",
             "browser",
             "sqlite",
+            "database",
+            "application",
+            "component",
         )
         for i, category in enumerate(categories, 1):
             db.execute(
@@ -75,7 +78,13 @@ def example(base: Path) -> Dashboard:
             )
         db.executemany(
             "INSERT INTO relations VALUES (?,?,'','',?)",
-            [("browser:8", "service:5", "uses"), ("service:5", "sqlite:9", "depends_on")],
+            [
+                ("browser:8", "service:5", "uses"),
+                ("service:5", "sqlite:9", "depends_on"),
+                ("application:11", "service:5", "uses"),
+                ("service:5", "database:10", "uses"),
+                ("module:2", "library:3", "depends_on"),
+            ],
         )
         for i in range(1, 9):
             db.execute(

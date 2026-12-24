@@ -7,6 +7,9 @@ Earlier maintenance entries are available in the [changelog archive](changelog/R
 ## [Unreleased]
 
 ### Added
+- The dashboard OSI map automatically groups existing component links and lays
+  out their branches. Browse components by type and check metadata completeness
+  separately from journal read status, including partial and empty views.
 - [OSI map](docs/DASHBOARD.md#карта-osi) in the dashboard knowledge graph.
   Explore documented interactions, switch between layers and open shared notes.
   Optional owner annotations distinguish unknown layers from local calls.
