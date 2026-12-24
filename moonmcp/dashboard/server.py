@@ -18,6 +18,7 @@ from . import ledger, storage
 ASSETS = {
     "/": ("index.html", "text/html"),
     "/ui.css": ("ui.css", "text/css"),
+    "/graph.js": ("graph.js", "text/javascript"),
     "/ui.js": ("ui.js", "text/javascript"),
 }
 CSP = (

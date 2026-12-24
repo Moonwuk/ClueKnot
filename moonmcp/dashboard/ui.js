@@ -13,6 +13,7 @@ const paths = {
   refresh: "M20 9a9 9 0 0 0-16-2M20 4v5h-5M4 15a9 9 0 0 0 16 2M4 20v-5h5",
   open: "M8 4h12v12M20 4 4 20",
   right: "m9 6 6 6-6 6", plus: "M12 4v16M4 12h16", minus: "M4 12h16",
+  edit:"M4 20l5-1L21 7l-4-4L5 15zM14 6l4 4",
   center: "M12 17a5 5 0 1 0 0-10 5 5 0 1 0 0 10M12 2v3m0 14v3M2 12h3m14 0h3",
   stack: "M2 8l10-5 10 5-10 5zM2 12l10 5 10-5M2 16l10 5 10-5",
   M: "M6 3h8l5 5v13H5V3h1m8 0v6h5M9 13h6m-6 4h4",
@@ -45,16 +46,16 @@ const fieldNames = {title:"Заголовок", body:"Текст", tags:"Мет�
 const num = n => new Intl.NumberFormat("ru-RU").format(n);
 const date = v => v ? v.slice(8,10)+"."+v.slice(5,7)+"."+v.slice(0,4)+" "+v.slice(11,19) : "Без даты";
 const code = id => id[0]+"-"+id.slice(1).padStart(3,"0");
-const label = id => kinds[id[0]]+" "+code(id);
+const label = id => caption(id)+" · "+code(id);
 const esc = v => String(v).replace(/[&<>"']/g, a => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[a]));
 const tag = state => '<span class="tag '+state+'">'+words[state]+'</span>';
 const empty = text => '<div class="empty">'+text+'</div>';
 const opt = (v,text,cur) => '<option value="'+esc(v)+'"'+(String(v)===String(cur)?' selected':'')+'>'+esc(text)+'</option>';
 const btn = (act,text,ic="",css="soft") => '<button data-do="'+act+'" class="'+css+'">'+(ic?icon(ic,16):"")+text+'</button>';
 const mini = (act,title,ic) => '<button title="'+title+'" aria-label="'+title+'" data-do="'+act+'" class="mini">'+icon(ic,17)+'</button>';
-const jump = (id,act="node") => '<button class="jump '+id[0]+'" data-do="'+act+'" data-id="'+id+'">'+icon(id[0],15)+code(id)+'</button>';
+const jump = (id,act="node") => '<button title="'+esc(label(id))+'" aria-label="'+esc(label(id))+'" class="jump '+id[0]+'" data-do="'+act+'" data-id="'+id+'">'+icon(id[0],15)+code(id)+'</button>';
 
-let key="", state=null, journal={}, selected="", view="home", options=[], focus="", rows=40, type="", scale=1;
+let key="", state=null, journal={}, selected="", view="home", options=[], rows=40, type="", scale=1;
 let nodes=new Map(), links=new Map(), generation=0, busy=false, period=14, timelineNode="";
 function notice(text="") {
   $("#notice").textContent=text;
@@ -62,7 +63,7 @@ function notice(text="") {
 }
 function logout(message="") {
   generation++;
-  key=""; state=null; journal={}; nodes.clear(); links.clear(); selected=focus=type=timelineNode=""; view="home";
+  key=""; state=null; journal={}; nodes.clear(); links.clear(); resetGraph(); graphSize.disconnect(); selected=type=timelineNode=""; view="home";
   $("#modal").close(); $("#modal").replaceChildren();
   $("#rail").replaceChildren(); $("#top").replaceChildren(); $("#work").replaceChildren();
   $("#gate").hidden=false; $("#shell").hidden=true; notice();
@@ -87,11 +88,14 @@ async function load() {
   state=fresh; journal=state.journal||{};
   nodes=new Map((journal.nodes||[]).map(n=>[n.id,n]));
   links=new Map([...nodes.keys()].map(id=>[id,[]]));
-  for(const [a,b,t] of journal.edges||[]) {
-    links.get(a).push([b,t]); links.get(b).push([a,t]);
+  resetGraph();
+  for(const [index,[from,to,source]] of (journal.edges||[]).entries()){
+    const verb=journal.edge_labels?.[index]||source;
+    links.get(from).push({from,to,verb,other:to});
+    if(from!==to) links.get(to).push({from,to,verb,other:from});
   }
-  if(!nodes.has(focus)) focus=[...nodes.keys()].sort((a,b)=>links.get(b).length-links.get(a).length)[0]||"";
-  if(!nodes.has(selected)) selected=focus;
+  if(!nodes.has(selected)) selected=[...nodes.keys()].sort((a,b)=>links.get(b).length-links.get(a).length)[0]||"";
+  visit(selected);
   if(!nodes.has(timelineNode)) timelineNode="";
   options=state.role==="owner"?Object.keys(tabs):state.role==="billing"?["tokens"]:
     state.role==="summary"?["home","quality"]:["home","graph","time","diff","quality"];
@@ -134,6 +138,7 @@ function render() {
   $("#work").innerHTML='<div class="heading"><h1>'+(view==="home"?"Обзор журнала":tabs[view])+'</h1>'+
     (nodes.size && ["home","graph","time"].includes(view)?'<button data-do="search" class="search">'+icon("search",16)+'Найти запись<kbd>/</kbd></button>':'')+
     '</div>'+fn[view]();
+  graphSize.disconnect();
   if($("#network")) draw();
 }
 function stats() {
@@ -151,18 +156,11 @@ function graphPage(){
   if(!nodes.size) return unavailable();
   return '<div class="pair large">'+graphPanel()+detail()+'</div><div class="panel">'+
     '<div class="phead"><h2>Записи графа</h2><span>'+nodes.size+'</span></div><div class="chips all">'+
-    [...nodes.keys()].slice(0,rows).map(id=>jump(id,"choose")).join("")+'</div>'+
+    [...nodes.keys()].slice(0,rows).map(id=>entryButton(id)).join("")+'</div>'+
     (rows<nodes.size?btn("more","Показать ещё"):"")+'</div>';
 }
 function unavailable() {
   return empty(journal.coverage==="empty"?"В журнале пока нет записей.":"Журнал недоступен. Проверьте путь, права и состояние файлов SQLite.");
-}
-function graphPanel(){
-  return '<section class="panel graph"><div class="phead"><h2>Граф знаний</h2>'+
-    (view==="home"?mini("graph","Открыть граф знаний","open"):'<span id="shown"></span>')+'</div>'+
-    '<div class="canvas"><svg id="network" viewBox="0 0 672 346" aria-label="Связи выбранной записи"></svg>'+
-    '<div class="zoom">'+mini("plus","Приблизить","plus")+mini("minus","Отдалить","minus")+mini("center","К центру","center")+'</div></div>'+
-    '<div class="legend">'+Object.entries(kinds).map(([k,v])=>'<span class="'+k+'"><i></i>'+v+'</span>').join("")+'</div></section>';
 }
 function detail() {
   const n=nodes.get(selected);
@@ -171,74 +169,15 @@ function detail() {
   const changed=journal.events.filter(e=>e.node===n.id);
   return '<section class="panel details"><div class="phead"><h2>Карточка записи</h2>'+
     '<button data-do="quality" class="coverage '+journal.coverage+'">'+icon("quality",15)+words[journal.coverage]+'</button></div>'+
-    '<div class="info"><div class="item '+n.id[0]+'"><span class="badge">'+icon(n.id[0],22)+'</span><div><h3>'+label(n.id)+'</h3>'+
-    '<span class="sub">'+date(n.at)+' UTC</span></div></div><div class="kv"><span>Статус</span>'+tag(n.state)+'</div>'+
+    '<div class="info"><div class="item '+n.id[0]+'"><span class="badge">'+icon(n.id[0],22)+'</span><div><h3>'+esc(label(n.id))+'</h3>'+
+    '<span class="sub">'+date(n.at)+(n.at?' UTC':'')+'</span></div>'+mini("rename","Подпись во вкладке","edit")+'</div><div class="kv"><span>Статус</span>'+tag(n.state)+'</div>'+
     '<div class="kv"><span>Источник</span><b>'+sources[n.origin]+'</b></div>'+
     '<div class="kv"><span>Версия в журнале</span><b>'+(n.current?"v"+n.current:"—")+'</b></div>'+
     '<div class="kv"><span>События</span><b>'+changed.length+'</b></div>'+
-    '<div class="related"><h4>Прямые связи · '+related.length+'</h4><div class="chips">'+
-    (related.length?related.map(([id,t])=>'<span title="'+sources[t]+'">'+jump(id)+'</span>').join(""):'<span class="sub">Нет связей в выборке</span>')+'</div></div></div>'+
+    '<div class="related"><h4>Прямые связи · '+related.length+'</h4><div class="neighbors">'+
+    relatedList(related)+'</div></div></div>'+
     '<div class="actions">'+btn("record-time","История","time")+(versions.length>1 || changed.filter(e=>e.kind==="decisions").length>1 ?btn("record-diff","Сравнить","diff"):"")+'</div></section>';
 }
-
-// A bounded two-hop view. Keep the centre selected and expose every neighbour via the card.
-function draw(){
-  const svg=$("#network"); if(!svg || !focus) return;
-  const direct=[...new Set(links.get(focus).map(e=>e[0]))].filter(id=>id!==focus).slice(0,8);
-  const pts=new Map([[focus,[333,166]]]);
-  const polar=(angle,rx,ry)=>[331+rx*Math.cos(angle),165+ry*Math.sin(angle)];
-  direct.forEach((id,i)=>pts.set(id,polar((i+.32)*Math.PI*2/direct.length,153,87)));
-  const others=new Map();
-  direct.forEach((id,i)=>links.get(id).forEach(([other])=>{
-    if(!pts.has(other)&&!others.has(other)) others.set(other,i);
-  }));
-  const places=[...Array(15)].map((_,i)=>polar((i+.25)*2*Math.PI/15,272,139));
-  for(const [id,index] of others){
-    if(!places.length) break;
-    const [x,y]=pts.get(direct[index]);
-    const dist=([a,b])=>Math.hypot(a-x,b-y);
-    places.sort((a,b)=>dist(a)-dist(b));
-    pts.set(id,places.shift());
-  }
-  let g="";
-  for(const [a,b,t] of journal.edges){
-    if(!pts.has(a)||!pts.has(b)) continue;
-    const [x,y]=pts.get(a),[u,v]=pts.get(b);
-    g+='<path d="M'+x+' '+y+' Q'+((x+u)/2+(y-v)*.09)+' '+((y+v)/2-(x-u)*.09)+' '+u+' '+v+
-      '" class="wire '+(a===selected||b===selected?"active":"")+'"><title>'+sources[t]+'</title></path>';
-  }
-  for(const [id,[x,y]] of pts){
-    const c=id===focus, r=c?26:direct.includes(id)?18:14;
-    g+='<g data-do="node" data-id="'+id+'" class="vertex '+id[0]+(c?" root":"")+'" tabindex="0" role="button" aria-label="'+label(id)+'" transform="translate('+x+' '+y+')">'+
-      '<title>'+label(id)+'</title>'+(c?'<circle class="halo" r="34"/>':'')+
-      '<circle class="dot" r="'+r+'"/><svg x="-10" y="-10" width="20" height="20" viewBox="0 0 24 24"><path class="symbol" d="'+paths[id[0]]+'"/></svg>'+
-      '<text y="'+(r+15)+'" text-anchor="middle">'+code(id)+'</text></g>';
-  }
-  svg.innerHTML=g;
-  if($("#shown")) $("#shown").textContent="Показано "+pts.size+" из "+nodes.size;
-  zoom(0);
-}
-let dx=0,dy=0,drag=null;
-function zoom(step){
-  if(!step) {scale=1; dx=dy=0;}
-  scale=Math.max(.65,Math.min(3,scale+step));
-  canvasBox();
-}
-function canvasBox(){
-  const w=672/scale,h=346/scale;
-  $("#network").setAttribute("viewBox",[336-w/2+dx,173-h/2+dy,w,h].join(" "));
-}
-document.addEventListener("pointerdown",e=>{
-  if(e.target.closest("#network") && !e.target.closest(".vertex")){
-    drag=[e.clientX,e.clientY,dx,dy]; $("#network").setPointerCapture(e.pointerId);
-  }
-});
-document.addEventListener("pointermove",e=>{
-  if(!drag||!$("#network")) return;
-  const s=$("#network").getScreenCTM().a;
-  dx=drag[2]+(drag[0]-e.clientX)/s; dy=drag[3]+(drag[1]-e.clientY)/s; canvasBox();
-});
-for(const event of ["pointerup","pointercancel"]) document.addEventListener(event,()=>drag=null);
 
 function timeline(limit){
   const events=(journal.events||[]).filter(e=>(!type||type===e.kind)&&(!timelineNode||timelineNode===e.node));
@@ -258,7 +197,7 @@ function historyPage(){
   if(!nodes.size) return unavailable();
   const events=journal.events.filter(e=>e.node===timelineNode).reverse()
     .sort((a,b)=>Number(!a.at)-Number(!b.at)||(a.at===b.at?Number(b.kind==="created")-Number(a.kind==="created"):0));
-  return (timelineNode?'<section class="panel origin"><div class="phead"><h2>История · '+label(timelineNode)+'</h2>'+jump(timelineNode,"choose")+
+  return (timelineNode?'<section class="panel origin"><div class="phead"><h2>История · '+esc(label(timelineNode))+'</h2>'+jump(timelineNode,"choose")+
     '</div><div class="flow">'+events.map(e=>'<div class="step '+e.node[0]+'"><b>'+words[e.kind]+(e.n?' v'+e.n:"")+'</b><small>'+date(e.at)+'</small>'+
       (e.kind==="created"?'<small>'+sources[nodes.get(e.node).origin]+'</small>':"")+(e.state?tag(e.state):"")+'</div>').join("")+'</div></section>':"")+timeline(rows);
 }
@@ -273,11 +212,11 @@ function compare(){
   if(!candidates.length) return empty("Для сравнения нужны две версии записи или два решения по одной записи.");
   if(!candidates.includes(selected)) selected=candidates[0];
   const list=versions(selected);
-  focus=selected;
+  visit(selected);
   const title=selected[0]==="R"?"Решение":"Версия";
   const selector=(id,cur)=>'<select aria-label="'+id+'" id="'+id+'">'+list.map(x=>opt(x.n,title+" "+x.n+" · "+date(x.at),cur)).join("")+'</select>';
   const content='<section class="panel pad"><h2>Изменения одной записи</h2><p>Показаны факты изменения полей. Содержимое записей остаётся в журнале.</p>'+
-    '<div class="filters"><select id="item" aria-label="Запись">'+candidates.map(k=>opt(k,label(k),selected)).join("")+'</select>'+
+    '<div class="filters">'+entryButton(selected)+'<select id="item" aria-label="Запись">'+candidates.map(k=>opt(k,label(k),selected)).join("")+'</select>'+
     selector("from",list.at(-2).n)+icon("right")+selector("to",list.at(-1).n)+'</div><div id="changes"></div></section>';
   queueMicrotask(changes);
   return content;
@@ -355,13 +294,15 @@ function box(title,body){
   dialog.querySelector("input")?.focus();
 }
 function search(){
-  box("Найти запись",'<input type="search" id="query" aria-label="Поиск по типу или номеру" placeholder="Тип или номер, например M-001" autocomplete="off"><div class="chips" id="matches"></div>');
+  box("Найти запись",'<input type="search" id="query" aria-label="Поиск по подписи, типу или номеру" placeholder="Подпись, тип или номер" autocomplete="off"><div class="chips" id="matches"></div>');
   const query=$("#query");
   query.oninput=()=>{
     const normalize=s=>s.toLowerCase().replace(/[- ]/g,"");
     const q=normalize(query.value);
-    const results=[...nodes.keys()].filter(k=>normalize(label(k)).includes(q)||normalize(k).includes(q));
-    $("#matches").innerHTML=results.slice(0,100).map(k=>jump(k,"choose")).join("")||
+    const results=[...nodes.keys()].filter(k=>normalize([label(k),kinds[k[0]],words[nodes.get(k).state],categoryNames[nodes.get(k).category]].join(" ")).includes(q)||normalize(k)===q);
+    const exact=results.findIndex(k=>normalize(k)===q||normalize(code(k))===q);
+    if(exact>0) results.unshift(...results.splice(exact,1));
+    $("#matches").innerHTML=results.slice(0,100).map(k=>entryButton(k)).join("")||
       empty("По этому запросу нет записей в выборке.");
     if(results.length>100) $("#matches").insertAdjacentHTML("beforeend","<small>Показаны первые 100 совпадений</small>");
   };
@@ -413,6 +354,16 @@ document.addEventListener("click", async e=>{
   if(a==="logout") return logout();
   if(a==="close") return dialog.close();
   if(a==="search") return search();
+  if(a==="rename") return editLabel();
+  if(a==="back"||a==="forward") return travel(cursor+(a==="back"?-1:1));
+  if(a==="prev-set"||a==="next-set"){
+    offset+=(a==="prev-set"?-1:1)*pageSize;
+    render(); return;
+  }
+  if(a==="direct"||a==="context"){
+    contextMode=a==="context"; render();
+    $('[data-do="'+a+'"]')?.focus({preventScroll:true}); return;
+  }
   if(a==="refresh"){
     busy=true;
     try{ await load(); notice("Данные обновлены."); }
@@ -421,8 +372,9 @@ document.addEventListener("click", async e=>{
   } else if(a==="more"){ rows+=40;render(); }
   else if(a==="plus"||a==="minus"||a==="center") zoom(a==="plus" ? .25 : a==="minus" ? -.25 : 0);
   else if((a==="node"||a==="choose")&&nodes.has(id)){
-    dialog.close(); selected=focus=id;
+    dialog.close(); visit(id);
     if(a==="choose") go("graph"); else render();
+    if(e.detail===0) $(".vertex.root")?.focus({preventScroll:true});
   } else if(a==="record-diff") go("diff");
   else if(a==="record-time"){
     view="time";type="";timelineNode=selected;rows=40;notice();render();window.scrollTo(0,0);
@@ -431,16 +383,19 @@ document.addEventListener("click", async e=>{
 document.addEventListener("change",e=>{
   const {id,value}=e.target;
   if(id==="from"||id==="to") return changes();
-  if(id==="item") selected=focus=value;
+  if(id==="trail") return travel(Number(value));
+  if(id==="item") visit(value);
   else if(id==="period") period=Number(value);
   else if(id==="type") type=value;
-  else if(id==="timeNode") timelineNode=value;
+  else if(id==="timeNode"){ timelineNode=value; visit(value); }
   else return;
   rows=40; render();
 });
 document.addEventListener("keydown",e=>{
   if(!state||dialog.open||busy||e.target.matches("input,select")) return;
-  if(e.key==="/" && nodes.size){
+  if(e.altKey && $("#network") && ["ArrowLeft","ArrowRight"].includes(e.key)){
+    e.preventDefault(); travel(cursor+(e.key==="ArrowLeft"?-1:1));
+  }else if(e.key==="/" && nodes.size){
     e.preventDefault(); search();
   }else if(e.target.matches(".vertex")&&[" ","Enter"].includes(e.key)){
     e.preventDefault(); e.target.dispatchEvent(new MouseEvent("click",{bubbles:true}));

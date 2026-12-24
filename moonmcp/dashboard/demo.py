@@ -31,7 +31,7 @@ def example(base: Path) -> Dashboard:
         CREATE TABLE analysis_events(id INTEGER PRIMARY KEY,object_id,created_at,kind,detail);
         CREATE TABLE flag_marks(flag_id,subject,active);
         CREATE TABLE flag_relations(src,dst,active);
-        CREATE TABLE relations(src,dst,target_identity,target_key);
+        CREATE TABLE relations(src,dst,target_identity,target_key,rel);
         """)
         for i in range(1, 13):
             count = 4 if i == 1 else 1 + i % 3
@@ -52,10 +52,11 @@ def example(base: Path) -> Dashboard:
                         json.dumps(content),
                     ),
                 )
-        for i in range(1, 8):
+        categories = ("project", "module", "library", "document", "service", "dataset", "team")
+        for i, category in enumerate(categories, 1):
             db.execute(
-                "INSERT INTO entities VALUES (?,?,'curated',1,?,'','example')",
-                (i, dt(i * 35), str(i)),
+                "INSERT INTO entities VALUES (?,?,'curated',1,?,'',?)",
+                (i, dt(i * 35), str(i), category),
             )
             db.execute(
                 "INSERT INTO memory_revisions VALUES(NULL,'entities',?,1,?,'curated',1,'{}')",
@@ -90,7 +91,14 @@ def example(base: Path) -> Dashboard:
             (1, 5),
             (12, 1),
         ]:
-            db.execute("INSERT INTO relations VALUES (?,?,'','')", (f"finding:{a}", f"example:{b}"))
+            db.execute(
+                "INSERT INTO relations VALUES (?,?,'','',?)",
+                (
+                    f"finding:{a}",
+                    f"{categories[b - 1]}:{b}",
+                    "describes" if b % 2 else "references",
+                ),
+            )
     with closing(sqlite3.connect(root / "findings.db")) as db, db:
         db.executescript("""
         CREATE TABLE findings(id INTEGER PRIMARY KEY, created_at, outcome);

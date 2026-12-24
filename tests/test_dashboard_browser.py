@@ -2,7 +2,9 @@
 
 import os
 import shutil
+import sqlite3
 import threading
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -47,6 +49,42 @@ def test_local_dashboard(tmp_path, monkeypatch):
             page.click('[data-do="center"]')
             page.click('.vertex[data-id="E1"] .dot')
             assert "E-001" in page.inner_text(".item")
+            assert "Проект" in page.inner_text(".item")
+            assert "описывает" in page.inner_text(".neighbors")
+            assert page.locator("#network [marker-end]").count() > 0
+            page.click('[data-do="back"]')
+            assert "M-001" in page.inner_text(".item")
+            page.keyboard.press("Alt+ArrowRight")
+            assert "E-001" in page.inner_text(".item")
+            page.select_option("#trail", "0")
+            page.click('[data-do="context"]')
+            assert page.locator("#network .vertex").count() > 7
+            page.click('[data-do="direct"]')
+            assert page.locator("#network .vertex").count() == 7
+            page.focus('.vertex[data-id="E3"]')
+            page.keyboard.press("Enter")
+            assert "Библиотека" in page.inner_text(".item")
+            assert page.is_disabled('[data-do="forward"]')
+            page.click('[data-do="rename"]')
+            alias = "Широкая подпись <b>тест</b>"
+            page.fill("#rename input", alias)
+            page.click("#rename button")
+            assert alias in page.inner_text(".item")
+            assert not page.locator(".item h3 b").count()
+            assert page.locator(".root .node-name").evaluate("e=>e.getComputedTextLength()<=101")
+            page.keyboard.press("/")
+            page.fill("#query", "широкая")
+            assert page.locator("#matches button").count() == 1
+            page.click("#matches button")
+            assert alias in page.inner_text(".item")
+            page.click('[data-do="record-time"]')
+            assert alias in page.inner_text(".origin")
+            assert not page.locator(".origin h2 b").count()
+            page.click(".origin .jump")
+            page.click('[data-do="refresh"]')
+            page.wait_for_selector("#notice")
+            assert alias not in page.inner_text(".details")
+            assert page.is_disabled('[data-do="back"]')
             page.keyboard.press("/")
             page.fill("#query", "R-001")
             page.click("#matches button")
@@ -112,6 +150,24 @@ def test_local_dashboard(tmp_path, monkeypatch):
                 page.click('nav [data-do="' + section + '"]')
                 assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
                 assert "undefined" not in page.inner_text("#work")
+            with closing(sqlite3.connect(app.root / "memory.db")) as db, db:
+                db.executemany(
+                    "INSERT INTO relations VALUES (?,?,'','','references')",
+                    [("finding:1", key) for key in ("module:2", "team:7", "dataset:6")],
+                )
+            page.click('nav [data-do="home"]')
+            page.click('[data-do="refresh"]')
+            page.wait_for_selector("#notice")
+            page.keyboard.press("/")
+            page.fill("#query", "M-001")
+            page.click("#matches button")
+            assert page.locator(".mobile-edge").count() == 6
+            assert page.locator(".neighbor").count() == 9
+            page.click('[data-do="next-set"]')
+            assert page.locator(".mobile-edge").count() == 3
+            assert page.is_disabled('[data-do="next-set"]')
+            page.click('[data-do="prev-set"]')
+            assert page.locator(".mobile-edge").count() == 6
             page.click('[data-do="logout"]')
             assert not page.inner_text("#work")
             assert page.evaluate("localStorage.length+sessionStorage.length") == 0

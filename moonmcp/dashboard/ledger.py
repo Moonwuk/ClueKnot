@@ -22,6 +22,33 @@ STATES = frozenset(
     refuted dismissed archived linked pending active stale reviewed
 """.split()
 )
+# Closed vocabulary. Neither source text nor custom graph predicates leave SQLite as labels.
+ENTITY_LABELS = frozenset(
+    {
+        "service",
+        "component",
+        "library",
+        "module",
+        "project",
+        "technology",
+        "document",
+        "database",
+        "dataset",
+        "application",
+        "team",
+    }
+)
+RELATION_LABELS = frozenset(
+    {
+        "contains",
+        "uses",
+        "references",
+        "describes",
+        "part_of",
+        "depends_on",
+        "related_to",
+    }
+)
 # Fixed identifiers only. No value or field name from a journal becomes SQL.
 SOURCES = {
     "notes": """id,created_at,trust,revision,target_key,provenance,
@@ -43,7 +70,7 @@ SOURCES = {
     "copies": "finding_id,memory_id FROM main.finding_mirrors",
     "tags": "flag_id,subject FROM mem.flag_marks WHERE active=1",
     "connections": "src,dst FROM mem.flag_relations WHERE active=1",
-    "relations": "src,dst,target_identity,target_key FROM mem.relations",
+    "relations": "src,dst,target_identity,target_key,rel FROM mem.relations",
 }
 
 
@@ -72,6 +99,7 @@ class Projection:
         self.db = db
         self.nodes: dict[str, dict] = {}
         self.edges: list[list[str]] = []
+        self.edge_labels: dict[int, str] = {}
         self.events: list[dict] = []
         self.sections: dict[str, dict] = {}
         self.flags: dict[str, str] = {}
@@ -130,6 +158,8 @@ class Projection:
         for i, dt, trust, rev, name, identity, kind in self.rows("entities"):
             code = ref("E", i)
             self.add("entities", code, dt, trust, rev)
+            if code in self.nodes and kind in ENTITY_LABELS:
+                self.nodes[code]["category"] = kind
             self.entities.setdefault((identity, name), []).append(code)
             self.qualified.setdefault((identity, f"{kind}:{name}"), []).append(code)
         for i, dt, outcome in self.rows("records"):
@@ -224,10 +254,12 @@ class Projection:
                     )
                 )
 
-    def edge(self, key: str, a: str, b: str) -> None:
+    def edge(self, key: str, a: str, b: str, relation: str = "") -> None:
         if a not in self.nodes or b not in self.nodes:
             self.gap(key)
         else:
+            if relation in RELATION_LABELS:
+                self.edge_labels[len(self.edges)] = relation
             self.edges.append([a, b, key])
 
     def resolve(self, value: str, identity: str, target: str) -> str:
@@ -247,11 +279,12 @@ class Projection:
             self.edge("tags", self.flags.get(flag, ""), code)
         for src, dst in self.rows("connections"):
             self.edge("connections", self.flags.get(src, ""), self.flags.get(dst, ""))
-        for src, dst, identity, target in self.rows("relations"):
+        for src, dst, identity, target, relation in self.rows("relations"):
             self.edge(
                 "relations",
                 self.resolve(src, identity, target),
                 self.resolve(dst, identity, target),
+                relation,
             )
 
     def build(self) -> dict:
@@ -281,6 +314,7 @@ class Projection:
             "sections": self.sections,
             "nodes": list(self.nodes.values()),
             "edges": self.edges,
+            "edge_labels": self.edge_labels,
             "events": sorted(self.events, key=lambda e: e["at"], reverse=True),
         }
 

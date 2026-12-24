@@ -76,7 +76,8 @@ def test_snapshot_is_bounded_and_reports_gaps(tmp_path):
     assert sum(e["kind"] == "decisions" and e["node"] == "R1" for e in data["events"]) == 2
     with closing(sqlite3.connect(app.root / "memory.db")) as db, db:
         db.executemany(
-            "INSERT INTO relations VALUES (?,?,'','')", [(PRIVATE, PRIVATE)] * (ledger.LIMIT + 1)
+            "INSERT INTO relations VALUES (?,?,'','','related_to')",
+            [(PRIVATE, PRIVATE)] * (ledger.LIMIT + 1),
         )
         db.execute(
             "UPDATE memory_revisions SET content=? WHERE item_type='memory' AND item_id=1",
@@ -223,7 +224,7 @@ def test_http_roles_and_local_origin(tmp_path):
                 return json.loads(r.read())
 
         try:
-            for path in ("/", "/ui.css", "/ui.js"):
+            for path in ("/", "/ui.css", "/ui.js", "/graph.js"):
                 with closing(HTTPConnection("127.0.0.1", http.server_port, timeout=5)) as c:
                     c.request("GET", path)
                     response = c.getresponse()
@@ -378,3 +379,22 @@ def test_writer_appearing_mid_snapshot_discards_results(tmp_path, monkeypatch):
     monkeypatch.setattr(ledger.Projection, "build", changed)
     assert app.view("owner")["journal"]["coverage"] == "unavailable"
     assert (app.root / "memory.db-wal").exists()
+
+
+def test_graph_categories_and_predicates_are_closed(tmp_path):
+    app = example(tmp_path)
+    with closing(sqlite3.connect(app.root / "memory.db")) as db, db:
+        db.execute("UPDATE entities SET kind=? WHERE id=2", (PRIVATE,))
+        db.execute("UPDATE relations SET rel=? WHERE dst='project:1'", (PRIVATE,))
+        db.execute("INSERT INTO relations VALUES ('missing','missing','','','contains')")
+    data = app.view("reader")["journal"]
+    assert PRIVATE not in json.dumps(data)
+    assert next(n for n in data["nodes"] if n["id"] == "E1")["category"] == "project"
+    assert "category" not in next(n for n in data["nodes"] if n["id"] == "E2")
+    assert set(data["edge_labels"].values()) == {"describes", "references"}
+    for index, (_, dst, source) in enumerate(data["edges"]):
+        if source != "relations" or dst == "E1":
+            assert index not in data["edge_labels"]
+        else:
+            assert index in data["edge_labels"]
+    assert "edge_labels" not in app.view("summary")["journal"]
