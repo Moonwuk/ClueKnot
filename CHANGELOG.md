@@ -7,6 +7,9 @@ Earlier maintenance entries are available in the [changelog archive](changelog/R
 ## [Unreleased]
 
 ### Added
+- The dashboard graph now shows named connections, direction and a browsable
+  neighbourhood. Search by label, revisit earlier nodes or give a record a
+  temporary name in the current tab. Free-form journal text stays on disk.
 - [ClueKnot Dashboard](docs/DASHBOARD.md) on loopback. Run `clueknot dashboard --demo`
   for a disposable journal. Browse metadata, trace links, compare revisions and
   check coverage. Owners can issue temporary role codes, import daily token totals
