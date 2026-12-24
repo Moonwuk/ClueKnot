@@ -10,7 +10,7 @@ from http.client import HTTPConnection
 
 import pytest
 
-from moonmcp import dashboard, owner_config
+from moonmcp import dashboard, osi_map, owner_config
 from moonmcp.config import Settings
 from moonmcp.context import build_context
 from moonmcp.dashboard import ledger, storage
@@ -71,7 +71,7 @@ def test_snapshot_is_bounded_and_reports_gaps(tmp_path):
         "decisions",
         "marked",
     }
-    assert len(data["nodes"]) == 33 and len(data["edges"]) == 35
+    assert len(data["nodes"]) == 35 and len(data["edges"]) == 37
     assert ["R1", "M1", "copies"] in data["edges"] and ["B1", "M1", "tags"] in data["edges"]
     assert sum(e["kind"] == "decisions" and e["node"] == "R1" for e in data["events"]) == 2
     with closing(sqlite3.connect(app.root / "memory.db")) as db, db:
@@ -224,7 +224,7 @@ def test_http_roles_and_local_origin(tmp_path):
                 return json.loads(r.read())
 
         try:
-            for path in ("/", "/ui.css", "/ui.js", "/graph.js"):
+            for path in ("/", "/ui.css", "/ui.js", "/graph.js", "/osi.js", "/osi.css"):
                 with closing(HTTPConnection("127.0.0.1", http.server_port, timeout=5)) as c:
                     c.request("GET", path)
                     response = c.getresponse()
@@ -242,6 +242,7 @@ def test_http_roles_and_local_origin(tmp_path):
             for role in ("reader", "summary", "billing"):
                 key = send("grant", body={"name": role, "role": role, "minutes": 10})["key"]
                 data = send(token=key)
+                assert ("osi" in data) == (role == "reader")
                 assert ("tokens" in data) == (role == "billing")
                 assert ("journal" in data) == (role != "billing")
                 assert ("nodes" in data.get("journal", {})) == (role == "reader")
@@ -266,6 +267,13 @@ def test_owner_config_and_demo_isolation(tmp_path, monkeypatch):
         f'version=1\n[journal]\nstate_dir="{app.root}"\n[scope]\nallow=[]\ndeny=[]\n'
         f'[dashboard]\narchive_dir="{archive}"\nusage_file="{app.totals}"\n'
     ).encode()
+    assert not owner_config.parse(raw).osi
+    raw += (
+        b'[[dashboard.osi]]\nfrom="E-008"\nto="E5"\nkind="network"\n'
+        b'layers={ L7="http2" }\nnotes={ L7=["M-001"] }\n'
+    )
+    with pytest.raises(owner_config.ConfigError, match=r"^dashboard\.osi$"):
+        owner_config.parse(raw.replace(b"http2", b"private-text"))
     snapshot = owner_config.parse(raw)
     assert snapshot.environment["MOONMCP_DASHBOARD_USAGE"] == str(app.totals)
     with pytest.raises(ValueError):
@@ -276,10 +284,14 @@ def test_owner_config_and_demo_isolation(tmp_path, monkeypatch):
 
     def inspect(instance, port):
         assert port == 0
+        first, second = instance.view("reader")["osi"]["routes"]
+        assert first["notes"]["L7"] == ["M1"]
         if instance.demo:
+            assert first["layers"]["L7"] == "http11" and second["kind"] == "local"
             assert instance.root != app.root
         else:
             assert instance.root == app.root and instance.totals == app.totals
+            assert first["layers"] == {"L7": "http2"} and second["kind"] == "unknown"
         assert instance.view("reader")["journal"]["coverage"] == "complete"
         return 0
 
@@ -391,10 +403,69 @@ def test_graph_categories_and_predicates_are_closed(tmp_path):
     assert PRIVATE not in json.dumps(data)
     assert next(n for n in data["nodes"] if n["id"] == "E1")["category"] == "project"
     assert "category" not in next(n for n in data["nodes"] if n["id"] == "E2")
-    assert set(data["edge_labels"].values()) == {"describes", "references"}
+    assert set(data["edge_labels"].values()) == {"describes", "references", "uses", "depends_on"}
     for index, (_, dst, source) in enumerate(data["edges"]):
         if source != "relations" or dst == "E1":
             assert index not in data["edge_labels"]
         else:
             assert index in data["edge_labels"]
     assert "edge_labels" not in app.view("summary")["journal"]
+
+
+def test_osi_projection_uses_only_visible_directed_links_and_adjacent_notes(tmp_path):
+    app = example(tmp_path)
+    journal = app.view("owner")["journal"]
+    network = {"from": "E8", "to": "E5", "kind": "network"}
+    rows = [
+        {**network, "layers": {"L7": "http"}, "notes": {"L7": ["M1", "M999", "M3"]}},
+        {**network, "from": "E5", "to": "E8"},
+        {**network, "relation": "depends_on"},
+        {**network, "to": "E999"},
+    ]
+    info = osi_map.project(journal, osi_map.parse(rows))
+    assert info["skipped"] == 5
+    assert "999" not in json.dumps(info)
+    annotated, other = info["routes"]
+    assert annotated == dict(
+        src="E8",
+        dst="E5",
+        verb="uses",
+        kind="network",
+        layers={"L7": "http"},
+        notes={"L7": ["M1"]},
+    )
+    assert other["kind"] == "unknown" and not other["layers"]
+    assert osi_map.project({**journal, "edges": []}, app.osi) == {"routes": [], "skipped": 2}
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"kind": "unknown"},
+        {"kind": "local", "layers": {"L4": "tcp"}},
+        {"from": "M1"},
+        {"to": "E-008"},
+        {"to": "E0"},
+        {"to": "E9223372036854775808"},
+        {"relation": "describes"},
+        {"name": PRIVATE},
+        {"layers": {"L8": "http"}},
+        {"layers": {"L4": "ip"}},
+        {"notes": {"L7": ["M1"]}},
+        {"notes": {"local": ["M1"]}},
+        {"kind": "local", "notes": {"local": ["M1", "M-001"]}},
+        {"kind": "local", "notes": {"local": ["M1"] * 17}},
+    ],
+)
+def test_osi_annotations_are_closed(change):
+    row = {"from": "E8", "to": "E5", "kind": "network"}
+    with pytest.raises(ValueError):
+        osi_map.parse([{**row, **change}])
+
+
+def test_osi_annotations_have_bounded_unique_keys():
+    row = {"from": "E8", "to": "E5", "kind": "network"}
+    with pytest.raises(ValueError):
+        osi_map.parse([row, {**row, "from": "E-008", "relation": "uses"}])
+    with pytest.raises(ValueError):
+        osi_map.parse([{**row, "to": f"E{i + 20}"} for i in range(129)])

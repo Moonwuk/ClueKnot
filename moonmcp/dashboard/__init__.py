@@ -8,7 +8,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from ..owner_config import run_configured
+from ..owner_config import configured, run_configured
 from .server import Dashboard
 from .server import server as make_server
 
@@ -32,9 +32,14 @@ def main(args: argparse.Namespace) -> int:
         )
         folder = os.getenv("MOONMCP_DASHBOARD_ARCHIVES")
         totals = os.getenv("MOONMCP_DASHBOARD_USAGE")
-        app = Dashboard(
-            Path(root), Path(folder) if folder else None, Path(totals) if totals else None
-        )
+        # Reuse the active configuration snapshot. Request threads receive immutable data.
+        with configured() as snapshot:
+            app = Dashboard(
+                Path(root),
+                Path(folder) if folder else None,
+                Path(totals) if totals else None,
+                osi=snapshot.osi if snapshot else (),
+            )
         return _serve(app, args.port)
 
     if not 0 <= args.port <= 65535:

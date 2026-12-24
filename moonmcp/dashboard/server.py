@@ -13,11 +13,14 @@ from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 from pathlib import Path
 from threading import Lock
 
+from .. import osi_map
 from . import ledger, storage
 
 ASSETS = {
     "/": ("index.html", "text/html"),
     "/ui.css": ("ui.css", "text/css"),
+    "/osi.js": ("osi.js", "text/javascript"),
+    "/osi.css": ("osi.css", "text/css"),
     "/graph.js": ("graph.js", "text/javascript"),
     "/ui.js": ("ui.js", "text/javascript"),
 }
@@ -88,7 +91,16 @@ class Access:
 
 
 class Dashboard:
-    def __init__(self, root: Path, folder: Path | None, totals: Path | None, *, demo: bool = False):
+    def __init__(
+        self,
+        root: Path,
+        folder: Path | None,
+        totals: Path | None,
+        *,
+        demo: bool = False,
+        osi: tuple[osi_map.Connection, ...] = (),
+    ):
+        self.osi = osi
         self.root = root
         self.archives = storage.Archives(root, folder)
         self.totals = totals
@@ -110,6 +122,8 @@ class Dashboard:
             return data
         totals = {k: len(journal[k]) for k in ("nodes", "edges", "events")}
         totals["versions"] = sum(len(n["versions"]) for n in journal["nodes"])
+        if role in {"owner", "reader"}:
+            data["osi"] = osi_map.project(journal, self.osi)
         if role == "summary":
             journal = {k: journal[k] for k in ("coverage", "sections")}
         data["journal"] = {**journal, "totals": totals}

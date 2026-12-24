@@ -150,11 +150,11 @@ function stats() {
 }
 function overview(){
   if(!nodes.size) return stats()+quality();
-  return stats()+'<div class="pair">'+graphPanel()+detail()+'</div>'+timeline(6);
+  return stats()+graphArea()+timeline(6);
 }
 function graphPage(){
   if(!nodes.size) return unavailable();
-  return '<div class="pair large">'+graphPanel()+detail()+'</div><div class="panel">'+
+  return graphArea(true)+'<div class="panel">'+
     '<div class="phead"><h2>Записи графа</h2><span>'+nodes.size+'</span></div><div class="chips all">'+
     [...nodes.keys()].slice(0,rows).map(id=>entryButton(id)).join("")+'</div>'+
     (rows<nodes.size?btn("more","Показать ещё"):"")+'</div>';
@@ -360,10 +360,11 @@ document.addEventListener("click", async e=>{
     offset+=(a==="prev-set"?-1:1)*pageSize;
     render(); return;
   }
-  if(a==="direct"||a==="context"){
-    contextMode=a==="context"; render();
+  if(a==="direct"||a==="context"||a==="osi"){
+    graphMode=a; render();
     $('[data-do="'+a+'"]')?.focus({preventScroll:true}); return;
   }
+  if(a==="osi-edge"||a==="osi-level") return osi.pick(a,id);
   if(a==="refresh"){
     busy=true;
     try{ await load(); notice("Данные обновлены."); }
@@ -373,6 +374,7 @@ document.addEventListener("click", async e=>{
   else if(a==="plus"||a==="minus"||a==="center") zoom(a==="plus" ? .25 : a==="minus" ? -.25 : 0);
   else if((a==="node"||a==="choose")&&nodes.has(id)){
     dialog.close(); visit(id);
+    if(graphMode==="osi") graphMode="direct";
     if(a==="choose") go("graph"); else render();
     if(e.detail===0) $(".vertex.root")?.focus({preventScroll:true});
   } else if(a==="record-diff") go("diff");
@@ -383,11 +385,12 @@ document.addEventListener("click", async e=>{
 document.addEventListener("change",e=>{
   const {id,value}=e.target;
   if(id==="from"||id==="to") return changes();
+  if(id==="osi-select") return osi.pick("osi-edge",value);
   if(id==="trail") return travel(Number(value));
-  if(id==="item") visit(value);
+  if(id==="item"){ graphMode="direct";visit(value); }
   else if(id==="period") period=Number(value);
   else if(id==="type") type=value;
-  else if(id==="timeNode"){ timelineNode=value; visit(value); }
+  else if(id==="timeNode"){ graphMode="direct";timelineNode=value; visit(value); }
   else return;
   rows=40; render();
 });

@@ -44,6 +44,22 @@ def test_local_dashboard(tmp_path, monkeypatch):
             page.click("#login button")
             page.wait_for_selector("#network .root")
             assert "M-001" in page.inner_text(".details")
+            page.click('[data-do="osi"]')
+            assert page.locator(".osi-row").count() == 7
+            assert page.locator(".osi-row.missing").count() == 2
+            assert "HTTP/1.1" in page.inner_text("#osi-detail")
+            page.click(".osi-others button")
+            assert "JSON" in page.inner_text("#osi-detail")
+            assert "M-001" in page.inner_text(".osi-notes")
+            page.click('.osi-row[data-id="L2"]')
+            assert "Нет данных" in page.inner_text(".osi-row[aria-pressed=true]")
+            assert not page.locator(".osi-notes .entry").count()
+            page.click('.osi-edge[data-id="1"]')
+            assert page.locator(".osi-row.na").count() == 7
+            assert "M-010" in page.inner_text(".osi-notes")
+            page.select_option("#osi-select", "0")
+            page.click(".osi-notes .entry")
+            assert "M-001" in page.inner_text(".details")
             page.click('[data-do="plus"]')
             assert page.get_attribute("#network", "viewBox") != "0 0 672 346"
             page.click('[data-do="center"]')
@@ -129,6 +145,7 @@ def test_local_dashboard(tmp_path, monkeypatch):
             reader.wait_for_selector(".segments")
             assert reader.locator("nav button").count() == 2
             assert not reader.locator("#network").count()
+            assert not reader.locator('[data-do="osi"]').count()
             page.click('[data-do="revoke"]')
             page.click("#action button")
             page.wait_for_selector("#modal .primary")
@@ -168,6 +185,14 @@ def test_local_dashboard(tmp_path, monkeypatch):
             assert page.is_disabled('[data-do="next-set"]')
             page.click('[data-do="prev-set"]')
             assert page.locator(".mobile-edge").count() == 6
+            page.click('[data-do="osi"]')
+            page.click('.osi-row[data-id="L4"]')
+            assert "TCP" in page.inner_text("#osi-detail")
+            assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+            page.click('.osi-node[data-id="E9"]')
+            assert "SQLite" in page.inner_text(".details")
+            page.click('[data-do="osi"]')
+            assert page.input_value("#osi-select") == "1"
             page.click('[data-do="logout"]')
             assert not page.inner_text("#work")
             assert page.evaluate("localStorage.length+sessionStorage.length") == 0

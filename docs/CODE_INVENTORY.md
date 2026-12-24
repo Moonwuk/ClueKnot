@@ -2,7 +2,7 @@
 
 [Карта кода](../CODE-MAP.md) · [План V3](ARCHITECTURE_V3_ROADMAP.md) · [Архитектура V2](ARCHITECTURE_V2.md)
 
-В Git числится **427** файлов `.py`. Из них **232** входят в каталог пакета `moonmcp/`. Учтены инициализаторы пакетов и встроенные таблицы данных. Число файлов ничего не говорит о количестве доступных инструментов или тестов.
+В Git числится **428** файлов `.py`. Из них **233** входят в каталог пакета `moonmcp/`. Учтены инициализаторы пакетов и встроенные таблицы данных. Число файлов ничего не говорит о количестве доступных инструментов или тестов.
 
 Индекс собран из `git ls-files`. Числа рядом с каталогами учитывают только непосредственно лежащие в них файлы. После добавления путей в Git выполните `python scripts/code_map.py`. Не редактируйте этот документ вручную.
 
@@ -13,7 +13,7 @@
 - `moonmcp-journal` → [`moonmcp/insights.py`](../moonmcp/insights.py) → `main`
 - `moonmcp-notes` → [`moonmcp/note_jobs.py`](../moonmcp/note_jobs.py) → `main`
 
-## moonmcp · 76
+## moonmcp · 77
 
 - [`__init__.py`](../moonmcp/__init__.py) · [`__main__.py`](../moonmcp/__main__.py) · [`_evaluation_fixture.py`](../moonmcp/_evaluation_fixture.py) · [`_note_worker.py`](../moonmcp/_note_worker.py)
 - [`_version.py`](../moonmcp/_version.py) · [`agent_state.py`](../moonmcp/agent_state.py) · [`agent_tools.py`](../moonmcp/agent_tools.py) · [`audit.py`](../moonmcp/audit.py)
@@ -26,14 +26,15 @@
 - [`journal_state.py`](../moonmcp/journal_state.py) · [`leadpipe.py`](../moonmcp/leadpipe.py) · [`live.py`](../moonmcp/live.py) · [`memory.py`](../moonmcp/memory.py)
 - [`metrics.py`](../moonmcp/metrics.py) · [`monitor.py`](../moonmcp/monitor.py) · [`note_card.py`](../moonmcp/note_card.py) · [`note_graph.py`](../moonmcp/note_graph.py)
 - [`note_jobs.py`](../moonmcp/note_jobs.py) · [`note_sources.py`](../moonmcp/note_sources.py) · [`obsidian.py`](../moonmcp/obsidian.py) · [`opsec.py`](../moonmcp/opsec.py)
-- [`outcomes.py`](../moonmcp/outcomes.py) · [`owner_config.py`](../moonmcp/owner_config.py) · [`owner_scope.py`](../moonmcp/owner_scope.py) · [`persistence.py`](../moonmcp/persistence.py)
-- [`pi_scan.py`](../moonmcp/pi_scan.py) · [`pipeline.py`](../moonmcp/pipeline.py) · [`programs.py`](../moonmcp/programs.py) · [`prompts.py`](../moonmcp/prompts.py)
-- [`reader_federation.py`](../moonmcp/reader_federation.py) · [`redaction.py`](../moonmcp/redaction.py) · [`registry.py`](../moonmcp/registry.py) · [`report_retention.py`](../moonmcp/report_retention.py)
-- [`report_transport.py`](../moonmcp/report_transport.py) · [`reporting.py`](../moonmcp/reporting.py) · [`research.py`](../moonmcp/research.py) · [`research_app.py`](../moonmcp/research_app.py)
-- [`research_notes_app.py`](../moonmcp/research_notes_app.py) · [`research_recipes.py`](../moonmcp/research_recipes.py) · [`research_runtime.py`](../moonmcp/research_runtime.py) · [`research_setup.py`](../moonmcp/research_setup.py)
-- [`result_status.py`](../moonmcp/result_status.py) · [`runs.py`](../moonmcp/runs.py) · [`safeguard.py`](../moonmcp/safeguard.py) · [`scope.py`](../moonmcp/scope.py)
-- [`sdk.py`](../moonmcp/sdk.py) · [`serialization.py`](../moonmcp/serialization.py) · [`server.py`](../moonmcp/server.py) · [`strix_adapted.py`](../moonmcp/strix_adapted.py)
-- [`toolsearch.py`](../moonmcp/toolsearch.py) · [`toolspec.py`](../moonmcp/toolspec.py) · [`usage.py`](../moonmcp/usage.py) · [`visibility.py`](../moonmcp/visibility.py)
+- [`osi_map.py`](../moonmcp/osi_map.py) · [`outcomes.py`](../moonmcp/outcomes.py) · [`owner_config.py`](../moonmcp/owner_config.py) · [`owner_scope.py`](../moonmcp/owner_scope.py)
+- [`persistence.py`](../moonmcp/persistence.py) · [`pi_scan.py`](../moonmcp/pi_scan.py) · [`pipeline.py`](../moonmcp/pipeline.py) · [`programs.py`](../moonmcp/programs.py)
+- [`prompts.py`](../moonmcp/prompts.py) · [`reader_federation.py`](../moonmcp/reader_federation.py) · [`redaction.py`](../moonmcp/redaction.py) · [`registry.py`](../moonmcp/registry.py)
+- [`report_retention.py`](../moonmcp/report_retention.py) · [`report_transport.py`](../moonmcp/report_transport.py) · [`reporting.py`](../moonmcp/reporting.py) · [`research.py`](../moonmcp/research.py)
+- [`research_app.py`](../moonmcp/research_app.py) · [`research_notes_app.py`](../moonmcp/research_notes_app.py) · [`research_recipes.py`](../moonmcp/research_recipes.py) · [`research_runtime.py`](../moonmcp/research_runtime.py)
+- [`research_setup.py`](../moonmcp/research_setup.py) · [`result_status.py`](../moonmcp/result_status.py) · [`runs.py`](../moonmcp/runs.py) · [`safeguard.py`](../moonmcp/safeguard.py)
+- [`scope.py`](../moonmcp/scope.py) · [`sdk.py`](../moonmcp/sdk.py) · [`serialization.py`](../moonmcp/serialization.py) · [`server.py`](../moonmcp/server.py)
+- [`strix_adapted.py`](../moonmcp/strix_adapted.py) · [`toolsearch.py`](../moonmcp/toolsearch.py) · [`toolspec.py`](../moonmcp/toolspec.py) · [`usage.py`](../moonmcp/usage.py)
+- [`visibility.py`](../moonmcp/visibility.py)
 
 ## moonmcp/dashboard · 5
 

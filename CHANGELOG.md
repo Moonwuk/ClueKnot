@@ -7,6 +7,9 @@ Earlier maintenance entries are available in the [changelog archive](changelog/R
 ## [Unreleased]
 
 ### Added
+- [OSI map](docs/DASHBOARD.md#карта-osi) in the dashboard knowledge graph.
+  Explore documented interactions, switch between layers and open shared notes.
+  Optional owner annotations distinguish unknown layers from local calls.
 - The dashboard graph now shows named connections, direction and a browsable
   neighbourhood. Search by label, revisit earlier nodes or give a record a
   temporary name in the current tab. Free-form journal text stays on disk.

@@ -29,6 +29,8 @@ ENTITY_LABELS = frozenset(
         "component",
         "library",
         "module",
+        "browser",
+        "sqlite",
         "project",
         "technology",
         "document",
