@@ -7,6 +7,11 @@ Earlier maintenance entries are available in the [changelog archive](changelog/R
 ## [Unreleased]
 
 ### Added
+- Dashboard graph navigation retains zoom and filters across sections. The OSI
+  view explains missing records and supports typed filters and collapsible groups.
+- Compare tab-local graph snapshots, including directed links and OSI metadata.
+  Readers can save and reopen bounded JSON files. Partial observations are marked.
+- Dashboard fullscreen, neighbourhood minimap, dark theme and SVG/PNG downloads.
 - The dashboard OSI map automatically groups existing component links and lays
   out their branches. Browse components by type and check metadata completeness
   separately from journal read status, including partial and empty views.

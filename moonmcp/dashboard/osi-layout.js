@@ -4,9 +4,10 @@
 const osiLayout=(()=>{
   // IDs may exceed Number.MAX_SAFE_INTEGER. Compare the canonical decimal strings.
   const byId=(a,b)=>a.length-b.length || (a<b?-1:a>b?1:0);
-  function groups(edges){
+  function groups(edges,accept=()=>true){
     const incident=new Map();
     edges.forEach(({src,dst},i)=>{
+      if(!accept(edges[i])) return;
       for(const id of [src,dst]){
         if(!incident.has(id)) incident.set(id,[]);
         incident.get(id).push(i);

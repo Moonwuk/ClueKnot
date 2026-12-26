@@ -22,6 +22,9 @@ ASSETS = {
     "/osi-layout.js": ("osi-layout.js", "text/javascript"),
     "/osi.js": ("osi.js", "text/javascript"),
     "/osi.css": ("osi.css", "text/css"),
+    "/studio.css": ("studio.css", "text/css"),
+    "/studio.js": ("studio.js", "text/javascript"),
+    "/snapshots.js": ("snapshots.js", "text/javascript"),
     "/graph.js": ("graph.js", "text/javascript"),
     "/ui.js": ("ui.js", "text/javascript"),
 }

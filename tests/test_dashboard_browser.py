@@ -1,11 +1,14 @@
 """Browser checks for the dashboard's built-in local demo. No real journal required."""
 
+import base64
+import json
 import os
 import shutil
 import sqlite3
 import threading
 from contextlib import closing
 from pathlib import Path
+from xml.etree import ElementTree
 
 import pytest
 
@@ -284,3 +287,227 @@ def _check_incomplete_map(page, app):
     assert "В выборке нет связей" in page.inner_text(".osi")
     assert "Без связей на карте · 8" in page.inner_text(".osi-directory")
     assert page.locator(".osi-count progress").count() == 0
+
+
+@pytest.fixture
+def dashboard_reader(tmp_path, monkeypatch):
+    pw = pytest.importorskip("playwright.sync_api")
+    for k in os.environ.copy():
+        if k.startswith("MOONMCP_"):
+            monkeypatch.delenv(k)
+    app = example(tmp_path)
+    key = app.access.issue("reader", "reader", 5)
+    with pw.sync_playwright() as browser, server(app) as http:
+        path = browser.chromium.executable_path
+        if not Path(path).exists():
+            path = shutil.which("chromium")
+            if not path:
+                pytest.skip("install Chromium to run local dashboard checks")
+        chromium = browser.chromium.launch(executable_path=path)
+        thread = threading.Thread(target=http.serve_forever, daemon=True)
+        thread.start()
+        base = f"http://127.0.0.1:{http.server_port}/"
+        errors = []
+        try:
+            page = chromium.new_page(viewport={"width": 1360, "height": 940})
+            page.on("pageerror", lambda e: errors.append(type(e).__name__))
+            page.on(
+                "request",
+                lambda r: errors.append("non-local") if not r.url.startswith(base) else None,
+            )
+            page.set_default_timeout(6000)
+            page.goto(base)
+            page.fill("#key", key)
+            page.click("#login button")
+            page.wait_for_selector("#network .root")
+            yield page, app
+            assert not errors
+        finally:
+            chromium.close()
+            http.shutdown()
+            thread.join(timeout=3)
+
+
+def _download(page, selector, suffix):
+    with page.expect_download() as download:
+        page.locator(selector).first.click()
+    assert download.value.suggested_filename.endswith(suffix)
+    return download.value.path().read_bytes()
+
+
+def _drawing(page, label):
+    svg = _download(page, "[data-do=svg]", ".svg")
+    root = ElementTree.fromstring(svg)
+    assert root.tag.endswith("}svg") and label in "".join(root.itertext())
+    assert b"<script" not in svg and b"data-do" not in svg
+    image = _download(page, "[data-do=png]", ".png")
+    assert image.startswith(b"\x89PNG\r\n\x1a\n")
+    assert int.from_bytes(image[16:20], "big") > 600
+    # Decode the downloaded image in the browser and verify it contains ink.
+    assert (
+        page.evaluate(
+            """async url=>{
+        const img=new Image(); img.src=url; await img.decode();
+        const canvas=document.createElement("canvas");
+        const ctx=canvas.getContext("2d"); ctx.drawImage(img,0,0,300,150);
+        return new Set(new Uint32Array(ctx.getImageData(0,0,300,150).data.buffer)).size;
+    }""",
+            "data:image/png;base64," + base64.b64encode(image).decode(),
+        )
+        > 12
+    )
+
+
+def test_graph_workspace(dashboard_reader):
+    page, _ = dashboard_reader
+    page.click("nav [data-do=graph]")
+    page.click("[data-do=plus]")
+    page.click("#mini-map")
+    page.press("#mini-map", "ArrowRight")
+    bounds = page.get_attribute("#network", "viewBox")
+    page.click("[data-do=record-time]")
+    page.select_option("#type", "revision")
+    page.click(".origin [data-do=record-osi]")
+    page.select_option("#osi-type", "browser")
+    page.select_option("#osi-filter", "L4")
+    assert page.locator(".osi-edge").count() == 1
+    assert "TCP" in page.inner_text("#osi-detail")
+    page.click("[data-do=osi-collapse]")
+    assert page.locator(".osi-node").count() == 0
+    page.click("nav [data-do=time]")
+    assert page.input_value("#type") == "revision"
+    assert page.input_value("#timeNode") == "M1"
+    page.click("nav [data-do=graph]")
+    assert page.input_value("#osi-filter") == "L4"
+    assert page.input_value("#osi-type") == "browser"
+    assert page.locator(".osi-node").count() == 0
+    page.click("[data-do=osi-collapse]")
+    page.click("[data-do=theme]")
+    assert page.get_attribute("html", "data-theme") == "dark"
+    _drawing(page, "HTTP/1.1")
+    page.select_option("#osi-filter", "L2")
+    assert "скрыта фильтрами" in page.inner_text(".osi")
+    assert page.is_disabled("[data-do=png]")
+    page.click("[data-do=osi-clear]")
+    page.click(".osi-directory summary")
+    page.click('.osi-directory [data-id="E12"]')
+    page.click("[data-do=record-osi]")
+    assert "E-012 без связей" in page.inner_text(".osi-warning")
+    page.click("[data-do=direct]")
+    page.click("nav [data-do=diff]")
+    page.click("nav [data-do=graph]")
+    assert page.get_attribute("#network .root", "data-id") == "E12"
+    assert page.get_attribute("#network", "viewBox") == bounds
+    page.click("[data-do=center]")
+    page.click("[data-do=back]")
+    page.click("[data-do=expand]")
+    assert not page.is_visible("#rail")
+    page.click("[data-do=expand]")
+    page.wait_for_selector("#rail")
+    page.click("[data-do=theme]")
+    assert page.get_attribute("html", "data-theme") == "light"
+    _drawing(page, "M-001")
+    page.click("[data-do=context]")
+    assert page.is_visible("#mini-map")
+    _drawing(page, "M-001")
+    for width in (320, 390, 1024):
+        page.set_viewport_size({"width": width, "height": 820})
+        for mode in ("direct", "context", "osi"):
+            page.click(f"[data-do={mode}]")
+            assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+
+
+def _load_snapshot(page, data):
+    page.set_input_files(
+        "#snap-file",
+        {
+            "name": "sample.json",
+            "mimeType": "application/json",
+            "buffer": json.dumps(data).encode(),
+        },
+    )
+
+
+def test_snapshot_history(dashboard_reader):
+    page, app = dashboard_reader
+    page.click("[data-do=rename]")
+    page.fill("#rename input", "Title only in this tab")
+    page.click("#rename button")
+    page.click("[data-do=record-snapshots]")
+    page.click("[data-do=snap-add]")
+    saved = _download(page, "[data-do=snap-save]", ".json")
+    assert b"Title only" not in saved and b"fields" not in saved and b"versions" not in saved
+    original = json.loads(saved)
+    assert len(original["nodes"]) == 38 and len(original["edges"]) == 40
+    assert set(original) == {"at", "location", "format", "coverage", "nodes", "edges"}
+    with closing(sqlite3.connect(app.root / "memory.db")) as db, db:
+        db.execute("UPDATE entities SET id=13 WHERE id=12")
+        db.execute(
+            "UPDATE memory_revisions SET item_id=13 WHERE item_id=12 AND item_type='entities'"
+        )
+        db.execute("UPDATE relations SET rel='depends_on' WHERE src='application:11'")
+    page.click("[data-do=refresh]")
+    page.wait_for_selector("#notice")
+    page.click("[data-do=snap-add]")
+    assert page.locator(".snap-row").count() == 2
+    assert "E-013" in page.inner_text(".snap-delta tr:has(.added)")
+    assert "E-012" in page.inner_text(".snap-delta tr:has(.removed)")
+    assert "зависит от" in page.inner_text(".snap-delta tr:has(.changed)")
+    page.click('.snap-id[data-id="E12"]')
+    assert "Нет в текущей выборке" in page.inner_text("#snap-history")
+    assert "Нет в снимке" in page.inner_text(".snap-steps")
+    page.select_option("#snap-node", "E11")
+    assert page.locator(".snap-step details").count() == 2
+    page.click("#snap-history [data-do=record-osi]")
+    assert page.locator(".osi-node.on[data-id=E11]").count() == 1
+    page.click("nav [data-do=snapshots]")
+    page.select_option("#snap-left", index=1)
+    assert "Выберите разные снимки" in page.inner_text("#work")
+    page.select_option("#snap-right", index=0)
+    assert "E-012" in page.inner_text(".snap-delta tr:has(.added)")
+    page.locator("[data-do=snap-remove]").first.click()
+    _load_snapshot(page, original)
+    page.wait_for_selector(".snap-delta")
+    assert "из файла" in page.inner_text(".snap-steps")
+    page.set_viewport_size({"width": 320, "height": 820})
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    page.click("[data-do=logout]")
+    page.fill("#key", app.access.issue("new-reader", "reader", 5))
+    page.click("#login button")
+    page.click("nav [data-do=snapshots]")
+    assert not page.locator(".snap-row").count()
+    assert page.evaluate("localStorage.length+sessionStorage.length") == 0
+
+
+def test_snapshot_gaps_and_import(dashboard_reader):
+    page, app = dashboard_reader
+    page.click("nav [data-do=snapshots]")
+    page.click("[data-do=snap-add]")
+    original = json.loads(_download(page, "[data-do=snap-save]", ".json"))
+    for override in [
+        {"location": "elsewhere"},
+        {"nodes": [["<b>", "service", "unknown", 0]]},
+        {"nodes": [*original["nodes"], original["nodes"][0]]},
+        {"edges": [["E5", "E8", "uses", "network", [["L4", "invalid"]], []]]},
+        {"unexpected": "text"},
+        {"edges": [["E5", "E999", "uses", "", [], []]]},
+    ]:
+        _load_snapshot(page, {**original, **override})
+        page.wait_for_selector("#notice")
+        assert "не открыт" in page.inner_text("#notice")
+        assert page.locator(".snap-row").count() == 1
+        page.click("nav [data-do=snapshots]")
+    _load_snapshot(
+        page,
+        {**original, "at": "2000-01-01T00:00:00.000Z", "edges": list(reversed(original["edges"]))},
+    )
+    page.wait_for_selector("#snap-left")
+    assert "различий нет" in page.inner_text("#work")
+    with closing(sqlite3.connect(app.root / "memory.db")) as db, db:
+        db.execute("DELETE FROM entities WHERE id=9")
+    page.click("[data-do=refresh]")
+    page.wait_for_selector("#notice")
+    page.click("[data-do=snap-add]")
+    assert "Неполная выборка" in page.inner_text("#work")
+    assert not page.locator(".snap-delta .removed").count()
+    assert page.locator(".snap-delta .uncertain").count() >= 2

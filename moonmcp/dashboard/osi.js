@@ -24,9 +24,11 @@ const osi = (()=>{
     service:"M3 3h18v7H3zM3 14h18v7H3zM7 6.5h1M7 17.5h1",
   };
   let route=-1, layer="L7", selectionPending=true;
+  let category="", level="", visible=null;
+  const collapsed=new Set();
   const routes=()=>state.osi?.routes||[];
   function reset(){
-    osiLayout.clear();
+    osiLayout.clear(); category=level=""; visible=null; collapsed.clear();
     route=-1; layer="L7"; selectionPending=true;
   }
   const isEndpoint=edge=>edge.src===selected || edge.dst===selected;
@@ -39,15 +41,27 @@ const osi = (()=>{
   function select(index){
     route=index;
     const edge=routes()[route];
-    layer=Object.keys(levels).find(key=>edge.notes[key]?.includes(selected)) ||
+    layer=level || Object.keys(levels).find(key=>edge.notes[key]?.includes(selected)) ||
           Object.keys(levels).find(key=>edge.layers[key]) || "L7";
   }
   function pick(action,id){
     let target;
-    if(action==="osi-edge" || action==="osi-group"){
+    if(action==="osi-type"||action==="osi-filter"||action==="osi-clear"){
+      if(action==="osi-type") category=id;
+      else if(action==="osi-filter") level=id;
+      else category=level="";
+      selectionPending=true;
+      target=action==="osi-clear"?"#osi-type":"#"+action;
+    }else if(action==="osi-collapse" && visible){
+      const key=visible.ids.join(",");
+      if(collapsed.has(key)) collapsed.delete(key);
+      else collapsed.add(key);
+      target='[data-do="osi-collapse"]';
+    }else if(action==="osi-edge" || action==="osi-group"){
       const index=Number(id);
       if(!Number.isInteger(index)||!routes()[index]) return;
       select(index);
+      if(action==="osi-edge"&&visible) collapsed.delete(visible.ids.join(","));
       target=action==="osi-group"?"#osi-group":"#osi-select";
     }else{
       if(!Object.hasOwn(levels,id)) return;
@@ -146,28 +160,63 @@ const osi = (()=>{
       (others.length?'<div class="osi-others"><small>Общие заметки на других уровнях</small>'+
         others.map(k=>'<button data-do="osi-level" data-id="'+k+'">'+k+' →</button>').join("")+'</div>':"")+'</aside>';
   }
+  function accepts(edge){
+    return (!category || [edge.src,edge.dst].some(id=>nodes.get(id).category===category)) &&
+      (!level || Boolean(edge.layers[level]));
+  }
+  function filters(count,total){
+    const types=[...new Set(state.osi.components.map(id=>nodes.get(id).category))];
+    return '<div class="map-filters"><select aria-label="Тип одного из компонентов" id="osi-type">'+
+      opt("","Все компоненты",category)+types.map(t=>opt(t,categoryNames[t],category)).join("")+'</select>'+
+      '<select aria-label="Документированный уровень" id="osi-filter">'+opt("","Все уровни OSI",level)+
+      Object.entries(levels).map(([k,v])=>opt(k,k+" · "+v[0],level)).join("")+'</select>'+
+      '<span>Связи · '+count+' из '+total+'</span>'+((category||level)?btn("osi-clear","Сбросить"):"")+'</div>';
+  }
+  function related(e){
+    return isEndpoint(e)||Object.values(e.notes).some(ids=>ids.includes(selected));
+  }
+  function explain(all,group){
+    if(group?.indices.some(i=>related(all[i]))) return "";
+    let why;
+    if(all.some(related)){
+      why=all.some(e=>related(e)&&accepts(e))?"находится в другой группе.":"скрыта фильтрами.";
+    }else if(state.osi.components.includes(selected)) why="без связей на карте. Нужна связь «использует» или «зависит от» с другим компонентом.";
+    else if(selected.startsWith("M")) why="не привязана к уровню или локальной связи в описании карты.";
+    else if(selected.startsWith("E")) why="не относится к поддерживаемым типам компонентов приложения.";
+    else why="не входит в карту. Здесь видны компоненты приложения и привязанные заметки.";
+    return '<p class="osi-warning">'+code(selected)+' '+why+(group?' Ниже показана выбранная группа.':'')+'</p>';
+  }
+  function shortcuts(edge){
+    return '<div class="map-links">'+[edge.src,edge.dst].map(id=>
+      '<span>'+jump(id,"choose")+'<button data-do="record-time" data-id="'+id+'">История</button>'+
+      '<button data-do="record-snapshots" data-id="'+id+'">Снимки</button></span>').join("")+'</div>';
+  }
   function panel(){
-    const all=routes(), groups=osiLayout.groups(all);
+    visible=null;
+    const all=routes(), groups=osiLayout.groups(all,accepts);
+    const count=groups.reduce((n,g)=>n+g.indices.length,0);
     const skipped=state.osi?.skipped||0;
     const warning=skipped?'<p class="osi-warning">Пропущено привязок из настроек · '+skipped+
       '. Проверьте номера, направление связи и полноту выборки.</p>':"";
-    const start='<section class="panel osi">'+graphHeader("Карта взаимодействий")+summary(all,groups)+warning;
-    if(!all.length) return start+empty("В выборке нет связей «использует» или «зависит от» между компонентами приложения. Для карты нужны такие связи графа. Уровни описываются в clueknot.toml.")+'</section>';
-    if(selectionPending || !all[route]){
+    const start='<section class="panel osi">'+graphHeader("Карта взаимодействий")+summary(all,osiLayout.groups(all))+warning+filters(count,all.length);
+    if(!all.length) return start+explain(all)+empty("В выборке нет связей «использует» или «зависит от» между компонентами приложения. Для карты нужны такие связи графа. Уровни описываются в clueknot.toml.")+'</section>';
+    if(!count) return start+explain(all)+empty("По этим фильтрам связей нет. Уровень учитывается, только когда он описан.")+'</section>';
+    if(selectionPending || !all[route] || !accepts(all[route])){
       selectionPending=false;
-      const related=e=>isEndpoint(e)||Object.values(e.notes).some(ids=>ids.includes(selected));
-      const match=all[route]&&related(all[route])?route:all.findIndex(related);
-      select(match<0?0:match);
+      const match=all[route]&&accepts(all[route])&&related(all[route])?route:all.findIndex(e=>accepts(e)&&related(e));
+      select(match>=0?match:all.findIndex(accepts));
     }
     const edge=all[route];
-    const group=groups.find(g=>g.indices.includes(route));
-    const isolated=state.osi.components.includes(selected)&&!groups.some(g=>g.ids.includes(selected));
-    return start+(isolated?'<p class="osi-warning">'+code(selected)+' без связей на карте. Ниже показана выбранная группа.</p>':'')+
-      toolbar(groups,all,group)+diagram(group,all,edge)+
+    const group=visible=groups.find(g=>g.indices.includes(route));
+    const folded=collapsed.has(group.ids.join(","));
+    return start+explain(all,group)+toolbar(groups,all,group)+
+      '<div class="group-fold">'+btn("osi-collapse",folded?"Раскрыть группу":"Свернуть группу","layers","clear")+
+      '<span>Компоненты · '+group.ids.length+' &nbsp; Связи · '+group.indices.length+'</span></div>'+
+      (folded?"":diagram(group,all,edge))+shortcuts(edge)+
       '<div class="osi-grid"><div class="osi-list"><h3>Уровни OSI</h3>'+
       Object.keys(levels).map(k=>layerRow(edge,k)).join("")+'</div>'+details(edge)+'</div>'+
       '<div class="osi-info">Источник · '+(state.demo?"Деможурнал":'Граф журнала и раздел dashboard.osi в clueknot.toml')+
       '. Компоненты и заметки открываются в графе. Разделение по уровням условное.</div></section>';
   }
-  return {reset,recordSelected,panel,pick};
+  return {reset,recordSelected,panel,pick,names,kinds,selection:()=>({visible,route})};
 })();

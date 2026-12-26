@@ -16,7 +16,7 @@ let visits=[], cursor=-1, graphMode="direct", offset=0;
 const pageSize=6;
 
 function resetGraph(){
-  osi.reset();
+  osi.reset(); scale=1; dx=dy=0;
   aliases.clear(); visits=[]; cursor=-1; graphMode="direct"; offset=0; drag=null;
 }
 function visit(id){
@@ -88,7 +88,7 @@ function graphHeader(title="Граф знаний"){
   const modes=[["direct","Связи"],["context","Окружение"],["osi","Карта OSI"]];
   return '<div class="phead"><h2>'+title+'</h2><div class="mode" role="group" aria-label="Вид графа">'+
     modes.map(([key,title])=>'<button aria-pressed="'+(graphMode===key)+'" data-do="'+key+'">'+title+'</button>').join("")+'</div>'+
-    (view==="home"?mini("graph","Открыть граф знаний","open"):"")+'</div>';
+    (view==="home"?mini("graph","Открыть граф знаний","open"):"")+'</div>'+studio.toolbar();
 }
 function graphPanel(){
   const contextMode=graphMode==="context";
@@ -114,6 +114,7 @@ function draw(){
   if(!svg||!selected) return;
   compact=graphMode==="direct" && svg.clientWidth<555;
   width=compact?360:672; height=compact?432:346;
+  $("#mini-map")?.remove();
   graphSize.disconnect();graphSize.observe(svg);
   if(graphMode==="context") return drawContext();
   const edges=links.get(selected), visible=edges.slice(offset,offset+pageSize);
@@ -148,7 +149,7 @@ function draw(){
     }
   }
   $("#shown").textContent=edges.length?(edges.length>pageSize?"Связи "+(offset+1)+"–"+(offset+visible.length)+" из "+edges.length:"Прямые связи · "+edges.length):"Нет связей в выборке";
-  zoom(0);
+  canvasBox();
 }
 function cardSVG(id,x,y,edge){
   const title=caption(id), root=!edge;
@@ -198,7 +199,7 @@ function drawContext(){
   }
   svg.innerHTML=g;
   if($("#shown")) $("#shown").textContent="Показано "+pts.size+" из "+nodes.size;
-  zoom(0);
+  canvasBox();
 }
 let dx=0,dy=0,drag=null;
 function zoom(step){
@@ -208,7 +209,9 @@ function zoom(step){
 }
 function canvasBox(){
   const w=width/scale,h=height/scale;
-  $("#network").setAttribute("viewBox",[width/2-w/2+dx,height/2-h/2+dy,w,h].join(" "));
+  const box=[width/2-w/2+dx,height/2-h/2+dy,w,h];
+  $("#network").setAttribute("viewBox",box.join(" "));
+  studio.minimap(box);
 }
 document.addEventListener("pointerdown",e=>{
   if(e.target.closest("#network") && !e.target.closest(".vertex")){
