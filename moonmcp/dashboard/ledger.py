@@ -13,6 +13,7 @@ from pathlib import Path
 from .. import check_status
 from ..flags import _effective_status
 from ..journal_check import check_location, journal_reader, state_info
+from .graph_review import GraphReview
 
 LIMIT = 600
 STATES = frozenset(
@@ -97,7 +98,8 @@ def ref(prefix: str, value: object) -> str:
 
 
 class Projection:
-    def __init__(self, db: sqlite3.Connection):
+    def __init__(self, db: sqlite3.Connection, *, owner: bool = False):
+        self.review = GraphReview(owner=owner)
         self.db = db
         self.nodes: dict[str, dict] = {}
         self.edges: list[list[str]] = []
@@ -160,6 +162,8 @@ class Projection:
         for i, dt, trust, rev, name, identity, kind in self.rows("entities"):
             code = ref("E", i)
             self.add("entities", code, dt, trust, rev)
+            if code in self.nodes:
+                self.review.entity(code, kind, identity, name)
             if code in self.nodes and kind in ENTITY_LABELS:
                 self.nodes[code]["category"] = kind
             self.entities.setdefault((identity, name), []).append(code)
@@ -172,7 +176,9 @@ class Projection:
             self.add("marks", code, dt, _effective_status(state, expiry, now))
             self.flags[fid] = code
 
-    def compare_keys(self, code: str, raw: str | None) -> dict | None:
+    def compare_keys(
+        self, code: str, raw: str | None, *, current_note: bool = False
+    ) -> dict | None:
         """Assign per-record equality classes, never send hashes or text to readers."""
         try:
             entry = json.loads(raw or "")
@@ -189,6 +195,8 @@ class Projection:
                 digest = hashlib.sha256(json.dumps(value).encode()).digest()
                 key = (code, name, digest)
                 fields[name] = self.fields.setdefault(key, len(self.fields) + 1)
+        if current_note:
+            self.review.note(code, entry)
         return fields
 
     def history(self) -> None:
@@ -200,7 +208,13 @@ class Projection:
                 continue
             if code in self.client_notes:
                 trust = "untrusted"
-            fields = self.compare_keys(code, raw)
+            fields = self.compare_keys(
+                code,
+                raw,
+                current_note=(
+                    table == "memory" and accepted == 1 and rev == self.nodes[code]["current"]
+                ),
+            )
             when = stamp(dt)
             if fields is None or not when:
                 self.gap("revisions")
@@ -256,10 +270,15 @@ class Projection:
                     )
                 )
 
-    def edge(self, key: str, a: str, b: str, relation: str = "") -> None:
+    def edge(self, key: str, a: str, b: str, relation: str = "", identity: str = "") -> None:
         if a not in self.nodes or b not in self.nodes:
             self.gap(key)
+            for code in (a, b):
+                if code in self.nodes:
+                    self.review.unresolved(code)
         else:
+            if key == "relations":
+                self.review.relation(len(self.edges), a, b, relation, identity)
             if relation in RELATION_LABELS:
                 self.edge_labels[len(self.edges)] = relation
             self.edges.append([a, b, key])
@@ -287,6 +306,7 @@ class Projection:
                 self.resolve(src, identity, target),
                 self.resolve(dst, identity, target),
                 relation,
+                identity,
             )
 
     def build(self) -> dict:
@@ -313,6 +333,9 @@ class Projection:
         )
         return {
             "coverage": overall,
+            "graph_review": self.review.result(
+                self.nodes, self.edges, complete=overall == "complete"
+            ),
             "sections": self.sections,
             "nodes": list(self.nodes.values()),
             "edges": self.edges,
@@ -321,11 +344,11 @@ class Projection:
         }
 
 
-def snapshot(root: Path) -> dict:
+def snapshot(root: Path, *, owner: bool = False) -> dict:
     check_location(str(root))
     with journal_reader(root, preserve_idle=True) as db:
         deadline = time.monotonic() + 3
         db.set_progress_handler(lambda: int(time.monotonic() > deadline), 5000)
-        data = Projection(db).build()
+        data = Projection(db, owner=owner).build()
     data["location"] = state_info(str(root))["location_id"]
     return data

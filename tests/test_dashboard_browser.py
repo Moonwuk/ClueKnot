@@ -290,12 +290,13 @@ def _check_incomplete_map(page, app):
 
 
 @pytest.fixture
-def dashboard_reader(tmp_path, monkeypatch):
+def dashboard_session(tmp_path, monkeypatch):
     pw = pytest.importorskip("playwright.sync_api")
     for k in os.environ.copy():
         if k.startswith("MOONMCP_"):
             monkeypatch.delenv(k)
     app = example(tmp_path)
+    owner = app.access.issue("owner", "owner", 5)
     key = app.access.issue("reader", "reader", 5)
     with pw.sync_playwright() as browser, server(app) as http:
         path = browser.chromium.executable_path
@@ -320,12 +321,17 @@ def dashboard_reader(tmp_path, monkeypatch):
             page.fill("#key", key)
             page.click("#login button")
             page.wait_for_selector("#network .root")
-            yield page, app
+            yield page, app, owner
             assert not errors
         finally:
             chromium.close()
             http.shutdown()
             thread.join(timeout=3)
+
+
+@pytest.fixture
+def dashboard_reader(dashboard_session):
+    return dashboard_session[:2]
 
 
 def _download(page, selector, suffix):
@@ -511,3 +517,91 @@ def test_snapshot_gaps_and_import(dashboard_reader):
     assert "Неполная выборка" in page.inner_text("#work")
     assert not page.locator(".snap-delta .removed").count()
     assert page.locator(".snap-delta .uncertain").count() >= 2
+
+
+def test_graph_review_navigation_and_privacy(dashboard_session):
+    page, app, owner = dashboard_session
+    page.click("nav [data-do=inspect]")
+    assert page.locator(".review-tile").count() == 1
+    assert "E-012" in page.inner_text(".review-item.solo")
+    assert not page.locator(".review-item.copies").count()
+    page.click(".review-node .entry")
+    assert "E-012" in page.inner_text(".details")
+    page.click(".review-badge")
+    assert page.input_value("#review-query") == "E-012"
+    page.click("[data-do=logout]")
+    page.fill("#key", owner)
+    page.click("#login button")
+    page.click("nav [data-do=inspect]")
+    assert page.input_value("#review-query") == ""
+    assert page.locator(".review-tile strong").all_text_contents() == ["1", "1", "0"]
+    page.click(".review-tile.copies")
+    assert page.locator(".review-item").count() == 1
+    assert page.locator(".review-item .entry small").all_text_contents() == ["M-008", "M-011"]
+    page.fill("#review-query", "m8")
+    page.select_option("#review-kind", "E")
+    assert "По выбранным условиям" in page.inner_text("#review-results")
+    page.select_option("#review-kind", "M")
+    page.click(".review-item [data-id=M8]")
+    assert "M-008" in page.inner_text(".details")
+    page.click("nav [data-do=inspect]")
+    assert page.input_value("#review-query") == "m8"
+    assert page.input_value("#review-kind") == "M"
+    page.click("[data-do=review-clear]")
+    assert page.locator(".review-item").count() == 2
+    page.click("nav [data-do=snapshots]")
+    page.click("[data-do=snap-add]")
+    data = _download(page, "[data-do=snap-save]", ".json")
+    assert b"graph_review" not in data and b"matches" not in data
+    page.click("nav [data-do=graph]")
+    page.click("[data-do=osi]")
+    page.select_option("#osi-type", "browser")
+    page.click("nav [data-do=inspect]")
+    assert page.locator(".review-tile strong").all_text_contents() == ["1", "1", "0"]
+    app.access.revoke("reader")
+    page.click("[data-do=logout]")
+    page.fill("#key", app.access.issue("second-reader", "reader", 5))
+    page.click("#login button")
+    page.click("nav [data-do=inspect]")
+    assert not page.locator(".copies").count()
+    assert page.evaluate("localStorage.length+sessionStorage.length") == 0
+
+
+def test_graph_review_partial_pagination_and_reload(dashboard_session):
+    page, app, owner = dashboard_session
+    page.click("[data-do=logout]")
+    with closing(sqlite3.connect(app.root / "memory.db")) as db, db:
+        db.execute("INSERT INTO relations VALUES ('browser:8','service:5','','','uses')")
+        db.execute("INSERT INTO relations VALUES ('component:12','missing','','','uses')")
+        db.execute("INSERT INTO relations VALUES ('component:12','component:12','','','uses')")
+        db.executemany(
+            "INSERT INTO entities VALUES (?, '2026-01-02','curated',1,?,'','component')",
+            [(i, str(i)) for i in range(13, 40)],
+        )
+    page.fill("#key", owner)
+    page.click("#login button")
+    page.click("nav [data-do=inspect]")
+    assert "Статус сироты не подтверждён" in page.inner_text(".review-intro")
+    assert "Другой конец" in page.inner_text(".review-item.solo")
+    assert page.locator(".review-item").count() == 20
+    page.click("[data-do=review-more]")
+    assert page.locator(".review-item").count() == 30
+    page.click(".review-tile.edges")
+    assert page.locator(".review-item.edges .entry small").all_text_contents() == ["E-008", "E-005"]
+    assert "использует" in page.inner_text(".review-arrow")
+    page.click("[data-do=theme]")
+    for width in (320, 390, 1024, 1360):
+        page.set_viewport_size({"width": width, "height": 920})
+        assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+        assert "undefined" not in page.inner_text("#work")
+    with closing(sqlite3.connect(app.root / "memory.db")) as db, db:
+        db.execute(
+            "DELETE FROM relations WHERE rowid=(SELECT max(rowid) FROM relations WHERE src='browser:8')"
+        )
+        db.execute("DELETE FROM relations WHERE dst='missing'")
+    page.click("[data-do=refresh]")
+    page.wait_for_selector("#notice")
+    assert page.locator(".review-tile.edges strong").inner_text() == "0"
+    assert "Есть только связь с собой" in page.inner_text(".review-item.solo")
+    page.click(".review-tile.edges")
+    assert "Проверка неполная" in page.inner_text("#review-results")

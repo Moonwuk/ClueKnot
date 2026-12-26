@@ -231,6 +231,8 @@ def test_http_roles_and_local_origin(tmp_path):
                 "/studio.css",
                 "/studio.js",
                 "/snapshots.js",
+                "/review.js",
+                "/review.css",
                 "/graph.js",
                 "/osi-layout.js",
                 "/osi.js",
@@ -250,10 +252,15 @@ def test_http_roles_and_local_origin(tmp_path):
             send(Origin="null", expect=403)
             send(body={"path": "other"}, expect=400)
             assert send()["archives"]["status"] in ("ready", "unavailable")
+            assert send()["journal"]["graph_review"]["matches"] == [["M8", "M11"]]
             for role in ("reader", "summary", "billing"):
                 key = send("grant", body={"name": role, "role": role, "minutes": 10})["key"]
                 data = send(token=key)
                 assert ("osi" in data) == (role == "reader")
+                if role == "reader":
+                    assert set(data["journal"]["graph_review"]) == {"isolation"}
+                else:
+                    assert "graph_review" not in data.get("journal", {})
                 assert ("tokens" in data) == (role == "billing")
                 assert ("journal" in data) == (role != "billing")
                 assert ("nodes" in data.get("journal", {})) == (role == "reader")
@@ -486,3 +493,194 @@ def test_osi_annotations_have_bounded_unique_keys():
         osi_map.parse([row, {**row, "from": "E-008", "relation": "uses"}])
     with pytest.raises(ValueError):
         osi_map.parse([{**row, "to": f"E{i + 20}"} for i in range(129)])
+
+
+def test_graph_review_roles_and_read_only_projection(tmp_path):
+    app = example(tmp_path)
+
+    def contents():
+        return {p.name: p.read_bytes() for p in app.root.glob("*.db")}
+
+    before = contents()
+    owner = app.view("owner")["journal"]
+    assert owner["graph_review"] == {
+        "isolation": {"E12": "isolated"},
+        "compared": {"M": 12, "E": 12},
+        "matches": [["M8", "M11"]],
+        "relations_checked": 21,
+        "repeated": [],
+    }
+    reader = app.view("reader")["journal"]
+    assert reader["graph_review"] == {"isolation": {"E12": "isolated"}}
+    assert reader == {**owner, "graph_review": reader["graph_review"]}
+    for role in ("summary", "billing"):
+        assert "graph_review" not in app.view(role).get("journal", {})
+    assert contents() == before
+
+
+def test_graph_review_real_schema_and_private_keys(tmp_path):
+    root = tmp_path / "local"
+    ctx = build_context(Settings(state_dir=str(root)))
+    try:
+        # Distinct spellings in SQLite can represent the same Unicode label.
+        for title in ("План  работ", "план работ"):
+            ctx.memory.add(kind="note", title=title, body=PRIVATE)
+            ctx.memory.add_entity(kind="document", name=title)
+        # Three spaces preserve a third ID. A single space updates note 2 in place.
+        assert ctx.memory.add(kind="note", title="ПЛАН   работ", body=PRIVATE + " changed") == 3
+        ctx.memory.add_entity(kind="module", name="ПЛАН работ")
+    finally:
+        for store in (ctx.flags, ctx.memory, ctx.runs, ctx.findings):
+            store.close()
+    data = ledger.snapshot(root, owner=True)
+    assert data["graph_review"]["matches"] == [["E1", "E2"], ["M1", "M2"]]
+    assert data["graph_review"]["compared"] == {"E": 3, "M": 3}
+    shown = json.dumps(data, ensure_ascii=False)
+    assert PRIVATE not in shown and "работ" not in shown
+
+    # A new current version changes an existing record, not its historical text.
+    ctx = build_context(Settings(state_dir=str(root)))
+    try:
+        assert ctx.memory.add(kind="note", title="ПЛАН работ", body="updated") == 2
+    finally:
+        for store in (ctx.flags, ctx.memory, ctx.runs, ctx.findings):
+            store.close()
+    updated = ledger.snapshot(root, owner=True)
+    assert updated["graph_review"]["matches"] == [["E1", "E2"]]
+    assert updated["graph_review"]["compared"]["M"] == 3
+
+
+def test_graph_review_orphans_and_incomplete_links(tmp_path):
+    app = example(tmp_path)
+
+    def journal():
+        return app.view("owner")["journal"]
+
+    with closing(sqlite3.connect(app.root / "memory.db")) as db, db:
+        db.execute("INSERT INTO relations VALUES ('component:12','component:12','','','uses')")
+        db.execute("UPDATE flag_marks SET active=0 WHERE flag_id='8'")
+        db.execute("UPDATE flag_relations SET active=0 WHERE dst='8'")
+    data = journal()
+    assert data["coverage"] == "complete"
+    assert data["graph_review"]["isolation"] == {"B8": "isolated", "E12": "self"}
+    with closing(sqlite3.connect(app.root / "memory.db")) as db, db:
+        db.execute("INSERT INTO relations VALUES ('component:12',?,'','','uses')", (PRIVATE,))
+    data = journal()
+    assert data["coverage"] == "partial"
+    assert data["graph_review"]["isolation"]["E12"] == "unresolved"
+    assert PRIVATE not in json.dumps(data)
+    with closing(sqlite3.connect(app.root / "memory.db")) as db, db:
+        db.execute("INSERT INTO relations VALUES ('service:5','component:12','','','uses')")
+    assert "E12" not in journal()["graph_review"]["isolation"]
+
+
+def test_graph_review_relation_direction_predicate_and_context(tmp_path):
+    app = example(tmp_path)
+    with closing(sqlite3.connect(app.root / "memory.db")) as db, db:
+        # Both endpoints resolve in each row. Two different custom predicates
+        # and a reversed edge must not become one group of generic arrows.
+        db.executemany(
+            "INSERT INTO relations VALUES (?,?,'','',?)",
+            [
+                ("browser:8", "service:5", "uses"),
+                ("8", "5", "uses"),
+                ("service:5", "browser:8", "uses"),
+                ("browser:8", "service:5", "depends_on"),
+                ("browser:8", "service:5", PRIVATE),
+                ("browser:8", "service:5", PRIVATE + "-other"),
+            ],
+        )
+        db.execute("INSERT INTO relations VALUES ('finding:1','finding:2','','','uses')")
+        db.execute("INSERT INTO relations VALUES ('finding:1','finding:2',?,'','uses')", (PRIVATE,))
+    data = app.view("owner")["journal"]
+    assert data["coverage"] == "complete"
+    [match] = data["graph_review"]["repeated"]
+    assert match["count"] == 3
+    assert data["edges"][match["index"]] == ["E8", "E5", "relations"]
+    assert data["edge_labels"][match["index"]] == "uses"
+    assert PRIVATE not in json.dumps(data)
+    assert data["graph_review"]["relations_checked"] == 29
+    assert app.view("reader")["journal"]["graph_review"] == {"isolation": {"E12": "isolated"}}
+
+
+def test_graph_review_only_matches_comparable_current_revisions(tmp_path):
+    app = example(tmp_path)
+    note = {"kind": "note", "target_identity": PRIVATE, "title": "CAFÉ résumé", "body": PRIVATE}
+    variants = [
+        note,
+        {**note, "title": "cafe\u0301   RÉSUMÉ "},
+        {**note, "target_identity": PRIVATE.upper()},
+        {**note, "body": PRIVATE + " "},
+        {**note, "kind": "lesson"},
+        {**note, "title": "  "},
+        {**note, "body": ""},
+        {**note, "body": " "},
+        {**note, "target_identity": None},
+        {**note, "title": "different"},
+        note,
+        note,
+    ]
+    with closing(sqlite3.connect(app.root / "memory.db")) as db, db:
+        # Identical past and pending revisions do not participate.
+        db.execute(
+            "UPDATE memory_revisions SET content=? WHERE item_type='memory'", (json.dumps(note),)
+        )
+        for i, v in enumerate(variants, 1):
+            db.execute(
+                """UPDATE memory_revisions SET content=? WHERE item_type='memory'
+                          AND item_id=? AND revision=(SELECT revision FROM memory WHERE id=?)""",
+                (json.dumps(v), i, i),
+            )
+        db.execute("UPDATE memory_revisions SET accepted=0 WHERE item_type='memory' AND item_id=11")
+        db.execute(
+            "UPDATE memory_revisions SET content=? WHERE item_type='memory' AND item_id=12",
+            (" " * 65537,),
+        )
+        db.execute("UPDATE entities SET name=? WHERE id=12", (PRIVATE,))
+        db.executemany(
+            "INSERT INTO entities VALUES (?, '2026-01-02','curated',1,?,?,?)",
+            [
+                (13, PRIVATE.upper(), "", "component"),
+                (14, PRIVATE, "", "module"),
+                (15, PRIVATE, PRIVATE, "component"),
+                (16, "  ", "", "component"),
+                (17, "  ", "", "component"),
+                (9007199254740993, PRIVATE, "", "component"),
+            ],
+        )
+    data = app.view("owner")["journal"]
+    assert data["coverage"] == "partial"
+    assert data["graph_review"]["matches"] == [["E12", "E13", "E9007199254740993"], ["M1", "M2"]]
+    assert data["graph_review"]["compared"] == {"M": 6, "E": 16}
+    assert PRIVATE not in json.dumps(data)
+
+
+def test_graph_review_projection_limit_and_missing_sources(tmp_path):
+    app = example(tmp_path)
+    with closing(sqlite3.connect(app.root / "memory.db")) as db, db:
+        db.execute("INSERT INTO relations VALUES ('service:5','component:12','','','uses')")
+        db.executemany(
+            "INSERT INTO relations VALUES ('browser:8','service:5','','','uses')",
+            [()] * ledger.LIMIT,
+        )
+        db.execute("DROP TABLE memory_revisions")
+    data = app.view("owner")["journal"]
+    assert data["coverage"] == "partial" and data["sections"]["relations"]["limited"]
+    assert data["graph_review"]["isolation"]["E12"] == "no_visible_links"
+    assert data["graph_review"]["compared"]["M"] == 0
+    assert data["graph_review"]["matches"] == []
+    [repeated] = data["graph_review"]["repeated"]
+    assert repeated["count"] == ledger.LIMIT
+    assert data["edges"][repeated["index"]] == ["E8", "E5", "relations"]
+
+
+def test_graph_review_ambiguous_revision_is_skipped(tmp_path):
+    app = example(tmp_path)
+    with closing(sqlite3.connect(app.root / "memory.db")) as db, db:
+        db.execute("""INSERT INTO memory_revisions
+          SELECT NULL, item_type, item_id, revision, recorded_at, trust, accepted, 'invalid'
+          FROM memory_revisions WHERE item_type='memory' AND item_id=8 AND revision=3""")
+    data = app.view("owner")["journal"]
+    assert data["coverage"] == "partial"
+    assert data["graph_review"]["matches"] == []
+    assert data["graph_review"]["compared"]["M"] == 11

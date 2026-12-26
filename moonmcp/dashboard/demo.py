@@ -41,7 +41,14 @@ def example(base: Path) -> Dashboard:
                 (i, dt(22 + i * 6), "curated", count),
             )
             for n in range(1, count + 1):
-                content = {"title": str(i), "body": "revision " + str(n), "tags": str(n // 3)}
+                # Two separate notes share their current text for the review example.
+                content = {
+                    "title": str(8 if i == 11 else i),
+                    "body": "revision " + str(n),
+                    "tags": str(n // 3),
+                    "kind": "note",
+                    "target_identity": "",
+                }
                 db.execute(
                     "INSERT INTO memory_revisions VALUES(NULL,'memory',?,?,?,?,?,?)",
                     (

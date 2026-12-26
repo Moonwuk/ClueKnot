@@ -7,6 +7,9 @@ Earlier maintenance entries are available in the [changelog archive](changelog/R
 ## [Unreleased]
 
 ### Added
+- Dashboard graph review lists records without visible neighbours and flags
+  incomplete reads. Owners can inspect possible duplicate objects, current notes
+  and repeated directed relations without exposing source text or changing records.
 - Dashboard graph navigation retains zoom and filters across sections. The OSI
   view explains missing records and supports typed filters and collapsible groups.
 - Compare tab-local graph snapshots, including directed links and OSI metadata.

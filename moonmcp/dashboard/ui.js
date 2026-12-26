@@ -1,6 +1,7 @@
 "use strict";
 const $ = selector => document.querySelector(selector);
 const paths = {
+  inspect:"M3 5h12M3 10h6M3 15h4M19 15a5 5 0 1 1-10 0 5 5 0 0 1 10 0Zm-1.5 3.5L22 23",
   snapshots:"M4 5h4l2-2h4l2 2h4a2 2 0 0 1 2 2v12H2V7a2 2 0 0 1 2-2zM16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0",
   moon:"M20 14A9 9 0 0 1 10 3a9 9 0 1 0 10 11Z",
   sun:"M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 1v2m0 18v2M1 12h2m18 0h2M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2",
@@ -33,7 +34,7 @@ const paths = {
   pulse: "M2 12h5l4-9 3 18 3-9h5",
 };
 const icon = (id, w = 18) => '<svg class="icon" width="'+w+'" height="'+w+'" viewBox="0 0 24 24" aria-hidden="true"><path d="'+paths[id]+'"/></svg>';
-const tabs = {home:"Обзор", graph:"Граф знаний", time:"Хронология", diff:"Сравнение", snapshots:"Снимки",
+const tabs = {home:"Обзор", graph:"Граф знаний", time:"Хронология", diff:"Сравнение", snapshots:"Снимки", inspect:"Проверка графа",
   quality:"Полнота данных", tokens:"Токены", archives:"Архивы", access:"Доступ"};
 const roles = {owner:"Владелец", reader:"Читатель", summary:"Сводка", billing:"Расходы"};
 const kinds = {M:"Заметка", E:"Объект", B:"Закладка", R:"Запись"};
@@ -68,7 +69,7 @@ function notice(text="") {
   $("#notice").hidden=!text;
 }
 function logout(message="") {
-  generation++; studio.exit(); snapshots.reset();
+  generation++; studio.exit(); snapshots.reset(); graphReview.bind(null);
   key=""; state=null; journal={}; nodes.clear(); links.clear(); resetGraph(); graphSize.disconnect(); selected=type=timelineNode=""; view="home";
   $("#modal").close(); $("#modal").replaceChildren();
   $("#rail").replaceChildren(); $("#top").replaceChildren(); $("#work").replaceChildren();
@@ -96,6 +97,7 @@ async function load() {
   nodes=new Map((journal.nodes||[]).map(n=>[n.id,n]));
   links=new Map([...nodes.keys()].map(id=>[id,[]]));
   resetGraph();
+  graphReview.bind(journal.graph_review);
   for(const [index,[from,to,source]] of (journal.edges||[]).entries()){
     const verb=journal.edge_labels?.[index]||source;
     links.get(from).push({from,to,verb,other:to});
@@ -105,7 +107,7 @@ async function load() {
   visit(selected);
   if(!nodes.has(timelineNode)) timelineNode="";
   options=state.role==="owner"?Object.keys(tabs):state.role==="billing"?["tokens"]:
-    state.role==="summary"?["home","quality"]:["home","graph","time","diff","snapshots","quality"];
+    state.role==="summary"?["home","quality"]:["home","graph","time","diff","snapshots","inspect","quality"];
   if(!options.includes(view)) view=options[0];
   $("#gate").hidden=true; $("#shell").hidden=false;
   notice(); render();
@@ -142,7 +144,7 @@ function render() {
   $("#top").innerHTML='<div class="crumb">'+icon("database",17)+(state.demo?"Деможурнал":journal.location?"Журнал "+journal.location.slice(0,6).toUpperCase():"Локальный журнал")+
     ' '+icon("right",13)+'<b>'+tabs[view]+'</b></div><div class="tools">'+(state.demo?'<span class="demo">Демо</span>':'')+
     '<span class="local"><i></i>Локально</span>'+studio.themeButton()+mini("refresh","Обновить данные","refresh")+'</div>';
-  const fn={home:overview,graph:graphPage,time:historyPage,diff:compare,snapshots:snapshots.panel,quality:quality,tokens:tokens,archives:archives,access:access};
+  const fn={home:overview,graph:graphPage,time:historyPage,diff:compare,snapshots:snapshots.panel,inspect:graphReview.panel,quality:quality,tokens:tokens,archives:archives,access:access};
   $("#work").innerHTML='<div class="heading"><h1>'+(view==="home"?"Обзор журнала":tabs[view])+'</h1>'+
     (nodes.size && ["home","graph","time"].includes(view)?'<button data-do="search" class="search">'+icon("search",16)+'Найти запись<kbd>/</kbd></button>':'')+
     '</div>'+fn[view]();
@@ -165,7 +167,7 @@ function overview(){
 function graphPage(){
   if(!nodes.size) return unavailable();
   return graphArea(true)+'<div class="panel">'+
-    '<div class="phead"><h2>Записи графа</h2><span>'+nodes.size+'</span></div><div class="chips all">'+
+    '<div class="phead"><h2>Записи графа · '+nodes.size+'</h2>'+btn("inspect","Проверка графа","inspect","clear")+'</div><div class="chips all">'+
     [...nodes.keys()].slice(0,rows).map(id=>entryButton(id)).join("")+'</div>'+
     (rows<nodes.size?btn("more","Показать ещё"):"")+'</div>';
 }
@@ -184,7 +186,7 @@ function detail() {
     '<div class="kv"><span>Источник</span><b>'+sources[n.origin]+'</b></div>'+
     '<div class="kv"><span>Версия в журнале</span><b>'+(n.current?"v"+n.current:"—")+'</b></div>'+
     '<div class="kv"><span>События</span><b>'+changed.length+'</b></div>'+
-    '<div class="related"><h4>Прямые связи · '+related.length+'</h4><div class="neighbors">'+
+    graphReview.badge(n.id)+'<div class="related"><h4>Прямые связи · '+related.length+'</h4><div class="neighbors">'+
     relatedList(related)+'</div></div></div>'+
     '<div class="actions">'+btn("record-time","История","time")+btn("record-osi","Карта OSI","layers")+btn("record-snapshots","Снимки","snapshots")+(versions.length>1 || changed.filter(e=>e.kind==="decisions").length>1 ?btn("record-diff","Сравнить","diff"):"")+'</div></section>';
 }
@@ -364,6 +366,7 @@ document.addEventListener("click", async e=>{
   if(a==="theme") return studio.theme();
   if(a==="expand") return studio.expand();
   if(a==="svg"||a==="png") return studio.exportMap(a);
+  if(a.startsWith("review-")) return graphReview.action(a,id);
   if(a.startsWith("snap-")) return snapshots.action(a,id);
   if(a==="record-osi"||a==="record-snapshots"||a==="record-time"){
     const current=id || (view==="time"?timelineNode:selected);
