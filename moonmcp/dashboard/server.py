@@ -25,6 +25,8 @@ ASSETS = {
     "/studio.css": ("studio.css", "text/css"),
     "/studio.js": ("studio.js", "text/javascript"),
     "/snapshots.js": ("snapshots.js", "text/javascript"),
+    "/review.js": ("review.js", "text/javascript"),
+    "/review.css": ("review.css", "text/css"),
     "/graph.js": ("graph.js", "text/javascript"),
     "/ui.js": ("ui.js", "text/javascript"),
 }
@@ -120,7 +122,7 @@ class Dashboard:
         if role == "billing":
             return data
         try:
-            journal = ledger.snapshot(self.root)
+            journal = ledger.snapshot(self.root, owner=role == "owner")
         except (ValueError, sqlite3.Error, OSError, TypeError, OverflowError):
             data["journal"] = {"coverage": "unavailable", "sections": {}, "totals": {}}
             return data

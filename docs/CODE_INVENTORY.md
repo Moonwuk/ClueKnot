@@ -2,7 +2,7 @@
 
 [Карта кода](../CODE-MAP.md) · [План V3](ARCHITECTURE_V3_ROADMAP.md) · [Архитектура V2](ARCHITECTURE_V2.md)
 
-В Git числится **428** файлов `.py`. Из них **233** входят в каталог пакета `moonmcp/`. Учтены инициализаторы пакетов и встроенные таблицы данных. Число файлов ничего не говорит о количестве доступных инструментов или тестов.
+В Git числится **429** файлов `.py`. Из них **234** входят в каталог пакета `moonmcp/`. Учтены инициализаторы пакетов и встроенные таблицы данных. Число файлов ничего не говорит о количестве доступных инструментов или тестов.
 
 Индекс собран из `git ls-files`. Числа рядом с каталогами учитывают только непосредственно лежащие в них файлы. После добавления путей в Git выполните `python scripts/code_map.py`. Не редактируйте этот документ вручную.
 
@@ -36,10 +36,10 @@
 - [`strix_adapted.py`](../moonmcp/strix_adapted.py) · [`toolsearch.py`](../moonmcp/toolsearch.py) · [`toolspec.py`](../moonmcp/toolspec.py) · [`usage.py`](../moonmcp/usage.py)
 - [`visibility.py`](../moonmcp/visibility.py)
 
-## moonmcp/dashboard · 5
+## moonmcp/dashboard · 6
 
-- [`__init__.py`](../moonmcp/dashboard/__init__.py) · [`demo.py`](../moonmcp/dashboard/demo.py) · [`ledger.py`](../moonmcp/dashboard/ledger.py) · [`server.py`](../moonmcp/dashboard/server.py)
-- [`storage.py`](../moonmcp/dashboard/storage.py)
+- [`__init__.py`](../moonmcp/dashboard/__init__.py) · [`demo.py`](../moonmcp/dashboard/demo.py) · [`graph_review.py`](../moonmcp/dashboard/graph_review.py) · [`ledger.py`](../moonmcp/dashboard/ledger.py)
+- [`server.py`](../moonmcp/dashboard/server.py) · [`storage.py`](../moonmcp/dashboard/storage.py)
 
 ## moonmcp/external · 3
 

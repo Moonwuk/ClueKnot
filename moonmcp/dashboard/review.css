@@ -1,0 +1,62 @@
+/* Local graph review. Reuse the dashboard palette in both themes. */
+.review-intro p { margin:8px 0 16px; max-width:90ch; font-size:13px }
+.review-tiles { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr)); gap:12px }
+.review-tile,.review-caption,.review-node>div,.review-line,.review-scope,.review-list label {
+  display:flex; align-items:center; gap:9px; flex-wrap:wrap;
+}
+.review-tile,.review-item { --accent:var(--green) }
+.review-tile.solo,.review-item.solo { --accent:#a26313 }
+.review-tile.copies,.review-item.copies { --accent:#7252bd }
+[data-theme=dark] :is(.review-tile,.review-item).solo { --accent:#ffcb83 }
+[data-theme=dark] :is(.review-tile,.review-item).copies { --accent:#c0aaff }
+button.review-tile { text-align:left; justify-content:space-between; padding:16px; gap:5px; border-radius:12px }
+.review-tile span,.review-caption span { display:inline-flex; align-items:center; gap:7px; color:var(--accent) }
+.review-tile strong { font-size:24px; font-weight:650; line-height:1 }
+.review-tile small { width:100%; font-weight:400 }
+button.review-tile[aria-pressed=true],button.review-tile:hover {
+  border-color:var(--accent); background:color-mix(in srgb,var(--accent) 7%,var(--surface));
+  box-shadow:inset 0 0 0 1px var(--accent);
+}
+.review-scope { margin-top:17px; color:var(--muted); font-size:12px; column-gap:18px }
+.review-scope b { font-weight:600; color:var(--ink) }
+.review-intro .review-warning { color:#895708; padding:10px 12px; background:#fff3d3; border-radius:9px }
+[data-theme=dark] .review-intro .review-warning { background:#433321; color:#ffda99 }
+.review-rules { margin-top:14px; padding-top:12px; border-top:1px solid var(--border) }
+.review-rules summary { font-size:13px; font-weight:600; color:var(--green); cursor:pointer }
+.review-list label { margin:0; flex:1 1 190px; min-width:0; border-radius:9px; border:1px solid var(--border); padding-inline:11px; color:var(--muted) }
+.review-list label:focus-within { outline:2px solid var(--green) }
+#review-query { border:none; margin:0; flex:1; padding:9px 0; min-width:0; color:var(--ink); outline:none }
+#review-kind { flex:0 1 190px; min-width:0 }
+.review-line { color:var(--muted); min-height:50px; font-size:12px; justify-content:space-between; margin-block:3px }
+.review-line button { font-size:12px }
+.review-item { padding:18px 0; border-top:1px solid var(--border) }
+.review-item:last-child { padding-bottom:0 }
+.review-caption { margin-bottom:13px; font-size:13px; column-gap:18px }
+.review-caption span { font-weight:600 }
+.review-caption b { color:var(--muted); font-weight:400 }
+.review-pair { display:grid; gap:10px; grid-template-columns:repeat(2,minmax(0,1fr)) }
+.edges .review-pair { grid-template-columns:minmax(0,1fr) auto minmax(0,1fr); align-items:center }
+.review-arrow { font-size:12px; font-weight:600; color:var(--green) }
+.review-node { min-width:0; border:1px solid var(--border); padding:12px; border-radius:12px; background:var(--quiet) }
+.review-node .entry { display:flex; width:100%; font-size:14px; justify-content:flex-start; margin-bottom:9px }
+.review-node .entry small { margin-left:auto; overflow-wrap:anywhere; min-width:48px }
+.review-node .entry .icon { flex:none }
+.review-node .tag,.review-node>div small { font-size:11.5px }
+.review-node>div small:last-child { margin-left:auto }
+button.review-badge { width:100%; background:var(--quiet); margin-block:7px; font-size:12px; color:var(--green); justify-content:flex-start }
+.review-badge .icon:last-child { margin-left:auto }
+@media(max-width:850px) {
+  .review-pair,.edges .review-pair { grid-template-columns:minmax(0,1fr) }
+  .review-arrow { justify-self:center }
+  .review-tile small { width:auto }
+  button.review-tile { padding:12px }
+  .review-tiles { gap:8px }
+}
+@media(max-width:520px) {
+  #review-kind { flex:auto }
+  .review-tile small { display:none }
+  .review-tile strong { font-size:20px }
+  .review-list label { flex-basis:100% }
+  .review-node { padding:9px }
+  .review-caption { align-items:flex-start }
+}
