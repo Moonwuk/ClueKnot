@@ -1,6 +1,12 @@
 "use strict";
 const $ = selector => document.querySelector(selector);
 const paths = {
+  snapshots:"M4 5h4l2-2h4l2 2h4a2 2 0 0 1 2 2v12H2V7a2 2 0 0 1 2-2zM16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0",
+  moon:"M20 14A9 9 0 0 1 10 3a9 9 0 1 0 10 11Z",
+  sun:"M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 1v2m0 18v2M1 12h2m18 0h2M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2",
+  expand:"M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5",
+  shrink:"M4 9h5V4m6 0v5h5M4 15h5v5m6 0v-5h5",
+  layers:"M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5",
   home: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
   graph: "M12 8a3 3 0 1 1 0-6 3 3 0 1 1 0 6M5 21a3 3 0 1 1 0-6 3 3 0 1 1 0 6M19 21a3 3 0 1 1 0-6 3 3 0 1 1 0 6M10 8l-4 7m8-7 4 7M8 18h8",
   time: "M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v5l3 2",
@@ -27,7 +33,7 @@ const paths = {
   pulse: "M2 12h5l4-9 3 18 3-9h5",
 };
 const icon = (id, w = 18) => '<svg class="icon" width="'+w+'" height="'+w+'" viewBox="0 0 24 24" aria-hidden="true"><path d="'+paths[id]+'"/></svg>';
-const tabs = {home:"Обзор", graph:"Граф знаний", time:"Хронология", diff:"Сравнение",
+const tabs = {home:"Обзор", graph:"Граф знаний", time:"Хронология", diff:"Сравнение", snapshots:"Снимки",
   quality:"Полнота данных", tokens:"Токены", archives:"Архивы", access:"Доступ"};
 const roles = {owner:"Владелец", reader:"Читатель", summary:"Сводка", billing:"Расходы"};
 const kinds = {M:"Заметка", E:"Объект", B:"Закладка", R:"Запись"};
@@ -62,7 +68,7 @@ function notice(text="") {
   $("#notice").hidden=!text;
 }
 function logout(message="") {
-  generation++;
+  generation++; studio.exit(); snapshots.reset();
   key=""; state=null; journal={}; nodes.clear(); links.clear(); resetGraph(); graphSize.disconnect(); selected=type=timelineNode=""; view="home";
   $("#modal").close(); $("#modal").replaceChildren();
   $("#rail").replaceChildren(); $("#top").replaceChildren(); $("#work").replaceChildren();
@@ -85,6 +91,7 @@ async function request(action, data={}) {
 }
 async function load() {
   const fresh=await request("view");
+  snapshots.bind(fresh.journal?.location,fresh.role);
   state=fresh; journal=state.journal||{};
   nodes=new Map((journal.nodes||[]).map(n=>[n.id,n]));
   links=new Map([...nodes.keys()].map(id=>[id,[]]));
@@ -98,7 +105,7 @@ async function load() {
   visit(selected);
   if(!nodes.has(timelineNode)) timelineNode="";
   options=state.role==="owner"?Object.keys(tabs):state.role==="billing"?["tokens"]:
-    state.role==="summary"?["home","quality"]:["home","graph","time","diff","quality"];
+    state.role==="summary"?["home","quality"]:["home","graph","time","diff","snapshots","quality"];
   if(!options.includes(view)) view=options[0];
   $("#gate").hidden=true; $("#shell").hidden=false;
   notice(); render();
@@ -121,7 +128,8 @@ setInterval(async()=>{
 window.addEventListener("pagehide",()=>logout());
 function go(target) {
   if(!options.includes(target)) return;
-  view=target; rows=40; type=""; timelineNode=""; scale=1;
+  if(!["graph","home"].includes(target)) studio.exit();
+  view=target; rows=40;
   notice(); render(); window.scrollTo(0,0);
 }
 function render() {
@@ -133,14 +141,15 @@ function render() {
     btn("logout","Выйти","exit","clear")+'</div>';
   $("#top").innerHTML='<div class="crumb">'+icon("database",17)+(state.demo?"Деможурнал":journal.location?"Журнал "+journal.location.slice(0,6).toUpperCase():"Локальный журнал")+
     ' '+icon("right",13)+'<b>'+tabs[view]+'</b></div><div class="tools">'+(state.demo?'<span class="demo">Демо</span>':'')+
-    '<span class="local"><i></i>Локально</span>'+mini("refresh","Обновить данные","refresh")+'</div>';
-  const fn={home:overview,graph:graphPage,time:historyPage,diff:compare,quality:quality,tokens:tokens,archives:archives,access:access};
+    '<span class="local"><i></i>Локально</span>'+studio.themeButton()+mini("refresh","Обновить данные","refresh")+'</div>';
+  const fn={home:overview,graph:graphPage,time:historyPage,diff:compare,snapshots:snapshots.panel,quality:quality,tokens:tokens,archives:archives,access:access};
   $("#work").innerHTML='<div class="heading"><h1>'+(view==="home"?"Обзор журнала":tabs[view])+'</h1>'+
     (nodes.size && ["home","graph","time"].includes(view)?'<button data-do="search" class="search">'+icon("search",16)+'Найти запись<kbd>/</kbd></button>':'')+
     '</div>'+fn[view]();
   graphSize.disconnect();
   osiLayout.mount();
   if($("#network")) draw();
+  studio.mount();
 }
 function stats() {
   const data=journal.totals||{};
@@ -177,11 +186,11 @@ function detail() {
     '<div class="kv"><span>События</span><b>'+changed.length+'</b></div>'+
     '<div class="related"><h4>Прямые связи · '+related.length+'</h4><div class="neighbors">'+
     relatedList(related)+'</div></div></div>'+
-    '<div class="actions">'+btn("record-time","История","time")+(versions.length>1 || changed.filter(e=>e.kind==="decisions").length>1 ?btn("record-diff","Сравнить","diff"):"")+'</div></section>';
+    '<div class="actions">'+btn("record-time","История","time")+btn("record-osi","Карта OSI","layers")+btn("record-snapshots","Снимки","snapshots")+(versions.length>1 || changed.filter(e=>e.kind==="decisions").length>1 ?btn("record-diff","Сравнить","diff"):"")+'</div></section>';
 }
 
 function timeline(limit){
-  const events=(journal.events||[]).filter(e=>(!type||type===e.kind)&&(!timelineNode||timelineNode===e.node));
+  const events=(journal.events||[]).filter(e=>view!=="time"||((!type||type===e.kind)&&(!timelineNode||timelineNode===e.node)));
   const controls=view==="time"?'<div class="filters"><select aria-label="Тип события" id="type">'+opt("","Все события",type)+
     ["created","revision","decisions","reviews","external","history","marked","unmarked","linked","relation_retired","review"].map(k=>opt(k,words[k],type)).join("")+'</select>'+
     '<select aria-label="Запись" id="timeNode">'+opt("","Все записи",timelineNode)+
@@ -199,6 +208,7 @@ function historyPage(){
   const events=journal.events.filter(e=>e.node===timelineNode).reverse()
     .sort((a,b)=>Number(!a.at)-Number(!b.at)||(a.at===b.at?Number(b.kind==="created")-Number(a.kind==="created"):0));
   return (timelineNode?'<section class="panel origin"><div class="phead"><h2>История · '+esc(label(timelineNode))+'</h2>'+jump(timelineNode,"choose")+
+    '<div class="record-links">'+btn("record-osi","Карта OSI","layers")+btn("record-snapshots","Снимки","snapshots")+'</div>'+
     '</div><div class="flow">'+events.map(e=>'<div class="step '+e.node[0]+'"><b>'+words[e.kind]+(e.n?' v'+e.n:"")+'</b><small>'+date(e.at)+'</small>'+
       (e.kind==="created"?'<small>'+sources[nodes.get(e.node).origin]+'</small>':"")+(e.state?tag(e.state):"")+'</div>').join("")+'</div></section>':"")+timeline(rows);
 }
@@ -211,20 +221,19 @@ function compare(){
   if(!nodes.size) return unavailable();
   const candidates=[...nodes.keys()].filter(k=>versions(k).length>=2);
   if(!candidates.length) return empty("Для сравнения нужны две версии записи или два решения по одной записи.");
-  if(!candidates.includes(selected)) selected=candidates[0];
-  const list=versions(selected);
-  visit(selected);
-  const title=selected[0]==="R"?"Решение":"Версия";
+  const current=candidates.includes(selected)?selected:candidates[0];
+  const list=versions(current);
+  const title=current[0]==="R"?"Решение":"Версия";
   const selector=(id,cur)=>'<select aria-label="'+id+'" id="'+id+'">'+list.map(x=>opt(x.n,title+" "+x.n+" · "+date(x.at),cur)).join("")+'</select>';
   const content='<section class="panel pad"><h2>Изменения одной записи</h2><p>Показаны факты изменения полей. Содержимое записей остаётся в журнале.</p>'+
-    '<div class="filters">'+entryButton(selected)+'<select id="item" aria-label="Запись">'+candidates.map(k=>opt(k,label(k),selected)).join("")+'</select>'+
+    '<div class="filters">'+entryButton(current)+'<select id="item" aria-label="Запись">'+candidates.map(k=>opt(k,label(k),current)).join("")+'</select>'+
     selector("from",list.at(-2).n)+icon("right")+selector("to",list.at(-1).n)+'</div><div id="changes"></div></section>';
   queueMicrotask(changes);
   return content;
 }
 function changes(){
   if(!$("#changes")) return;
-  const list=versions(selected), a=list.find(v=>v.n===Number($("#from").value)),b=list.find(v=>v.n===Number($("#to").value));
+  const list=versions($("#item").value), a=list.find(v=>v.n===Number($("#from").value)),b=list.find(v=>v.n===Number($("#to").value));
   const row=(field,x,y)=>'<tr><td>'+field+'</td><td>'+x+'</td><td>'+y+'</td><td>'+(x===y?"Без изменений":"Изменено")+'</td></tr>';
   const diff=[row("Статус",words[a.state],words[b.state]),row("Время UTC",date(a.at),date(b.at))];
   if(a.accepted!==undefined) diff.push(row("Версия принята",a.accepted?"Да":"Нет",b.accepted?"Да":"Нет"));
@@ -352,6 +361,21 @@ document.addEventListener("click", async e=>{
   if(!el||!state||busy) return;
   const a=el.dataset.do,id=el.dataset.id;
   if(options.includes(a)) return go(a);
+  if(a==="theme") return studio.theme();
+  if(a==="expand") return studio.expand();
+  if(a==="svg"||a==="png") return studio.exportMap(a);
+  if(a.startsWith("snap-")) return snapshots.action(a,id);
+  if(a==="record-osi"||a==="record-snapshots"||a==="record-time"){
+    const current=id || (view==="time"?timelineNode:selected);
+    if(!nodes.has(current)) return;
+    if(a==="record-snapshots") return snapshots.focus(current);
+    visit(current);
+    if(a==="record-time"){
+      if(timelineNode!==current) type="";
+      timelineNode=current; return go("time");
+    }
+    graphMode="osi";return go("graph");
+  }
   if(a==="logout") return logout();
   if(a==="close") return dialog.close();
   if(a==="search") return search();
@@ -365,7 +389,7 @@ document.addEventListener("click", async e=>{
     graphMode=a; render();
     $('[data-do="'+a+'"]')?.focus({preventScroll:true}); return;
   }
-  if(a==="osi-edge"||a==="osi-level") return osi.pick(a,id);
+  if(a.startsWith("osi-")) return osi.pick(a,id);
   if(a==="refresh"){
     busy=true;
     try{ await load(); notice("Данные обновлены."); }
@@ -376,15 +400,15 @@ document.addEventListener("click", async e=>{
   else if((a==="node"||a==="choose")&&nodes.has(id)){
     dialog.close(); visit(id);
     if(graphMode==="osi") graphMode="direct";
-    if(a==="choose") go("graph"); else render();
+    if(a==="choose"){ studio.exit(); go("graph"); } else render();
     if(e.detail===0) $(".vertex.root")?.focus({preventScroll:true});
   } else if(a==="record-diff") go("diff");
-  else if(a==="record-time"){
-    view="time";type="";timelineNode=selected;rows=40;notice();render();window.scrollTo(0,0);
-  } else if(["grant","revoke","verify","backup","restore"].includes(a)) confirmAction(a,id);
+  else if(["grant","revoke","verify","backup","restore"].includes(a)) confirmAction(a,id);
 });
 document.addEventListener("change",e=>{
   const {id,value}=e.target;
+  if(id.startsWith("snap-")) return snapshots.change(e.target);
+  if(id==="osi-type"||id==="osi-filter") return osi.pick(id,value);
   if(id==="from"||id==="to") return changes();
   if(id==="osi-group") return osi.pick("osi-group",value);
   if(id==="osi-select") return osi.pick("osi-edge",value);
@@ -397,7 +421,9 @@ document.addEventListener("change",e=>{
   rows=40; render();
 });
 document.addEventListener("keydown",e=>{
-  if(!state||dialog.open||busy||e.target.matches("input,select")) return;
+  if(!state||dialog.open||busy) return;
+  if(e.key==="Escape") studio.exit();
+  if(e.target.matches("input,select")) return;
   if(e.altKey && $("#network") && ["ArrowLeft","ArrowRight"].includes(e.key)){
     e.preventDefault(); travel(cursor+(e.key==="ArrowLeft"?-1:1));
   }else if(e.key==="/" && nodes.size){
