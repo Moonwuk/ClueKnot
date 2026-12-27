@@ -81,7 +81,7 @@ const notebook=(()=>{
     if(act==="notebook-json") return workspace.save(manifest(),"clueknot-memory");
     if(act==="notebook-md") return studio.download(new Blob(["# ClueKnot\n\n~~~clueknot\n",JSON.stringify(manifest()),"\n~~~\n"],{type:"text/markdown"}),"clueknot-memory.md");
     if(act==="notebook-old") onlyOld=!onlyOld;
-    if(act==="notebook-forget") peers.delete(id);
+    if(act==="notebook-forget"){workspace.cancel("notebook-"+id);peers.delete(id);}
     render();
   }
   function restore(data){

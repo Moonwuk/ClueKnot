@@ -12,22 +12,27 @@ const workspace=(()=>{
   const choose=(action,id,text)=>'<button data-do="'+action+'" data-id="'+esc(id)+'">'+esc(text)+'</button>';
   const file=(id,label)=>'<label>'+label+'<input type="file" id="'+id+'" accept=".json,application/json"></label>';
   const save=(value,name)=>studio.download(new Blob([JSON.stringify(value)],{type:"application/json"}),name+".json");
+  const reads=new Map();
+  function cancel(id){reads.delete(id);notice();}
   async function read(input,apply,bytes=2097152,parse=JSON.parse){
     const current=epoch, page=view, f=input.files[0];
     input.value="";
     if(!f) return;
+    const token={}, active=()=>current===epoch&&view===page&&reads.get(input.id)===token;
+    reads.set(input.id,token);notice();
     try{
       if(f.size>bytes) throw Error();
       const raw=await f.text();
-      if(current===epoch&&view===page){ apply(parse(raw));render();notice("Файл прочитан во вкладке."); }
-    }catch{if(current===epoch&&view===page) notice("Файл отклонён. Проверьте формат, размер, роль и журнал.");}
+      if(active()){ apply(parse(raw));render();notice("Файл прочитан во вкладке."); }
+    }catch{if(active()) notice("Файл отклонён. Проверьте формат, размер, роль и журнал.");}
+    finally{if(reads.get(input.id)===token) reads.delete(input.id);}
   }
   function reset(){
     board.reset();
     notebook.reset();
     activity.reset();
     health.reset();
-    epoch++; history=[]; role=location="";
+    reads.clear();epoch++; history=[]; role=location="";
   }
   function bind(key,access){
     epoch++;
@@ -157,5 +162,5 @@ const workspace=(()=>{
       details("Не удалось сопоставить · "+lost.length,"<p>Возможна пропущенная, неоднозначная или повреждённая ссылка.</p>"+rowsOf(rows))+
       details("Происхождение связей · "+origins.length,rowsOf(origins))+'</section>'+decisions();
   }
-  return {windowed,redirects,decisions,stamp,restore,history:()=>history,reset,bind,integrity,action,change,stats,details,rowsOf,choose,file,read,save,safeId};
+  return {cancel,windowed,redirects,decisions,stamp,restore,history:()=>history,reset,bind,integrity,action,change,stats,details,rowsOf,choose,file,read,save,safeId};
 })();

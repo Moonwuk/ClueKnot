@@ -107,6 +107,7 @@ const activity=(()=>{
   function action(act){
     if(view!=="activity") return;
     if(act==="activity-template") return workspace.save(sample(),"clueknot-ci-synthetic");
+    if(act==="activity-clear"||act==="activity-demo") workspace.cancel("activity-file");
     if(act==="activity-demo") analyze(sample(),true);
     if(act==="activity-clear") reset();
     if(act==="activity-filter") errorsOnly=!errorsOnly;

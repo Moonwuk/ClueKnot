@@ -678,7 +678,7 @@ def test_local_board_layout_path_and_snapshot(dashboard_reader):
     page.click("[data-do=board-route]")
     assert "не найден" in page.inner_text("#route")
     _upload_json(page, "#board-import", dict(data, role="owner"))
-    page.wait_for_selector("#notice:not([hidden])")
+    page.locator("#notice").filter(has_text="Файл отклонён").wait_for()
     assert "отклонён" in page.inner_text("#notice")
     _upload_json(page, "#board-import", data)
     page.wait_for_selector("[data-card=E8]")
@@ -755,9 +755,26 @@ def test_operations_distinguish_retries_and_copies(dashboard_session):
     assert "private-x" not in page.content()
     page.click("[data-do=activity-clear]")
     assert not page.locator("#operations").count()
+    page.evaluate("""() => {
+        const original = File.prototype.text;
+        File.prototype.text = function () {
+            return new Promise(resolve => {
+                window.finishReading = async () => resolve(await original.call(this));
+            });
+        };
+    }""")
     _upload_json(page, "#activity-file", [dict(data[0], model="<img>")])
-    page.wait_for_selector("#notice:not([hidden])")
+    assert page.is_hidden("#notice")
+    page.evaluate("window.finishReading()")
+    page.locator("#notice").filter(has_text="Файл отклонён").wait_for()
     assert "отклонён" in page.inner_text("#notice")
+    _upload_json(page, "#activity-file", data)
+    assert page.is_hidden("#notice")
+    page.click("[data-do=activity-demo]")
+    page.click("[data-do=activity-clear]")
+    page.evaluate("window.finishReading()")
+    assert not page.locator("#operations").count()
+    assert page.is_hidden("#notice")
 
 
 def test_storage_and_virtual_lists(dashboard_session):
