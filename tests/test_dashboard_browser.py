@@ -728,3 +728,33 @@ def test_notebook_reversible_decisions_and_reconciliation(dashboard_session):
     page.click("nav [data-do=board]")
     assert page.locator("#board-from option").count() == 38
     assert app.view("owner")["journal"] == original
+
+
+def test_operations_distinguish_retries_and_copies(dashboard_session):
+    page, _ = _open_owner(dashboard_session)
+    page.click("nav [data-do=activity]")
+    page.click("[data-do=activity-demo]")
+    assert page.locator("#operations strong").all_text_contents() == ["8", "1", "1", "1", "115"]
+    assert "ci_skipped 0/1" in page.inner_text("#operations")
+    assert "Повторно отмечены 2 из 2" in page.inner_text("#operations")
+    data = json.loads(_download(page, "[data-do=activity-template]", ".json"))
+    rows = [data[0], data[0], dict(data[0], outcome="error"), data[-1], data[-2]]
+    rows.append({"ts": data[0]["ts"], "event": "check", "decision": "deny", "detail": "private-x"})
+    page.set_input_files(
+        "#activity-file",
+        {
+            "name": "local.jsonl",
+            "mimeType": "text/plain",
+            "buffer": "\n".join(map(json.dumps, rows)).encode(),
+        },
+    )
+    page.get_by_text("Данные из файла", exact=True).wait_for()
+    assert page.locator("#operations strong").all_text_contents() == ["2", "1", "1", "0", "—"]
+    page.click("[data-do=activity-filter]")
+    assert page.locator("#activity-list .window-row").count() == 3
+    assert "private-x" not in page.content()
+    page.click("[data-do=activity-clear]")
+    assert not page.locator("#operations").count()
+    _upload_json(page, "#activity-file", [dict(data[0], model="<img>")])
+    page.wait_for_selector("#notice:not([hidden])")
+    assert "отклонён" in page.inner_text("#notice")

@@ -25,6 +25,7 @@ const workspace=(()=>{
   function reset(){
     board.reset();
     notebook.reset();
+    activity.reset();
     epoch++; history=[]; role=location="";
   }
   function bind(key,access){
@@ -32,6 +33,18 @@ const workspace=(()=>{
     if(role!==access||(key&&key!==location)) reset();
     if(key) location=key;
     role=access;
+  }
+  // Fixed-height, windowed rows. SVG spacers keep the page free of inline styles.
+  function windowed(container,list,row){
+    if(!container) return;
+    if(!list.length){container.innerHTML=empty("Нет строк в выборке");return;}
+    const spacer=n=>'<svg width="1" height="'+n*54+'" aria-hidden="true"></svg>';
+    function paint(){
+      const start=Math.max(0,Math.floor(container.scrollTop/54)-4), end=Math.min(start+20,list.length);
+      container.innerHTML=spacer(start)+list.slice(start,end).map((item,i)=>
+        '<div class="window-row" role="listitem" aria-posinset="'+(start+i+1)+'" aria-setsize="'+list.length+'">'+row(item)+'</div>').join("")+spacer(list.length-end);
+    }
+    container.onscroll=paint;paint();
   }
   function groups(){
     const seen=new Set(),out=[];
@@ -143,5 +156,5 @@ const workspace=(()=>{
       details("Не удалось сопоставить · "+lost.length,"<p>Возможна пропущенная, неоднозначная или повреждённая ссылка.</p>"+rowsOf(rows))+
       details("Происхождение связей · "+origins.length,rowsOf(origins))+'</section>'+decisions();
   }
-  return {redirects,decisions,stamp,restore,history:()=>history,reset,bind,integrity,action,change,stats,details,rowsOf,choose,file,read,save,safeId};
+  return {windowed,redirects,decisions,stamp,restore,history:()=>history,reset,bind,integrity,action,change,stats,details,rowsOf,choose,file,read,save,safeId};
 })();

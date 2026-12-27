@@ -42,3 +42,9 @@
 #board text.pin {fill:var(--green)}
 #board-frame {accent-color:var(--green);min-width:120px;flex:1}
 #route {max-height:100px;overflow:auto;color:var(--green)}
+.window-list {overflow:auto;max-height:378px;overscroll-behavior:contain}
+.window-list>svg {display:block}
+.window-row {height:54px;display:grid;grid-template-columns:1fr 1.3fr 1fr .75fr;gap:8px;align-items:center;font-size:13px;border-top:1px solid var(--border)}
+.window-row>* {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.window-row b {color:var(--green)}
+@media(max-width:620px){.window-row{grid-template-columns:1fr 1fr;gap:2px 6px;font-size:12px}}

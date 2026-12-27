@@ -32,6 +32,7 @@ ASSETS = {
     "/workspace.js": ("workspace.js", "text/javascript"),
     "/board.js": ("board.js", "text/javascript"),
     "/notebook.js": ("notebook.js", "text/javascript"),
+    "/activity.js": ("activity.js", "text/javascript"),
     "/ui.js": ("ui.js", "text/javascript"),
 }
 CSP = (
