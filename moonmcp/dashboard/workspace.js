@@ -26,6 +26,7 @@ const workspace=(()=>{
     board.reset();
     notebook.reset();
     activity.reset();
+    health.reset();
     epoch++; history=[]; role=location="";
   }
   function bind(key,access){

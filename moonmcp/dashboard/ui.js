@@ -1,6 +1,7 @@
 "use strict";
 const $ = selector => document.querySelector(selector);
 const paths = {
+  health:"M4 4h16v6H4zM4 14h16v6H4zM8 7h1m-1 10h1",
   activity:"M2 12h5l4-9 4 18 3-9h4",
   notebook:"M5 3h15v18H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2m-2 16q0-2 2-2h15M8 8h7M8 12h4",
   board:"M5 8v8m4 3h7M8 5h8m3 3v8M2 2h6v6H2zM16 2h6v6h-6zM2 16h6v6H2zM16 16h6v6h-6z",
@@ -38,7 +39,7 @@ const paths = {
 };
 const icon = (id, w = 18) => '<svg class="icon" width="'+w+'" height="'+w+'" viewBox="0 0 24 24" aria-hidden="true"><path d="'+paths[id]+'"/></svg>';
 const tabs = {home:"Обзор", graph:"Граф знаний", time:"Хронология", diff:"Сравнение", snapshots:"Снимки", inspect:"Проверка графа",
-  board:"Холст", notebook:"Память", activity:"Операции", quality:"Полнота данных", tokens:"Токены", archives:"Архивы", access:"Доступ"};
+  board:"Холст", notebook:"Память", activity:"Операции", health:"Хранилище", quality:"Полнота данных", tokens:"Токены", archives:"Архивы", access:"Доступ"};
 const roles = {owner:"Владелец", reader:"Читатель", summary:"Сводка", billing:"Расходы"};
 const kinds = {M:"Заметка", E:"Объект", B:"Закладка", R:"Запись"};
 const sources = {manual:"Вручную", inferred:"Вывод", extracted:"Извлечение", activity:"События закладок", history:"Исторические рецензии", notes:"Заметки", entities:"Объекты", records:"Записи", marks:"Закладки",
@@ -95,6 +96,7 @@ async function request(action, data={}) {
 }
 async function load() {
   const fresh=await request("view");
+  health.reset();
   snapshots.bind(fresh.journal?.location,fresh.role);
   workspace.bind(fresh.journal?.location,fresh.role);
   state=fresh; journal=state.journal||{};
@@ -148,14 +150,14 @@ function render() {
   $("#top").innerHTML='<div class="crumb">'+icon("database",17)+(state.demo?"Деможурнал":journal.location?"Журнал "+journal.location.slice(0,6).toUpperCase():"Локальный журнал")+
     ' '+icon("right",13)+'<b>'+tabs[view]+'</b></div><div class="tools">'+(state.demo?'<span class="demo">Демо</span>':'')+
     '<span class="local"><i></i>Локально</span>'+studio.themeButton()+mini("refresh","Обновить данные","refresh")+'</div>';
-  const fn={home:overview,graph:graphPage,time:historyPage,diff:compare,snapshots:snapshots.panel,inspect:()=>graphReview.panel()+workspace.integrity(),board:board.panel,notebook:notebook.panel,activity:activity.panel,quality:quality,tokens:tokens,archives:archives,access:access};
+  const fn={home:overview,graph:graphPage,time:historyPage,diff:compare,snapshots:snapshots.panel,inspect:()=>graphReview.panel()+workspace.integrity(),board:board.panel,notebook:notebook.panel,activity:activity.panel,health:health.panel,quality:quality,tokens:tokens,archives:archives,access:access};
   $("#work").innerHTML='<div class="heading"><h1>'+(view==="home"?"Обзор журнала":tabs[view])+'</h1>'+
     (nodes.size && ["home","graph","time"].includes(view)?'<button data-do="search" class="search">'+icon("search",16)+'Найти запись<kbd>/</kbd></button>':'')+
     '</div>'+fn[view]();
   graphSize.disconnect();
   osiLayout.mount();
   if($("#network")) draw();
-  studio.mount();board.mount();activity.mount();
+  studio.mount();board.mount();activity.mount();health.mount();
 }
 function stats() {
   const data=journal.totals||{};
@@ -348,7 +350,7 @@ function confirmAction(action,id) {
       const result=await request(action,args);
       const note=grant?"Передайте код пользователю по защищённому каналу. После закрытия окна посмотреть его снова нельзя.":
         revoke?"Доступ отозван.":backup?"Сохраните SHA-256 отдельно от копии. Он нужен для восстановления.":
-        action==="restore"?"Журнал восстановлен в новой папке каталога архивов. Рабочий журнал не менялся.":"Содержимое соответствует сохранённому SHA-256.";
+        action==="restore"?"Журнал восстановлен в новой папке каталога архивов. Рабочий журнал не менялся. "+(result.readback.ok?"Обе базы SQLite прошли quick_check. Таблицы читаются.":"Повторное чтение не подтверждено. Проверьте копию перед использованием."):"Содержимое соответствует сохранённому SHA-256.";
       const value=grant?result.key:backup?result.sha256:"";
       box("Готово",'<p>'+note+'</p>'+(result.name?'<code>'+esc(result.name)+'</code>':"")+
         (value?'<label>'+(grant?"Код доступа":"SHA-256")+'<input id="result" autocomplete="off" readonly value="'+esc(value)+'"></label>':"")+
@@ -373,6 +375,7 @@ document.addEventListener("click", async e=>{
   if(a.startsWith("board-")) return board.action(a,id);
   if(a.startsWith("notebook-")) return notebook.action(a,id);
   if(a.startsWith("activity-")) return activity.action(a,id);
+  if(a.startsWith("health-")) return health.action(a,id);
   if(a.startsWith("desk-")) return workspace.action(a,id);
   if(a.startsWith("review-")) return graphReview.action(a,id);
   if(a.startsWith("snap-")) return snapshots.action(a,id);
@@ -421,6 +424,7 @@ document.addEventListener("change",e=>{
   if(id.startsWith("board-")) return board.change(e.target);
   if(id.startsWith("notebook-")) return notebook.change(e.target);
   if(id.startsWith("activity-")) return activity.change(e.target);
+  if(id.startsWith("health-")) return health.change(e.target);
   if(id.startsWith("desk-")) return workspace.change(e.target);
   if(id.startsWith("snap-")) return snapshots.change(e.target);
   if(id==="osi-type"||id==="osi-filter") return osi.pick(id,value);

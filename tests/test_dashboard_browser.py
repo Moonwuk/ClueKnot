@@ -758,3 +758,37 @@ def test_operations_distinguish_retries_and_copies(dashboard_session):
     _upload_json(page, "#activity-file", [dict(data[0], model="<img>")])
     page.wait_for_selector("#notice:not([hidden])")
     assert "отклонён" in page.inner_text("#notice")
+
+
+def test_storage_and_virtual_lists(dashboard_session):
+    page, app = _open_owner(dashboard_session)
+    with closing(sqlite3.connect(app.root / "memory.db")) as db, db:
+        db.executemany(
+            "INSERT INTO entities VALUES (?, '2026-01-01', 'curated',1,?,'','module')",
+            ((i, str(i)) for i in range(13, 410)),
+        )
+    page.click("nav [data-do=health]")
+    page.click("[data-do=health-check]")
+    page.get_by_text("memory.db · в порядке").wait_for()
+    page.select_option("#health-section", "entities")
+    page.wait_for_selector("#health-list .window-row")
+    assert "E-409" in page.inner_text("#health-list")
+    page.click("[data-do=health-next]")
+    page.get_by_text("E-209", exact=True).wait_for()
+    page.click("[data-do=health-back]")
+    page.get_by_text("E-409", exact=True).wait_for()
+    page.click("nav [data-do=activity]")
+    _upload_json(
+        page,
+        "#activity-file",
+        [{"ts": "2026-01-01T00:00:00Z", "event": "row" + str(i)} for i in range(100_000)],
+    )
+    page.wait_for_selector("#activity-list .window-row")
+    assert page.locator("#activity-list .window-row").count() == 20
+    page.eval_on_selector("#activity-list", "el=>el.scrollTop=el.scrollHeight")
+    page.get_by_text("row99999", exact=True).wait_for()
+    assert page.locator("#activity-list .window-row").count() <= 20
+    page.set_viewport_size({"width": 360, "height": 780})
+    for tab in ["notebook", "health", "activity", "board"]:
+        page.click(f"nav [data-do={tab}]")
+        assert page.evaluate("document.documentElement.scrollWidth <= 360")
