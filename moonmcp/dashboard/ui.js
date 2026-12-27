@@ -1,6 +1,10 @@
 "use strict";
 const $ = selector => document.querySelector(selector);
 const paths = {
+  health:"M4 4h16v6H4zM4 14h16v6H4zM8 7h1m-1 10h1",
+  activity:"M2 12h5l4-9 4 18 3-9h4",
+  notebook:"M5 3h15v18H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2m-2 16q0-2 2-2h15M8 8h7M8 12h4",
+  board:"M5 8v8m4 3h7M8 5h8m3 3v8M2 2h6v6H2zM16 2h6v6h-6zM2 16h6v6H2zM16 16h6v6h-6z",
   inspect:"M3 5h12M3 10h6M3 15h4M19 15a5 5 0 1 1-10 0 5 5 0 0 1 10 0Zm-1.5 3.5L22 23",
   snapshots:"M4 5h4l2-2h4l2 2h4a2 2 0 0 1 2 2v12H2V7a2 2 0 0 1 2-2zM16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0",
   moon:"M20 14A9 9 0 0 1 10 3a9 9 0 1 0 10 11Z",
@@ -35,7 +39,7 @@ const paths = {
 };
 const icon = (id, w = 18) => '<svg class="icon" width="'+w+'" height="'+w+'" viewBox="0 0 24 24" aria-hidden="true"><path d="'+paths[id]+'"/></svg>';
 const tabs = {home:"Обзор", graph:"Граф знаний", time:"Хронология", diff:"Сравнение", snapshots:"Снимки", inspect:"Проверка графа",
-  quality:"Полнота данных", tokens:"Токены", archives:"Архивы", access:"Доступ"};
+  board:"Холст", notebook:"Память", activity:"Операции", health:"Хранилище", quality:"Полнота данных", tokens:"Токены", archives:"Архивы", access:"Доступ"};
 const roles = {owner:"Владелец", reader:"Читатель", summary:"Сводка", billing:"Расходы"};
 const kinds = {M:"Заметка", E:"Объект", B:"Закладка", R:"Запись"};
 const sources = {manual:"Вручную", inferred:"Вывод", extracted:"Извлечение", activity:"События закладок", history:"Исторические рецензии", notes:"Заметки", entities:"Объекты", records:"Записи", marks:"Закладки",
@@ -69,7 +73,7 @@ function notice(text="") {
   $("#notice").hidden=!text;
 }
 function logout(message="") {
-  generation++; studio.exit(); snapshots.reset(); graphReview.bind(null);
+  generation++; studio.exit(); snapshots.reset(); workspace.reset(); graphReview.bind(null);
   key=""; state=null; journal={}; nodes.clear(); links.clear(); resetGraph(); graphSize.disconnect(); selected=type=timelineNode=""; view="home";
   $("#modal").close(); $("#modal").replaceChildren();
   $("#rail").replaceChildren(); $("#top").replaceChildren(); $("#work").replaceChildren();
@@ -92,7 +96,9 @@ async function request(action, data={}) {
 }
 async function load() {
   const fresh=await request("view");
+  health.reset();
   snapshots.bind(fresh.journal?.location,fresh.role);
+  workspace.bind(fresh.journal?.location,fresh.role);
   state=fresh; journal=state.journal||{};
   nodes=new Map((journal.nodes||[]).map(n=>[n.id,n]));
   links=new Map([...nodes.keys()].map(id=>[id,[]]));
@@ -100,14 +106,14 @@ async function load() {
   graphReview.bind(journal.graph_review);
   for(const [index,[from,to,source]] of (journal.edges||[]).entries()){
     const verb=journal.edge_labels?.[index]||source;
-    links.get(from).push({from,to,verb,other:to});
-    if(from!==to) links.get(to).push({from,to,verb,other:from});
+    links.get(from).push({from,to,verb,source,other:to});
+    if(from!==to) links.get(to).push({from,to,verb,source,other:from});
   }
   if(!nodes.has(selected)) selected=[...nodes.keys()].sort((a,b)=>links.get(b).length-links.get(a).length)[0]||"";
   visit(selected);
   if(!nodes.has(timelineNode)) timelineNode="";
   options=state.role==="owner"?Object.keys(tabs):state.role==="billing"?["tokens"]:
-    state.role==="summary"?["home","quality"]:["home","graph","time","diff","snapshots","inspect","quality"];
+    state.role==="summary"?["home","quality"]:["home","graph","time","diff","snapshots","inspect","board","quality"];
   if(!options.includes(view)) view=options[0];
   $("#gate").hidden=true; $("#shell").hidden=false;
   notice(); render();
@@ -144,14 +150,14 @@ function render() {
   $("#top").innerHTML='<div class="crumb">'+icon("database",17)+(state.demo?"Деможурнал":journal.location?"Журнал "+journal.location.slice(0,6).toUpperCase():"Локальный журнал")+
     ' '+icon("right",13)+'<b>'+tabs[view]+'</b></div><div class="tools">'+(state.demo?'<span class="demo">Демо</span>':'')+
     '<span class="local"><i></i>Локально</span>'+studio.themeButton()+mini("refresh","Обновить данные","refresh")+'</div>';
-  const fn={home:overview,graph:graphPage,time:historyPage,diff:compare,snapshots:snapshots.panel,inspect:graphReview.panel,quality:quality,tokens:tokens,archives:archives,access:access};
+  const fn={home:overview,graph:graphPage,time:historyPage,diff:compare,snapshots:snapshots.panel,inspect:()=>graphReview.panel()+workspace.integrity(),board:board.panel,notebook:notebook.panel,activity:activity.panel,health:health.panel,quality:quality,tokens:tokens,archives:archives,access:access};
   $("#work").innerHTML='<div class="heading"><h1>'+(view==="home"?"Обзор журнала":tabs[view])+'</h1>'+
     (nodes.size && ["home","graph","time"].includes(view)?'<button data-do="search" class="search">'+icon("search",16)+'Найти запись<kbd>/</kbd></button>':'')+
     '</div>'+fn[view]();
   graphSize.disconnect();
   osiLayout.mount();
   if($("#network")) draw();
-  studio.mount();
+  studio.mount();board.mount();activity.mount();health.mount();
 }
 function stats() {
   const data=journal.totals||{};
@@ -344,7 +350,7 @@ function confirmAction(action,id) {
       const result=await request(action,args);
       const note=grant?"Передайте код пользователю по защищённому каналу. После закрытия окна посмотреть его снова нельзя.":
         revoke?"Доступ отозван.":backup?"Сохраните SHA-256 отдельно от копии. Он нужен для восстановления.":
-        action==="restore"?"Журнал восстановлен в новой папке каталога архивов. Рабочий журнал не менялся.":"Содержимое соответствует сохранённому SHA-256.";
+        action==="restore"?"Журнал восстановлен в новой папке каталога архивов. Рабочий журнал не менялся. "+(result.readback.ok?"Обе базы SQLite прошли quick_check. Таблицы читаются.":"Повторное чтение не подтверждено. Проверьте копию перед использованием."):"Содержимое соответствует сохранённому SHA-256.";
       const value=grant?result.key:backup?result.sha256:"";
       box("Готово",'<p>'+note+'</p>'+(result.name?'<code>'+esc(result.name)+'</code>':"")+
         (value?'<label>'+(grant?"Код доступа":"SHA-256")+'<input id="result" autocomplete="off" readonly value="'+esc(value)+'"></label>':"")+
@@ -366,6 +372,11 @@ document.addEventListener("click", async e=>{
   if(a==="theme") return studio.theme();
   if(a==="expand") return studio.expand();
   if(a==="svg"||a==="png") return studio.exportMap(a);
+  if(a.startsWith("board-")) return board.action(a,id);
+  if(a.startsWith("notebook-")) return notebook.action(a,id);
+  if(a.startsWith("activity-")) return activity.action(a,id);
+  if(a.startsWith("health-")) return health.action(a,id);
+  if(a.startsWith("desk-")) return workspace.action(a,id);
   if(a.startsWith("review-")) return graphReview.action(a,id);
   if(a.startsWith("snap-")) return snapshots.action(a,id);
   if(a==="record-osi"||a==="record-snapshots"||a==="record-time"){
@@ -410,6 +421,11 @@ document.addEventListener("click", async e=>{
 });
 document.addEventListener("change",e=>{
   const {id,value}=e.target;
+  if(id.startsWith("board-")) return board.change(e.target);
+  if(id.startsWith("notebook-")) return notebook.change(e.target);
+  if(id.startsWith("activity-")) return activity.change(e.target);
+  if(id.startsWith("health-")) return health.change(e.target);
+  if(id.startsWith("desk-")) return workspace.change(e.target);
   if(id.startsWith("snap-")) return snapshots.change(e.target);
   if(id==="osi-type"||id==="osi-filter") return osi.pick(id,value);
   if(id==="from"||id==="to") return changes();

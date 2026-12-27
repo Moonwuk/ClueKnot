@@ -165,6 +165,8 @@ def test_owner_only_cold_archive(tmp_path):
     assert archives.action("verify", args)["ok"]
     restored = archives.action("restore", args)
     assert restored["name"].startswith("restored-")
+    assert restored["readback"]["ok"]
+    assert restored["readback"]["counts"]["notes"] == 12
     target = archives.folder / restored["name"]
     assert ledger.snapshot(target)["nodes"] == before["nodes"]
     assert ledger.snapshot(app.root) == before
@@ -232,6 +234,12 @@ def test_http_roles_and_local_origin(tmp_path):
                 "/studio.js",
                 "/snapshots.js",
                 "/review.js",
+                "/workspace.css",
+                "/workspace.js",
+                "/board.js",
+                "/notebook.js",
+                "/activity.js",
+                "/health.js",
                 "/review.css",
                 "/graph.js",
                 "/osi-layout.js",
@@ -252,6 +260,8 @@ def test_http_roles_and_local_origin(tmp_path):
             send(Origin="null", expect=403)
             send(body={"path": "other"}, expect=400)
             assert send()["archives"]["status"] in ("ready", "unavailable")
+            assert send("diagnose")["ok"]
+            assert len(send("page", body={"section": "notes", "before": ""})["rows"]) == 12
             assert send()["journal"]["graph_review"]["matches"] == [["M8", "M11"]]
             for role in ("reader", "summary", "billing"):
                 key = send("grant", body={"name": role, "role": role, "minutes": 10})["key"]
@@ -267,7 +277,15 @@ def test_http_roles_and_local_origin(tmp_path):
                 assert "users" not in data and "archives" not in data
                 if role == "summary":
                     assert set(data["journal"]) == {"totals", "coverage", "sections"}
-                for action in ("grant", "backup", "verify", "restore", "revoke"):
+                for action in (
+                    "grant",
+                    "backup",
+                    "verify",
+                    "restore",
+                    "revoke",
+                    "diagnose",
+                    "page",
+                ):
                     send(action, key, expect=403)
                 assert send("alive", key) == {"role": role}
                 send("revoke", body={"name": role})
@@ -684,3 +702,66 @@ def test_graph_review_ambiguous_revision_is_skipped(tmp_path):
     assert data["coverage"] == "partial"
     assert data["graph_review"]["matches"] == []
     assert data["graph_review"]["compared"]["M"] == 11
+
+
+@pytest.mark.parametrize("size", [10_000, 100_000])
+def test_large_journal_bounded_projection_and_keyset(tmp_path, size):
+    app = example(tmp_path)
+    app.access.issue("owner", "owner", 2)
+    with closing(sqlite3.connect(app.root / "memory.db")) as db, db:
+        db.executemany(
+            """INSERT INTO entities VALUES (?, '2026-01-01', 'curated',1,?,'','module')""",
+            ((i, str(i)) for i in range(13, size + 1)),
+        )
+        db.executemany(
+            "INSERT INTO relations VALUES (?,?,'','','uses')",
+            ((f"module:{i - 1}", f"module:{i}") for i in range(14, size + 1)),
+        )
+    checks = app.request("owner", "diagnose", {})
+    assert checks["ok"] and checks["counts"]["entities"] == size
+    data = app.view("owner")["journal"]
+    assert data["coverage"] == "partial"
+    assert data["sections"]["entities"]["limited"]
+    assert len([n for n in data["nodes"] if n["id"].startswith("E")]) == ledger.LIMIT
+    assert len([e for e in data["edges"] if e[2] == "relations"]) == ledger.LIMIT - 1
+    cursor = ""
+    seen = 0
+    while True:
+        response = app.request("owner", "page", {"section": "entities", "before": cursor})
+        assert 0 < len(response["rows"]) <= 200
+        for code, _, _ in response["rows"]:
+            assert code == f"E{size - seen}"
+            seen += 1
+        cursor = response["next"]
+        if not cursor:
+            break
+    assert seen == size
+
+
+def test_restricted_owner_metadata_and_health_failures(tmp_path, monkeypatch):
+    app = example(tmp_path)
+    app.access.issue("owner", "owner", 2)
+    for invalid in (
+        {},
+        {"section": "other", "before": ""},
+        {"section": "notes", "before": False},
+        {"section": "notes", "before": str(2**63)},
+        {"section": "notes", "before": "", "path": "other"},
+    ):
+        with pytest.raises(ValueError):
+            app.request("owner", "page", invalid)
+    with closing(sqlite3.connect(app.root / "memory.db")) as db, db:
+        db.execute(
+            "UPDATE memory SET source='memory_add', trust='curated',provenance=?", (PRIVATE,)
+        )
+        db.execute("UPDATE memory SET id=9007199254740993 WHERE id=12")
+    result = app.request("owner", "page", {"section": "notes", "before": ""})
+    assert result["rows"][0][0] == "M9007199254740993"
+    assert all(row[2] == "untrusted" for row in result["rows"])
+    assert PRIVATE not in json.dumps(result)
+    monkeypatch.setenv("MOONMCP_EXPECTED_LOCATION_ID", "0" * 24)
+    with pytest.raises(ValueError):
+        app.request("owner", "diagnose", {})
+    monkeypatch.delenv("MOONMCP_EXPECTED_LOCATION_ID")
+    (app.root / "memory.db").write_bytes(b"synthetic unreadable data")
+    assert app.request("owner", "diagnose", {}) == {"ok": False, "status": "unavailable"}

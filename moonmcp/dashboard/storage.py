@@ -11,6 +11,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 
 from .. import persistence, safeguard
+from . import health
 
 MAX_BYTES = 2 * 1024 * 1024
 ARCHIVE = re.compile(r"copy-[0-9]{8}-[0-9]{6}-[0-9a-f]{8}")
@@ -129,4 +130,4 @@ class Archives:
             raise ValueError
         name = "restored-" + stamp
         result = safeguard.copy_journal(source, folder / name, restore_pin=data["pin"])
-        return {"name": name, **result}
+        return {"name": name, **result, "readback": health.diagnose(folder / name, restored=True)}

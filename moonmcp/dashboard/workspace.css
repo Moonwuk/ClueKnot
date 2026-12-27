@@ -1,0 +1,50 @@
+/* Local analysis panels share the journal palette and wrap at phone widths. */
+.desk { margin-block:16px; overflow-wrap:anywhere; min-width:0 }
+.desk p {margin:8px 0 14px;max-width:90ch}
+.desk details { padding-block:12px;border-top:1px solid var(--border) }
+.desk summary {cursor:pointer;font-weight:600}
+.desk summary::marker {color:var(--green)}
+.desk button {padding:7px 10px}
+.desk label {color:var(--muted);font-size:12px;min-width:0}
+.desk input,.desk select {font-size:13px;color:var(--ink);padding:7px 10px}
+.desk label :is(input,select) {display:block;margin-top:3px}
+.desk-line,.desk-stats {display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-block:10px;min-width:0}
+.desk-line>* {min-width:0;max-width:100%}
+.desk-line label {max-width:100%}
+.desk-stats>div {flex:1 1 124px;padding:12px 15px;border-radius:12px;background:var(--quiet);color:var(--muted);font-size:12px}
+.desk-stats strong {display:block;color:var(--ink);font-size:21px}
+.desk-stats>div:first-child {background:var(--tint)}
+.desk-stats>div:first-child strong {color:var(--green)}
+.desk-list {max-height:360px;overflow:auto;overscroll-behavior:contain}
+.desk-list article {padding-block:10px;border-bottom:1px solid var(--border)}
+.desk-list article:last-child {border-bottom:0}
+.desk progress {width:100%;height:9px;accent-color:var(--green)}
+.desk .chosen {background:var(--tint);color:var(--green)}
+.desk .jump {font-size:12px}
+.desk input[type=file] {width:230px;padding:5px}
+.desk input::file-selector-button {color:var(--green);background:var(--tint);border:none;padding:4px 8px;cursor:pointer;border-radius:6px}
+@media(max-width:600px){.desk-stats strong{font-size:18px}.desk .desk-line{gap:6px}.desk-stats>div{flex-basis:104px;padding:9px}.desk .desk-line input{max-width:100%}}
+
+.paper {overflow:auto;background:radial-gradient(var(--border) .9px,transparent 1px) var(--quiet);background-size:18px 18px;border:1px solid var(--border);border-radius:14px}
+#board {display:block;width:100%;min-width:790px;max-height:610px}
+#board [data-pair] {stroke:var(--muted);stroke-width:1.5;opacity:.48;fill:none}
+#board g {cursor:grab;touch-action:none;user-select:none;outline:none}
+#board g:active {cursor:grabbing}
+#board rect {fill:var(--surface);stroke:var(--border);stroke-width:1.5}
+#board g:is(:hover,:focus-visible) rect {stroke:var(--green)}
+#board [aria-pressed=true] rect {stroke:var(--green);stroke-width:2.5;fill:var(--tint)}
+#board circle {fill:#19887c}
+#board .M {fill:#8661c0}
+#board .R {fill:#ce7642}
+#board .B {fill:#337abd}
+#board text {font-size:14px;font-weight:600;fill:var(--ink)}
+#board text.desc {font-size:12px;font-weight:400;fill:var(--muted)}
+#board text.pin {fill:var(--green)}
+#board-frame {accent-color:var(--green);min-width:120px;flex:1}
+#route {max-height:100px;overflow:auto;color:var(--green)}
+.window-list {overflow:auto;max-height:378px;overscroll-behavior:contain}
+.window-list>svg {display:block}
+.window-row {height:54px;display:grid;grid-template-columns:1fr 1.3fr 1fr .75fr;gap:8px;align-items:center;font-size:13px;border-top:1px solid var(--border)}
+.window-row>* {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.window-row b {color:var(--green)}
+@media(max-width:620px){.window-row{grid-template-columns:1fr 1fr;gap:2px 6px;font-size:12px}}

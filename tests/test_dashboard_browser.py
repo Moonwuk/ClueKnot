@@ -605,3 +605,229 @@ def test_graph_review_partial_pagination_and_reload(dashboard_session):
     assert "Есть только связь с собой" in page.inner_text(".review-item.solo")
     page.click(".review-tile.edges")
     assert "Проверка неполная" in page.inner_text("#review-results")
+
+
+def _open_owner(session):
+    page, app, owner = session
+    page.click("[data-do=logout]")
+    page.fill("#key", owner)
+    page.click("#login button")
+    page.wait_for_selector("#network")
+    return page, app
+
+
+def test_integrity_groups_and_decisions(dashboard_session):
+    page, app, _ = dashboard_session
+    page.click("nav [data-do=inspect]")
+    assert "40 / 40" in page.inner_text("#integrity")
+    assert not page.locator("#decisions").count()
+    with closing(sqlite3.connect(app.root / "memory.db")) as db, db:
+        db.execute("INSERT INTO relations VALUES ('component:12','missing-secret','','','uses')")
+        db.execute("UPDATE entities SET trust='untrusted' WHERE id=12")
+    page, app = _open_owner(dashboard_session)
+    page.click("nav [data-do=inspect]")
+    assert "40 / 41" in page.inner_text("#integrity")
+    assert "Метка доверия" in page.text_content("#integrity")
+    assert "missing-secret" not in page.content()
+    page.click("[data-do=desk-separate]")
+    page.click("[data-do=refresh]")
+    page.wait_for_selector("[data-do=desk-undo]")
+    page.click("[data-do=desk-undo]")
+    log = json.loads(_download(page, "[data-do=desk-history]", ".json"))
+    assert [row[2] for row in log["history"]] == ["separate", "pending"]
+    assert app.view("owner")["journal"]["unresolved"] == [["relations", "E12", ""]]
+
+
+def _upload_json(page, selector, data):
+    page.set_input_files(
+        selector,
+        {"name": "local.json", "mimeType": "application/json", "buffer": json.dumps(data).encode()},
+    )
+
+
+def test_local_board_layout_path_and_snapshot(dashboard_reader):
+    page, _ = dashboard_reader
+    page.click("nav [data-do=snapshots]")
+    page.click("[data-do=snap-add]")
+    page.click("nav [data-do=board]")
+    page.select_option("#board-from", "E8")
+    page.select_option("#board-to", "E9")
+    page.click("[data-do=board-route]")
+    assert "E-008 ↔ E-005 ↔ E-009" in page.inner_text("#route")
+    card = page.locator("[data-card=E8]")
+    before = card.get_attribute("transform")
+    area = card.bounding_box()
+    page.mouse.move(area["x"] + 20, area["y"] + 12)
+    page.mouse.down()
+    page.mouse.move(area["x"] + 40, area["y"] + 120, steps=4)
+    page.mouse.up()
+    moved = card.get_attribute("transform")
+    assert before != moved
+    card.click()
+    page.locator("[data-card=E5]").press("Enter")
+    assert page.locator("#board [aria-pressed=true]").count() == 2
+    page.fill("#board-name", "Первая схема")
+    page.click("[data-do=board-save]")
+    data = json.loads(_download(page, "[data-do=board-export]", ".json"))
+    assert data["pins"][0][0] == "E8"
+    page.click("[data-do=board-free]")
+    assert card.get_attribute("transform") == before
+    page.click("[data-do=board-open]")
+    assert card.get_attribute("transform") == moved
+    page.select_option("#board-to", "E12")
+    page.click("[data-do=board-route]")
+    assert "не найден" in page.inner_text("#route")
+    _upload_json(page, "#board-import", dict(data, role="owner"))
+    page.locator("#notice").filter(has_text="Файл отклонён").wait_for()
+    assert "отклонён" in page.inner_text("#notice")
+    _upload_json(page, "#board-import", data)
+    page.wait_for_selector("[data-card=E8]")
+    assert card.get_attribute("transform") == moved
+    page.locator("#board-frame").press("Home")
+    assert "UTC · снимок" in page.inner_text("#work")
+    page.set_viewport_size({"width": 360, "height": 780})
+    assert page.evaluate("document.documentElement.scrollWidth <= 360")
+
+
+def test_notebook_reversible_decisions_and_reconciliation(dashboard_session):
+    assert not dashboard_session[0].locator("nav [data-do=notebook]").count()
+    page, app = _open_owner(dashboard_session)
+    original = app.view("owner")["journal"]
+    page.click("nav [data-do=notebook]")
+    page.select_option("#notebook-label-M8", "decision")
+    page.select_option("#notebook-kind", "decision")
+    assert page.locator("#note-rows article").count() == 1
+    page.click("[data-do=desk-group]")
+    page.select_option("#primary-node", "M11")
+    page.click("[data-do=desk-confirm]")
+    page.click("nav [data-do=board]")
+    assert "M-008 → M-011" in page.inner_text("#work")
+    assert page.locator("#board-from option").count() == 37
+    page.click("nav [data-do=notebook]")
+    decisions = json.loads(_download(page, "[data-do=notebook-save]", ".json"))
+    manifest = json.loads(_download(page, "[data-do=notebook-json]", ".json"))
+    md = _download(page, "[data-do=notebook-md]", ".md")
+    page.set_input_files(
+        "#notebook-Obsidian",
+        {"name": "memory.md", "mimeType": "text/markdown", "buffer": md},
+    )
+    page.wait_for_selector("#reconcile details")
+    assert "Совпало · 12" in page.inner_text("#reconcile")
+    _upload_json(page, "#notebook-Hermes", dict(manifest, notes=manifest["notes"][:-1]))
+    page.wait_for_selector("#reconcile details:nth-of-type(2)")
+    assert "расхождений · 1" in page.inner_text("#reconcile")
+    _upload_json(page, "#notebook-OpenCode", dict(manifest, location="0" * 24))
+    page.get_by_text("Другой журнал.", exact=False).wait_for()
+    _open_owner(dashboard_session)
+    page.click("nav [data-do=notebook]")
+    assert not page.locator("[data-do=desk-undo]").count()
+    _upload_json(page, "#notebook-open", decisions)
+    page.wait_for_selector("[data-do=desk-undo]")
+    assert page.input_value("#notebook-label-M8") == "decision"
+    page.click("[data-do=desk-undo]")
+    page.click("nav [data-do=board]")
+    assert page.locator("#board-from option").count() == 38
+    assert app.view("owner")["journal"] == original
+
+
+def test_operations_distinguish_retries_and_copies(dashboard_session):
+    page, _ = _open_owner(dashboard_session)
+    page.click("nav [data-do=activity]")
+    page.click("[data-do=activity-demo]")
+    assert page.locator("#operations strong").all_text_contents() == ["8", "1", "1", "1", "115"]
+    assert "ci_skipped 0/1" in page.inner_text("#operations")
+    assert "Повторно отмечены 2 из 2" in page.inner_text("#operations")
+    data = json.loads(_download(page, "[data-do=activity-template]", ".json"))
+    rows = [data[0], data[0], dict(data[0], outcome="error"), data[-1], data[-2]]
+    rows.append({"ts": data[0]["ts"], "event": "check", "decision": "deny", "detail": "private-x"})
+    page.set_input_files(
+        "#activity-file",
+        {
+            "name": "local.jsonl",
+            "mimeType": "text/plain",
+            "buffer": "\n".join(map(json.dumps, rows)).encode(),
+        },
+    )
+    page.get_by_text("Данные из файла", exact=True).wait_for()
+    assert page.locator("#operations strong").all_text_contents() == ["2", "1", "1", "0", "—"]
+    page.click("[data-do=activity-filter]")
+    assert page.locator("#activity-list .window-row").count() == 3
+    assert "private-x" not in page.content()
+    page.click("[data-do=activity-clear]")
+    assert not page.locator("#operations").count()
+    page.evaluate("""() => {
+        const original = File.prototype.text;
+        File.prototype.text = function () {
+            return new Promise(resolve => {
+                window.finishReading = async () => resolve(await original.call(this));
+            });
+        };
+    }""")
+    _upload_json(page, "#activity-file", [dict(data[0], model="<img>")])
+    assert page.is_hidden("#notice")
+    page.evaluate("window.finishReading()")
+    page.locator("#notice").filter(has_text="Файл отклонён").wait_for()
+    assert "отклонён" in page.inner_text("#notice")
+    _upload_json(page, "#activity-file", data)
+    assert page.is_hidden("#notice")
+    page.click("[data-do=activity-demo]")
+    page.click("[data-do=activity-clear]")
+    page.evaluate("window.finishReading()")
+    assert not page.locator("#operations").count()
+    assert page.is_hidden("#notice")
+
+
+def test_storage_and_virtual_lists(dashboard_session):
+    page, app = _open_owner(dashboard_session)
+    with closing(sqlite3.connect(app.root / "memory.db")) as db, db:
+        db.executemany(
+            "INSERT INTO entities VALUES (?, '2026-01-01', 'curated',1,?,'','module')",
+            ((i, str(i)) for i in range(13, 410)),
+        )
+    page.click("nav [data-do=health]")
+    page.click("[data-do=health-check]")
+    page.get_by_text("memory.db · в порядке").wait_for()
+    page.select_option("#health-section", "entities")
+    page.wait_for_selector("#health-list .window-row")
+    assert "E-409" in page.inner_text("#health-list")
+    page.click("[data-do=health-next]")
+    page.get_by_text("E-209", exact=True).wait_for()
+    page.click("[data-do=health-back]")
+    page.get_by_text("E-409", exact=True).wait_for()
+    page.click("nav [data-do=activity]")
+    _upload_json(
+        page,
+        "#activity-file",
+        [{"ts": "2026-01-01T00:00:00Z", "event": "row" + str(i)} for i in range(100_000)],
+    )
+    page.wait_for_selector("#activity-list .window-row")
+    assert page.locator("#activity-list .window-row").count() == 20
+    page.eval_on_selector("#activity-list", "el=>el.scrollTop=el.scrollHeight")
+    page.get_by_text("row99999", exact=True).wait_for()
+    assert page.locator("#activity-list .window-row").count() <= 20
+    page.set_viewport_size({"width": 360, "height": 780})
+    for tab in ["notebook", "health", "activity", "board"]:
+        page.click(f"nav [data-do={tab}]")
+        assert page.evaluate("document.documentElement.scrollWidth <= 360")
+
+
+def test_memory_refresh_retires_group_and_dates_only_accepted_revision(dashboard_session):
+    page, app = _open_owner(dashboard_session)
+    page.click("nav [data-do=notebook]")
+    page.click("[data-do=desk-group]")
+    page.click("[data-do=desk-confirm]")
+    page.wait_for_selector("[data-do=desk-undo]")
+    with closing(sqlite3.connect(app.root / "memory.db")) as db, db:
+        db.execute(
+            "UPDATE memory_revisions SET recorded_at='2001-01-01' "
+            "WHERE item_type='memory' AND item_id=11"
+        )
+        db.execute("UPDATE memory SET revision=7 WHERE id=8")
+    page.click("[data-do=refresh]")
+    page.wait_for_selector("#notice")
+    page.click("[data-do=notebook-old]")
+    assert page.locator("#note-rows article").count() == 1
+    assert "M-011" in page.inner_text("#note-rows")
+    assert "другой состав" in page.text_content("#decisions")
+    page.click("nav [data-do=board]")
+    assert page.locator("#board-from option").count() == 38

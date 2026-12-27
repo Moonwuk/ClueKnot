@@ -14,7 +14,7 @@ from pathlib import Path
 from threading import Lock
 
 from .. import osi_map
-from . import ledger, storage
+from . import health, ledger, storage
 
 ASSETS = {
     "/": ("index.html", "text/html"),
@@ -28,6 +28,12 @@ ASSETS = {
     "/review.js": ("review.js", "text/javascript"),
     "/review.css": ("review.css", "text/css"),
     "/graph.js": ("graph.js", "text/javascript"),
+    "/workspace.css": ("workspace.css", "text/css"),
+    "/workspace.js": ("workspace.js", "text/javascript"),
+    "/board.js": ("board.js", "text/javascript"),
+    "/notebook.js": ("notebook.js", "text/javascript"),
+    "/activity.js": ("activity.js", "text/javascript"),
+    "/health.js": ("health.js", "text/javascript"),
     "/ui.js": ("ui.js", "text/javascript"),
 }
 CSP = (
@@ -143,6 +149,10 @@ class Dashboard:
             return self.view(role)
         if role != "owner":
             raise PermissionError
+        if action == "diagnose" and not body:
+            return health.diagnose(self.root)
+        if action == "page":
+            return health.page(self.root, body)
         if action == "grant" and set(body) == {"name", "role", "minutes"}:
             return {"key": self.access.issue(**body)}
         if action == "revoke" and set(body) == {"name"}:

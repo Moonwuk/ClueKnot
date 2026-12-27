@@ -7,6 +7,9 @@ Earlier maintenance entries are available in the [changelog archive](changelog/R
 ## [Unreleased]
 
 ### Added
+- Dashboard now includes graph integrity checks, a movable board with snapshot playback,
+  reversible owner views of duplicate records, memory manifests, and offline operation summaries.
+  Owners can page through journal metadata, check SQLite, and verify restored copies by reading them back.
 - Dashboard graph review lists records without visible neighbours and flags
   incomplete reads. Owners can inspect possible duplicate objects, current notes
   and repeated directed relations without exposing source text or changing records.
