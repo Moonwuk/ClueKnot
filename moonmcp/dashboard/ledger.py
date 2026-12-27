@@ -274,7 +274,9 @@ class Projection:
     def edge(self, key: str, a: str, b: str, relation: str = "", identity: str = "") -> None:
         if a not in self.nodes or b not in self.nodes:
             self.gap(key)
-            self.unresolved.append([key, a if a in self.nodes else "", b if b in self.nodes else ""])
+            self.unresolved.append(
+                [key, a if a in self.nodes else "", b if b in self.nodes else ""]
+            )
             for code in (a, b):
                 if code in self.nodes:
                     self.review.unresolved(code)

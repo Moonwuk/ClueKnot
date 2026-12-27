@@ -809,3 +809,25 @@ def test_storage_and_virtual_lists(dashboard_session):
     for tab in ["notebook", "health", "activity", "board"]:
         page.click(f"nav [data-do={tab}]")
         assert page.evaluate("document.documentElement.scrollWidth <= 360")
+
+
+def test_memory_refresh_retires_group_and_dates_only_accepted_revision(dashboard_session):
+    page, app = _open_owner(dashboard_session)
+    page.click("nav [data-do=notebook]")
+    page.click("[data-do=desk-group]")
+    page.click("[data-do=desk-confirm]")
+    page.wait_for_selector("[data-do=desk-undo]")
+    with closing(sqlite3.connect(app.root / "memory.db")) as db, db:
+        db.execute(
+            "UPDATE memory_revisions SET recorded_at='2001-01-01' "
+            "WHERE item_type='memory' AND item_id=11"
+        )
+        db.execute("UPDATE memory SET revision=7 WHERE id=8")
+    page.click("[data-do=refresh]")
+    page.wait_for_selector("#notice")
+    page.click("[data-do=notebook-old]")
+    assert page.locator("#note-rows article").count() == 1
+    assert "M-011" in page.inner_text("#note-rows")
+    assert "другой состав" in page.text_content("#decisions")
+    page.click("nav [data-do=board]")
+    assert page.locator("#board-from option").count() == 38
