@@ -636,3 +636,54 @@ def test_integrity_groups_and_decisions(dashboard_session):
     log = json.loads(_download(page, "[data-do=desk-history]", ".json"))
     assert [row[2] for row in log["history"]] == ["separate", "pending"]
     assert app.view("owner")["journal"]["unresolved"] == [["relations", "E12", ""]]
+
+
+def _upload_json(page, selector, data):
+    page.set_input_files(
+        selector,
+        {"name": "local.json", "mimeType": "application/json", "buffer": json.dumps(data).encode()},
+    )
+
+
+def test_local_board_layout_path_and_snapshot(dashboard_reader):
+    page, _ = dashboard_reader
+    page.click("nav [data-do=snapshots]")
+    page.click("[data-do=snap-add]")
+    page.click("nav [data-do=board]")
+    page.select_option("#board-from", "E8")
+    page.select_option("#board-to", "E9")
+    page.click("[data-do=board-route]")
+    assert "E-008 ↔ E-005 ↔ E-009" in page.inner_text("#route")
+    card = page.locator("[data-card=E8]")
+    before = card.get_attribute("transform")
+    area = card.bounding_box()
+    page.mouse.move(area["x"] + 20, area["y"] + 12)
+    page.mouse.down()
+    page.mouse.move(area["x"] + 40, area["y"] + 120, steps=4)
+    page.mouse.up()
+    moved = card.get_attribute("transform")
+    assert before != moved
+    card.click()
+    page.locator("[data-card=E5]").press("Enter")
+    assert page.locator("#board [aria-pressed=true]").count() == 2
+    page.fill("#board-name", "Первая схема")
+    page.click("[data-do=board-save]")
+    data = json.loads(_download(page, "[data-do=board-export]", ".json"))
+    assert data["pins"][0][0] == "E8"
+    page.click("[data-do=board-free]")
+    assert card.get_attribute("transform") == before
+    page.click("[data-do=board-open]")
+    assert card.get_attribute("transform") == moved
+    page.select_option("#board-to", "E12")
+    page.click("[data-do=board-route]")
+    assert "не найден" in page.inner_text("#route")
+    _upload_json(page, "#board-import", dict(data, role="owner"))
+    page.wait_for_selector("#notice:not([hidden])")
+    assert "отклонён" in page.inner_text("#notice")
+    _upload_json(page, "#board-import", data)
+    page.wait_for_selector("[data-card=E8]")
+    assert card.get_attribute("transform") == moved
+    page.locator("#board-frame").press("Home")
+    assert "UTC · снимок" in page.inner_text("#work")
+    page.set_viewport_size({"width": 360, "height": 780})
+    assert page.evaluate("document.documentElement.scrollWidth <= 360")

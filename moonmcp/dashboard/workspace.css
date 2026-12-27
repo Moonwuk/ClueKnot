@@ -24,3 +24,21 @@
 .desk input[type=file] {width:230px;padding:5px}
 .desk input::file-selector-button {color:var(--green);background:var(--tint);border:none;padding:4px 8px;cursor:pointer;border-radius:6px}
 @media(max-width:600px){.desk-stats strong{font-size:18px}.desk .desk-line{gap:6px}.desk-stats>div{flex-basis:104px;padding:9px}.desk .desk-line input{max-width:100%}}
+
+.paper {overflow:auto;background:radial-gradient(var(--border) .9px,transparent 1px) var(--quiet);background-size:18px 18px;border:1px solid var(--border);border-radius:14px}
+#board {display:block;width:100%;min-width:790px;max-height:610px}
+#board [data-pair] {stroke:var(--muted);stroke-width:1.5;opacity:.48;fill:none}
+#board g {cursor:grab;touch-action:none;user-select:none;outline:none}
+#board g:active {cursor:grabbing}
+#board rect {fill:var(--surface);stroke:var(--border);stroke-width:1.5}
+#board g:is(:hover,:focus-visible) rect {stroke:var(--green)}
+#board [aria-pressed=true] rect {stroke:var(--green);stroke-width:2.5;fill:var(--tint)}
+#board circle {fill:#19887c}
+#board .M {fill:#8661c0}
+#board .R {fill:#ce7642}
+#board .B {fill:#337abd}
+#board text {font-size:14px;font-weight:600;fill:var(--ink)}
+#board text.desc {font-size:12px;font-weight:400;fill:var(--muted)}
+#board text.pin {fill:var(--green)}
+#board-frame {accent-color:var(--green);min-width:120px;flex:1}
+#route {max-height:100px;overflow:auto;color:var(--green)}

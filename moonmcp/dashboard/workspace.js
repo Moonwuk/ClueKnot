@@ -23,6 +23,7 @@ const workspace=(()=>{
     }catch{if(current===epoch&&view===page) notice("Файл отклонён. Проверьте формат, размер, роль и журнал.");}
   }
   function reset(){
+    board.reset();
     epoch++; history=[]; role=location="";
   }
   function bind(key,access){
@@ -111,5 +112,5 @@ const workspace=(()=>{
       details("Не удалось сопоставить · "+lost.length,"<p>Возможна пропущенная, неоднозначная или повреждённая ссылка.</p>"+rowsOf(rows))+
       details("Происхождение связей · "+origins.length,rowsOf(origins))+'</section>'+decisions();
   }
-  return {reset,bind,integrity,action,change,stats,details,rowsOf,choose,file,read,save,safeId};
+  return {redirects:()=>new Map(),reset,bind,integrity,action,change,stats,details,rowsOf,choose,file,read,save,safeId};
 })();

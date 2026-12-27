@@ -214,5 +214,5 @@ const snapshots=(()=>{
     if(input.id==="snap-right") right=input.value;
     render();
   }
-  return {bind,reset,panel,focus,action,change};
+  return {bind,reset,panel,focus,action,change,frames:()=>saved.map(x=>x.data)};
 })();

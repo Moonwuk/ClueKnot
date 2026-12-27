@@ -1,6 +1,7 @@
 "use strict";
 const $ = selector => document.querySelector(selector);
 const paths = {
+  board:"M5 8v8m4 3h7M8 5h8m3 3v8M2 2h6v6H2zM16 2h6v6h-6zM2 16h6v6H2zM16 16h6v6h-6z",
   inspect:"M3 5h12M3 10h6M3 15h4M19 15a5 5 0 1 1-10 0 5 5 0 0 1 10 0Zm-1.5 3.5L22 23",
   snapshots:"M4 5h4l2-2h4l2 2h4a2 2 0 0 1 2 2v12H2V7a2 2 0 0 1 2-2zM16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0",
   moon:"M20 14A9 9 0 0 1 10 3a9 9 0 1 0 10 11Z",
@@ -35,7 +36,7 @@ const paths = {
 };
 const icon = (id, w = 18) => '<svg class="icon" width="'+w+'" height="'+w+'" viewBox="0 0 24 24" aria-hidden="true"><path d="'+paths[id]+'"/></svg>';
 const tabs = {home:"Обзор", graph:"Граф знаний", time:"Хронология", diff:"Сравнение", snapshots:"Снимки", inspect:"Проверка графа",
-  quality:"Полнота данных", tokens:"Токены", archives:"Архивы", access:"Доступ"};
+  board:"Холст", quality:"Полнота данных", tokens:"Токены", archives:"Архивы", access:"Доступ"};
 const roles = {owner:"Владелец", reader:"Читатель", summary:"Сводка", billing:"Расходы"};
 const kinds = {M:"Заметка", E:"Объект", B:"Закладка", R:"Запись"};
 const sources = {manual:"Вручную", inferred:"Вывод", extracted:"Извлечение", activity:"События закладок", history:"Исторические рецензии", notes:"Заметки", entities:"Объекты", records:"Записи", marks:"Закладки",
@@ -108,7 +109,7 @@ async function load() {
   visit(selected);
   if(!nodes.has(timelineNode)) timelineNode="";
   options=state.role==="owner"?Object.keys(tabs):state.role==="billing"?["tokens"]:
-    state.role==="summary"?["home","quality"]:["home","graph","time","diff","snapshots","inspect","quality"];
+    state.role==="summary"?["home","quality"]:["home","graph","time","diff","snapshots","inspect","board","quality"];
   if(!options.includes(view)) view=options[0];
   $("#gate").hidden=true; $("#shell").hidden=false;
   notice(); render();
@@ -145,14 +146,14 @@ function render() {
   $("#top").innerHTML='<div class="crumb">'+icon("database",17)+(state.demo?"Деможурнал":journal.location?"Журнал "+journal.location.slice(0,6).toUpperCase():"Локальный журнал")+
     ' '+icon("right",13)+'<b>'+tabs[view]+'</b></div><div class="tools">'+(state.demo?'<span class="demo">Демо</span>':'')+
     '<span class="local"><i></i>Локально</span>'+studio.themeButton()+mini("refresh","Обновить данные","refresh")+'</div>';
-  const fn={home:overview,graph:graphPage,time:historyPage,diff:compare,snapshots:snapshots.panel,inspect:()=>graphReview.panel()+workspace.integrity(),quality:quality,tokens:tokens,archives:archives,access:access};
+  const fn={home:overview,graph:graphPage,time:historyPage,diff:compare,snapshots:snapshots.panel,inspect:()=>graphReview.panel()+workspace.integrity(),board:board.panel,quality:quality,tokens:tokens,archives:archives,access:access};
   $("#work").innerHTML='<div class="heading"><h1>'+(view==="home"?"Обзор журнала":tabs[view])+'</h1>'+
     (nodes.size && ["home","graph","time"].includes(view)?'<button data-do="search" class="search">'+icon("search",16)+'Найти запись<kbd>/</kbd></button>':'')+
     '</div>'+fn[view]();
   graphSize.disconnect();
   osiLayout.mount();
   if($("#network")) draw();
-  studio.mount();
+  studio.mount();board.mount();
 }
 function stats() {
   const data=journal.totals||{};
@@ -367,6 +368,7 @@ document.addEventListener("click", async e=>{
   if(a==="theme") return studio.theme();
   if(a==="expand") return studio.expand();
   if(a==="svg"||a==="png") return studio.exportMap(a);
+  if(a.startsWith("board-")) return board.action(a,id);
   if(a.startsWith("desk-")) return workspace.action(a,id);
   if(a.startsWith("review-")) return graphReview.action(a,id);
   if(a.startsWith("snap-")) return snapshots.action(a,id);
@@ -412,6 +414,7 @@ document.addEventListener("click", async e=>{
 });
 document.addEventListener("change",e=>{
   const {id,value}=e.target;
+  if(id.startsWith("board-")) return board.change(e.target);
   if(id.startsWith("desk-")) return workspace.change(e.target);
   if(id.startsWith("snap-")) return snapshots.change(e.target);
   if(id==="osi-type"||id==="osi-filter") return osi.pick(id,value);
