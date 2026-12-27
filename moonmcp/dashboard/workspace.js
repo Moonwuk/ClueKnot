@@ -1,0 +1,115 @@
+"use strict";
+
+// No persistent browser storage. Role changes and logout discard all working copies.
+const workspace=(()=>{
+  let location="",role="",epoch=0,history=[];
+  const owners=()=>role==="owner";
+  const safeId=id=>typeof id==="string"&&/^[MEBR][1-9]\d{0,18}$/.test(id);
+  const title=(k,v)=>'<div><strong>'+esc(v)+'</strong>'+esc(k)+'</div>';
+  const stats=pairs=>'<div class="desk-stats">'+pairs.map(([k,v])=>title(k,v)).join("")+'</div>';
+  const details=(title,body)=>'<details><summary>'+title+'</summary><div class="desk-list">'+body+'</div></details>';
+  const rowsOf=list=>list.map(x=>'<article>'+x+'</article>').join("")||'<p>Нет в выборке</p>';
+  const choose=(action,id,text)=>'<button data-do="'+action+'" data-id="'+esc(id)+'">'+esc(text)+'</button>';
+  const file=(id,label)=>'<label>'+label+'<input type="file" id="'+id+'" accept=".json,application/json"></label>';
+  const save=(value,name)=>studio.download(new Blob([JSON.stringify(value)],{type:"application/json"}),name+".json");
+  async function read(input,apply,bytes=2097152){
+    const current=epoch, page=view, f=input.files[0];
+    input.value="";
+    if(!f) return;
+    try{
+      if(f.size>bytes) throw Error();
+      const raw=await f.text();
+      if(current===epoch&&view===page){ apply(JSON.parse(raw));render();notice("Файл прочитан во вкладке."); }
+    }catch{if(current===epoch&&view===page) notice("Файл отклонён. Проверьте формат, размер, роль и журнал.");}
+  }
+  function reset(){
+    epoch++; history=[]; role=location="";
+  }
+  function bind(key,access){
+    epoch++;
+    if(role!==access||(key&&key!==location)) reset();
+    if(key) location=key;
+    role=access;
+  }
+  function groups(){
+    const seen=new Set(),out=[];
+    for(const start of nodes.keys()){
+      if(seen.has(start)) continue;
+      const ids=[start];
+      seen.add(start);
+      for(const id of ids) for(const {other} of links.get(id)){
+        if(!seen.has(other)){seen.add(other);ids.push(other);}
+      }
+      if(ids.length>1) out.push(ids);
+    }
+    return out.sort((a,b)=>b.length-a.length);
+  }
+  function contradictions(){
+    const issues=[];
+    for(const n of nodes.values()){
+      if(!"ME".includes(n.id[0])) continue;
+      const accepted=n.versions.filter(v=>v.accepted), current=accepted.filter(v=>v.n===n.current);
+      if(!current.length) issues.push([n.id,"В выборке нет принятой текущей версии"]);
+      if(current.length>1) issues.push([n.id,"Несколько принятых копий текущей версии"]);
+      if(current.some(v=>v.state!==n.state)) issues.push([n.id,"Метка доверия расходится с текущей версией"]);
+      if(accepted.some(v=>v.n>n.current)) issues.push([n.id,"Есть принятая версия новее указанной"]);
+    }
+    return issues;
+  }
+  const stamp=id=>[id,nodes.get(id).current,nodes.get(id).at].join("/");
+  const signature=ids=>ids.map(stamp).join(",");
+  const candidates=()=>journal.graph_review?.matches||[];
+  const actions={separate:"Разные записи",pending:"Вернуть на проверку",merge:"Объединены на холсте"};
+  function decision(ids){
+    const key=signature(ids);
+    return history.slice().reverse().find(e=>e[1]===key);
+  }
+  function record(ids,kind,primary=""){
+    const entry=[new Date().toISOString(),signature(ids),kind,primary];
+    if(history.length>=1000||JSON.stringify([...history,entry]).length>500000){
+      notice("История заполнена. Сохраните её перед выходом.");return false;
+    }
+    history.push(entry);return true;
+  }
+  function decisions(){
+    if(!owners()) return "";
+    const current=new Set(candidates().map(signature));
+    const list=candidates().map((ids,index)=>{
+      const item=decision(ids);
+      return '<div class="desk-line">'+ids.map(id=>jump(id,"choose")).join("")+'</div><div class="desk-line"><b>'+
+        (item?actions[item[2]]:"Ожидает проверки")+'</b>'+
+        (item&&item[2]!=="pending"?choose("desk-undo",index,"Отменить решение"):choose("desk-separate",index,"Это разные записи"))+'</div>';
+    });
+    const log=history.slice().reverse().map(([at,key,action,primary])=>date(at)+" UTC · "+actions[action]+" · "+
+      key.split(",").map(x=>code(x.split("/")[0])).join(" / ")+(primary?" → "+code(primary):"")+
+      (current.has(key)?"":" · другой состав или версия"));
+    return '<section class="panel pad desk" id="decisions"><h2>Разбор совпадений</h2><p>Решения действуют для этого состава и версий записей. Сохраняются во вкладке до выхода.</p>'+
+      '<div class="desk-list">'+rowsOf(list)+'</div>'+details("История решений · "+log.length,rowsOf(log))+
+      (history.length?btn("desk-history","Скачать историю"):"")+'</section>';
+  }
+  function action(act,id){
+    if(!owners()||view!=="inspect") return;
+    if(act==="desk-history") return save({format:"clueknot.history.1",location,history},"clueknot-history");
+    const ids=candidates()[Number(id)];
+    if(!ids) return;
+    if(record(ids,act==="desk-separate"?"separate":"pending")) render();
+  }
+  function change(input){}
+  function integrity(){
+    if(!journal.edges) return "";
+    const parts=Object.values(journal.sections), good=parts.filter(s=>!s.limited&&!s.error&&!s.missing).length;
+    const islands=groups(), problems=contradictions(), lost=journal.unresolved, total=journal.edges.length+lost.length;
+    const rows=lost.map(([s,a,b])=>sources[s]+" · "+(a?jump(a,"choose"):"Источник не определён")+" → "+(b?jump(b,"choose"):"Назначение не определено"));
+    const origins=journal.edges.map(([a,b,s],i)=>jump(a,"choose")+" "+predicates[journal.edge_labels[i]||s]+" → "+jump(b,"choose")+" · "+sources[s]);
+    return '<section class="panel pad desk" id="integrity"><div class="phead"><h2>Связность и полнота</h2>'+tag(journal.coverage)+'</div>'+
+      stats([["разделов без пропусков",good+" / "+parts.length],["связей восстановлено",journal.edges.length+" / "+total],["групп от двух записей",islands.length],["замечаний к версиям",problems.length]])+
+      '<progress aria-label="Разделы без пропусков" max="'+parts.length+'" value="'+good+'"></progress>'+
+      '<p>Пустые прочитанные разделы учтены. Лимит, ошибка чтения или пропуск снижают полноту. При частичных данных группы могут соединяться за пределами выборки.</p>'+
+      btn("quality","Разбивка по источникам")+
+      details("Отдельные группы · "+islands.length,rowsOf(islands.map(ids=>'<b>'+ids.length+' записей</b><div class="desk-line">'+ids.map(id=>jump(id,"choose")).join("")+'</div>')))+
+      details("Версии и доверие · "+problems.length,rowsOf(problems.map(([id,text])=>jump(id,"choose")+" "+text)))+
+      details("Не удалось сопоставить · "+lost.length,"<p>Возможна пропущенная, неоднозначная или повреждённая ссылка.</p>"+rowsOf(rows))+
+      details("Происхождение связей · "+origins.length,rowsOf(origins))+'</section>'+decisions();
+  }
+  return {reset,bind,integrity,action,change,stats,details,rowsOf,choose,file,read,save,safeId};
+})();

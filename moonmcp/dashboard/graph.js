@@ -68,7 +68,7 @@ function entryButton(id,act="choose"){
 }
 function linkDescription(edge){
   const verb=predicates[edge.verb];
-  return label(edge.from)+" — "+verb+" → "+label(edge.to);
+  return label(edge.from)+" — "+verb+" → "+label(edge.to)+(edge.source?" · "+sources[edge.source]:"");
 }
 function relative(edge){
   return (edge.from===edge.to?"↺ ":edge.from===selected?"→ ":"← ")+predicates[edge.verb];
@@ -188,7 +188,7 @@ function drawContext(){
     if(!pts.has(a)||!pts.has(b)) continue;
     const [x,y]=pts.get(a),[u,v]=pts.get(b);
     g+='<path d="M'+x+' '+y+' Q'+((x+u)/2+(y-v)*.09)+' '+((y+v)/2-(x-u)*.09)+' '+u+' '+v+
-      '" class="wire '+(a===selected||b===selected?"active":"")+'"><title>'+esc(linkDescription({from:a,to:b,verb:journal.edge_labels?.[index]||t}))+'</title></path>';
+      '" class="wire '+(a===selected||b===selected?"active":"")+'"><title>'+esc(linkDescription({from:a,to:b,source:t,verb:journal.edge_labels?.[index]||t}))+'</title></path>';
   }
   for(const [id,[x,y]] of pts){
     const c=id===selected, r=c?26:direct.includes(id)?18:14;

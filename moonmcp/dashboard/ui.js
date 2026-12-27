@@ -69,7 +69,7 @@ function notice(text="") {
   $("#notice").hidden=!text;
 }
 function logout(message="") {
-  generation++; studio.exit(); snapshots.reset(); graphReview.bind(null);
+  generation++; studio.exit(); snapshots.reset(); workspace.reset(); graphReview.bind(null);
   key=""; state=null; journal={}; nodes.clear(); links.clear(); resetGraph(); graphSize.disconnect(); selected=type=timelineNode=""; view="home";
   $("#modal").close(); $("#modal").replaceChildren();
   $("#rail").replaceChildren(); $("#top").replaceChildren(); $("#work").replaceChildren();
@@ -93,6 +93,7 @@ async function request(action, data={}) {
 async function load() {
   const fresh=await request("view");
   snapshots.bind(fresh.journal?.location,fresh.role);
+  workspace.bind(fresh.journal?.location,fresh.role);
   state=fresh; journal=state.journal||{};
   nodes=new Map((journal.nodes||[]).map(n=>[n.id,n]));
   links=new Map([...nodes.keys()].map(id=>[id,[]]));
@@ -100,8 +101,8 @@ async function load() {
   graphReview.bind(journal.graph_review);
   for(const [index,[from,to,source]] of (journal.edges||[]).entries()){
     const verb=journal.edge_labels?.[index]||source;
-    links.get(from).push({from,to,verb,other:to});
-    if(from!==to) links.get(to).push({from,to,verb,other:from});
+    links.get(from).push({from,to,verb,source,other:to});
+    if(from!==to) links.get(to).push({from,to,verb,source,other:from});
   }
   if(!nodes.has(selected)) selected=[...nodes.keys()].sort((a,b)=>links.get(b).length-links.get(a).length)[0]||"";
   visit(selected);
@@ -144,7 +145,7 @@ function render() {
   $("#top").innerHTML='<div class="crumb">'+icon("database",17)+(state.demo?"Деможурнал":journal.location?"Журнал "+journal.location.slice(0,6).toUpperCase():"Локальный журнал")+
     ' '+icon("right",13)+'<b>'+tabs[view]+'</b></div><div class="tools">'+(state.demo?'<span class="demo">Демо</span>':'')+
     '<span class="local"><i></i>Локально</span>'+studio.themeButton()+mini("refresh","Обновить данные","refresh")+'</div>';
-  const fn={home:overview,graph:graphPage,time:historyPage,diff:compare,snapshots:snapshots.panel,inspect:graphReview.panel,quality:quality,tokens:tokens,archives:archives,access:access};
+  const fn={home:overview,graph:graphPage,time:historyPage,diff:compare,snapshots:snapshots.panel,inspect:()=>graphReview.panel()+workspace.integrity(),quality:quality,tokens:tokens,archives:archives,access:access};
   $("#work").innerHTML='<div class="heading"><h1>'+(view==="home"?"Обзор журнала":tabs[view])+'</h1>'+
     (nodes.size && ["home","graph","time"].includes(view)?'<button data-do="search" class="search">'+icon("search",16)+'Найти запись<kbd>/</kbd></button>':'')+
     '</div>'+fn[view]();
@@ -366,6 +367,7 @@ document.addEventListener("click", async e=>{
   if(a==="theme") return studio.theme();
   if(a==="expand") return studio.expand();
   if(a==="svg"||a==="png") return studio.exportMap(a);
+  if(a.startsWith("desk-")) return workspace.action(a,id);
   if(a.startsWith("review-")) return graphReview.action(a,id);
   if(a.startsWith("snap-")) return snapshots.action(a,id);
   if(a==="record-osi"||a==="record-snapshots"||a==="record-time"){
@@ -410,6 +412,7 @@ document.addEventListener("click", async e=>{
 });
 document.addEventListener("change",e=>{
   const {id,value}=e.target;
+  if(id.startsWith("desk-")) return workspace.change(e.target);
   if(id.startsWith("snap-")) return snapshots.change(e.target);
   if(id==="osi-type"||id==="osi-filter") return osi.pick(id,value);
   if(id==="from"||id==="to") return changes();

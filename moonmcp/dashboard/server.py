@@ -28,6 +28,8 @@ ASSETS = {
     "/review.js": ("review.js", "text/javascript"),
     "/review.css": ("review.css", "text/css"),
     "/graph.js": ("graph.js", "text/javascript"),
+    "/workspace.css": ("workspace.css", "text/css"),
+    "/workspace.js": ("workspace.js", "text/javascript"),
     "/ui.js": ("ui.js", "text/javascript"),
 }
 CSP = (

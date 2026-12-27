@@ -232,6 +232,8 @@ def test_http_roles_and_local_origin(tmp_path):
                 "/studio.js",
                 "/snapshots.js",
                 "/review.js",
+                "/workspace.css",
+                "/workspace.js",
                 "/review.css",
                 "/graph.js",
                 "/osi-layout.js",

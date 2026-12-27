@@ -605,3 +605,34 @@ def test_graph_review_partial_pagination_and_reload(dashboard_session):
     assert "Есть только связь с собой" in page.inner_text(".review-item.solo")
     page.click(".review-tile.edges")
     assert "Проверка неполная" in page.inner_text("#review-results")
+
+
+def _open_owner(session):
+    page, app, owner = session
+    page.click("[data-do=logout]")
+    page.fill("#key", owner)
+    page.click("#login button")
+    page.wait_for_selector("#network")
+    return page, app
+
+
+def test_integrity_groups_and_decisions(dashboard_session):
+    page, app, _ = dashboard_session
+    page.click("nav [data-do=inspect]")
+    assert "40 / 40" in page.inner_text("#integrity")
+    assert not page.locator("#decisions").count()
+    with closing(sqlite3.connect(app.root / "memory.db")) as db, db:
+        db.execute("INSERT INTO relations VALUES ('component:12','missing-secret','','','uses')")
+        db.execute("UPDATE entities SET trust='untrusted' WHERE id=12")
+    page, app = _open_owner(dashboard_session)
+    page.click("nav [data-do=inspect]")
+    assert "40 / 41" in page.inner_text("#integrity")
+    assert "Метка доверия" in page.text_content("#integrity")
+    assert "missing-secret" not in page.content()
+    page.click("[data-do=desk-separate]")
+    page.click("[data-do=refresh]")
+    page.wait_for_selector("[data-do=desk-undo]")
+    page.click("[data-do=desk-undo]")
+    log = json.loads(_download(page, "[data-do=desk-history]", ".json"))
+    assert [row[2] for row in log["history"]] == ["separate", "pending"]
+    assert app.view("owner")["journal"]["unresolved"] == [["relations", "E12", ""]]

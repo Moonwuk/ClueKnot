@@ -102,6 +102,7 @@ class Projection:
         self.review = GraphReview(owner=owner)
         self.db = db
         self.nodes: dict[str, dict] = {}
+        self.unresolved: list[list[str]] = []
         self.edges: list[list[str]] = []
         self.edge_labels: dict[int, str] = {}
         self.events: list[dict] = []
@@ -273,6 +274,7 @@ class Projection:
     def edge(self, key: str, a: str, b: str, relation: str = "", identity: str = "") -> None:
         if a not in self.nodes or b not in self.nodes:
             self.gap(key)
+            self.unresolved.append([key, a if a in self.nodes else "", b if b in self.nodes else ""])
             for code in (a, b):
                 if code in self.nodes:
                     self.review.unresolved(code)
@@ -340,6 +342,7 @@ class Projection:
             "nodes": list(self.nodes.values()),
             "edges": self.edges,
             "edge_labels": self.edge_labels,
+            "unresolved": self.unresolved,
             "events": sorted(self.events, key=lambda e: e["at"], reverse=True),
         }
 
