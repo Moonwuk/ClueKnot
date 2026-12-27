@@ -687,3 +687,44 @@ def test_local_board_layout_path_and_snapshot(dashboard_reader):
     assert "UTC · снимок" in page.inner_text("#work")
     page.set_viewport_size({"width": 360, "height": 780})
     assert page.evaluate("document.documentElement.scrollWidth <= 360")
+
+
+def test_notebook_reversible_decisions_and_reconciliation(dashboard_session):
+    assert not dashboard_session[0].locator("nav [data-do=notebook]").count()
+    page, app = _open_owner(dashboard_session)
+    original = app.view("owner")["journal"]
+    page.click("nav [data-do=notebook]")
+    page.select_option("#notebook-label-M8", "decision")
+    page.select_option("#notebook-kind", "decision")
+    assert page.locator("#note-rows article").count() == 1
+    page.click("[data-do=desk-group]")
+    page.select_option("#primary-node", "M11")
+    page.click("[data-do=desk-confirm]")
+    page.click("nav [data-do=board]")
+    assert "M-008 → M-011" in page.inner_text("#work")
+    assert page.locator("#board-from option").count() == 37
+    page.click("nav [data-do=notebook]")
+    decisions = json.loads(_download(page, "[data-do=notebook-save]", ".json"))
+    manifest = json.loads(_download(page, "[data-do=notebook-json]", ".json"))
+    md = _download(page, "[data-do=notebook-md]", ".md")
+    page.set_input_files(
+        "#notebook-Obsidian",
+        {"name": "memory.md", "mimeType": "text/markdown", "buffer": md},
+    )
+    page.wait_for_selector("#reconcile details")
+    assert "Совпало · 12" in page.inner_text("#reconcile")
+    _upload_json(page, "#notebook-Hermes", dict(manifest, notes=manifest["notes"][:-1]))
+    page.wait_for_selector("#reconcile details:nth-of-type(2)")
+    assert "расхождений · 1" in page.inner_text("#reconcile")
+    _upload_json(page, "#notebook-OpenCode", dict(manifest, location="0" * 24))
+    page.get_by_text("Другой журнал.", exact=False).wait_for()
+    _open_owner(dashboard_session)
+    page.click("nav [data-do=notebook]")
+    assert not page.locator("[data-do=desk-undo]").count()
+    _upload_json(page, "#notebook-open", decisions)
+    page.wait_for_selector("[data-do=desk-undo]")
+    assert page.input_value("#notebook-label-M8") == "decision"
+    page.click("[data-do=desk-undo]")
+    page.click("nav [data-do=board]")
+    assert page.locator("#board-from option").count() == 38
+    assert app.view("owner")["journal"] == original

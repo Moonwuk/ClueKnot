@@ -12,18 +12,19 @@ const workspace=(()=>{
   const choose=(action,id,text)=>'<button data-do="'+action+'" data-id="'+esc(id)+'">'+esc(text)+'</button>';
   const file=(id,label)=>'<label>'+label+'<input type="file" id="'+id+'" accept=".json,application/json"></label>';
   const save=(value,name)=>studio.download(new Blob([JSON.stringify(value)],{type:"application/json"}),name+".json");
-  async function read(input,apply,bytes=2097152){
+  async function read(input,apply,bytes=2097152,parse=JSON.parse){
     const current=epoch, page=view, f=input.files[0];
     input.value="";
     if(!f) return;
     try{
       if(f.size>bytes) throw Error();
       const raw=await f.text();
-      if(current===epoch&&view===page){ apply(JSON.parse(raw));render();notice("Файл прочитан во вкладке."); }
+      if(current===epoch&&view===page){ apply(parse(raw));render();notice("Файл прочитан во вкладке."); }
     }catch{if(current===epoch&&view===page) notice("Файл отклонён. Проверьте формат, размер, роль и журнал.");}
   }
   function reset(){
     board.reset();
+    notebook.reset();
     epoch++; history=[]; role=location="";
   }
   function bind(key,access){
@@ -72,6 +73,25 @@ const workspace=(()=>{
     }
     history.push(entry);return true;
   }
+  function redirects(){
+    const result=new Map();
+    for(const ids of candidates()){
+      const item=decision(ids);
+      if(item?.[2]==="merge"&&ids.includes(item[3])) for(const id of ids) if(id!==item[3]) result.set(id,item[3]);
+    }
+    return result;
+  }
+  function restore(log){
+    if(!Array.isArray(log)||log.length>1000||JSON.stringify(log).length>500000||history.length) throw Error();
+    for(const row of log){
+      if(!Array.isArray(row)||row.length!==4||!row.every(s=>typeof s==="string")) throw Error();
+      const [at,key,action,primary]=row;
+      if(new Date(at).toISOString()!==at||!Object.hasOwn(actions,action)||
+        !key.split(",").every(s=>/^([ME][1-9]\d{0,18})\/-?\d{1,20}\/[\d:+T-]{0,25}$/.test(s))||
+        (action==="merge"?(!safeId(primary)||!key.split(",").some(s=>s.startsWith(primary+"/"))):primary!=="")) throw Error();
+    }
+    history=log;
+  }
   function decisions(){
     if(!owners()) return "";
     const current=new Set(candidates().map(signature));
@@ -79,7 +99,8 @@ const workspace=(()=>{
       const item=decision(ids);
       return '<div class="desk-line">'+ids.map(id=>jump(id,"choose")).join("")+'</div><div class="desk-line"><b>'+
         (item?actions[item[2]]:"Ожидает проверки")+'</b>'+
-        (item&&item[2]!=="pending"?choose("desk-undo",index,"Отменить решение"):choose("desk-separate",index,"Это разные записи"))+'</div>';
+        (item&&item[2]!=="pending"?(item[3]?" → "+code(item[3]):"")+choose("desk-undo",index,"Отменить решение"):
+          choose("desk-separate",index,"Это разные записи")+choose("desk-group",index,"Объединить на холсте"))+'</div>';
     });
     const log=history.slice().reverse().map(([at,key,action,primary])=>date(at)+" UTC · "+actions[action]+" · "+
       key.split(",").map(x=>code(x.split("/")[0])).join(" / ")+(primary?" → "+code(primary):"")+
@@ -89,11 +110,21 @@ const workspace=(()=>{
       (history.length?btn("desk-history","Скачать историю"):"")+'</section>';
   }
   function action(act,id){
-    if(!owners()||view!=="inspect") return;
+    if(!owners()||!["inspect","notebook"].includes(view)) return;
     if(act==="desk-history") return save({format:"clueknot.history.1",location,history},"clueknot-history");
     const ids=candidates()[Number(id)];
     if(!ids) return;
-    if(record(ids,act==="desk-separate"?"separate":"pending")) render();
+    if(act==="desk-group"){
+      box("Объединить на холсте?",'<p>Связи выбранной группы будут показаны у основной карточки. Оригиналы, снимки и журнал останутся без изменений.</p>'+
+        '<label>Основная карточка<select id="primary-node">'+ids.map(k=>opt(k,code(k))).join("")+'</select></label>'+
+        choose("desk-confirm",id,"Подтвердить объединение"));
+      return;
+    }
+    if(act==="desk-confirm"){
+      const primary=$("#primary-node")?.value;
+      if(!dialog.open||!ids.includes(primary)) return;
+      dialog.close();if(record(ids,"merge",primary)) render();
+    }else if(record(ids,act==="desk-separate"?"separate":"pending")) render();
   }
   function change(input){}
   function integrity(){
@@ -112,5 +143,5 @@ const workspace=(()=>{
       details("Не удалось сопоставить · "+lost.length,"<p>Возможна пропущенная, неоднозначная или повреждённая ссылка.</p>"+rowsOf(rows))+
       details("Происхождение связей · "+origins.length,rowsOf(origins))+'</section>'+decisions();
   }
-  return {redirects:()=>new Map(),reset,bind,integrity,action,change,stats,details,rowsOf,choose,file,read,save,safeId};
+  return {redirects,decisions,stamp,restore,history:()=>history,reset,bind,integrity,action,change,stats,details,rowsOf,choose,file,read,save,safeId};
 })();

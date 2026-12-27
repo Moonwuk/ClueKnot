@@ -38,11 +38,11 @@ const snapshots=(()=>{
       nodes:[...nodes.values()].map(n=>[n.id,n.category||"",n.state,n.current]),edges};
   }
   function requireValid(condition){if(!condition) throw Error();}
-  function validate(s){
+  function validate(s,location=journal.location){
     const tuple=(a,n)=>Array.isArray(a)&&a.length===n;
     const token=(k,set)=>typeof k==="string"&&Object.hasOwn(set,k);
     requireValid(s && Object.keys(s).sort().join()==="at,coverage,edges,format,location,nodes" &&
-      s.format==="clueknot.graph.1" && s.location===journal.location && typeof s.location==="string" &&
+      s.format==="clueknot.graph.1" && s.location===location && typeof s.location==="string" &&
       typeof s.at==="string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(s.at) &&
       new Date(s.at).toISOString()===s.at && ["complete","empty","partial"].includes(s.coverage) &&
       Array.isArray(s.nodes)&&s.nodes.length<=2400 && Array.isArray(s.edges)&&s.edges.length<=2400 &&
@@ -214,5 +214,5 @@ const snapshots=(()=>{
     if(input.id==="snap-right") right=input.value;
     render();
   }
-  return {bind,reset,panel,focus,action,change,frames:()=>saved.map(x=>x.data)};
+  return {validate,bind,reset,panel,focus,action,change,frames:()=>saved.map(x=>x.data)};
 })();

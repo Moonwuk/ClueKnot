@@ -93,6 +93,7 @@ const board=(()=>{
       btn("board-save","Запомнить")+workspace.file("board-import","Открыть представление")+'</div>'+
       [...library.keys()].map((name,i)=>'<div class="desk-line"><b>'+esc(name)+'</b>'+workspace.choose("board-open",i,"Открыть")+workspace.choose("board-export",i,"JSON ↓")+workspace.choose("board-delete",i,"Убрать")+'</div>').join("")+'</section>';
     return '<section class="panel pad desk">'+timeline+'<p>Перетаскивайте карточки или двигайте стрелками. Щелчок добавляет запись к выделению. ◆ означает закрепление. Путь ищется в обе стороны по связям выборки.</p>'+
+      (!frame&&workspace.redirects().size?'<div class="desk-line">Объединено на холсте · '+[...workspace.redirects()].map(([a,b])=>code(a)+" → "+code(b)).join(", ")+btn("notebook","К решениям")+'</div>':"")+
       (items.size?tools+(visible.length?drawing():"")+pager+'<div class="desk-line">'+selected+'</div>':empty("В этом срезе нет записей."))+'</section>'+(journal.location?saved:"");
   }
   function move(el,x,y){
