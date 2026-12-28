@@ -28,7 +28,7 @@ const workspace=(()=>{
     finally{if(reads.get(input.id)===token) reads.delete(input.id);}
   }
   function reset(){
-    board.reset();
+    evolution.reset();lab.reset();board.reset();
     notebook.reset();
     activity.reset();
     health.reset();
@@ -124,7 +124,7 @@ const workspace=(()=>{
     const log=history.slice().reverse().map(([at,key,action,primary])=>date(at)+" UTC · "+actions[action]+" · "+
       key.split(",").map(x=>code(x.split("/")[0])).join(" / ")+(primary?" → "+code(primary):"")+
       (current.has(key)?"":" · другой состав или версия"));
-    return '<section class="panel pad desk" id="decisions"><h2>Разбор совпадений</h2><p>Решения действуют для этого состава и версий записей. Сохраняются во вкладке до выхода.</p>'+
+    return '<section class="panel pad desk" id="decisions"><h2>Разбор совпадений</h2><p>Решения действуют для этого состава и версий записей. До явного сохранения изменения остаются во вкладке.</p>'+
       '<div class="desk-list">'+rowsOf(list)+'</div>'+details("История решений · "+log.length,rowsOf(log))+
       (history.length?btn("desk-history","Скачать историю"):"")+'</section>';
   }

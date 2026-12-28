@@ -17,7 +17,7 @@ const notebook=(()=>{
     return out;
   }
   function manifest(){
-    return {format:"clueknot.memory.1",location:journal.location,at:new Date().toISOString(),coverage:journal.coverage,
+    return {format:"clueknot.memory.1",location:journal.location,journalId:state.identity?.journal||"",at:new Date().toISOString(),coverage:journal.coverage,
       notes:noteRows().map(({n})=>[n.id,n.current,n.state])};
   }
   function attach(client,s){
@@ -35,7 +35,8 @@ const notebook=(()=>{
     }
     const index=new Map(notes.map(([id,n,t])=>[id,[n,t]]));
     if(index.size!==notes.length||(s.coverage==="empty"&&index.size)) throw Error();
-    peers.set(client,{at:s.at,location:s.location,index,coverage:s.coverage});
+    if(s.journalId!==undefined&&s.journalId!==""&&(typeof s.journalId!=="string"||!/^[a-f0-9]{32}$/.test(s.journalId))) throw Error();
+    peers.set(client,{at:s.at,location:s.location,journalId:s.journalId,index,coverage:s.coverage});
   }
   function reconciliation(){
     const local=manifest();
@@ -44,7 +45,7 @@ const notebook=(()=>{
     const files=clients.map(client=>'<label>'+client+'<input type="file" id="notebook-'+client+'" accept=".json,.md"></label>').join("");
     const list=[...peers.entries()].map(([client,peer])=>{
       const title='<div class="desk-line"><b>'+client+'</b>'+date(peer.at)+' UTC · '+peer.index.size+' заметок '+tag(peer.coverage)+workspace.choose("notebook-forget",client,"Убрать")+'</div>';
-      if(peer.location!==journal.location) return title+'<p>Другой журнал. Сравнение по номерам отключено.</p>';
+      if(peer.journalId&&state.identity?.journal?peer.journalId!==state.identity.journal:peer.location!==journal.location) return title+'<p>Другой журнал. Сравнение по номерам отключено.</p>';
       const mismatches=[];
       let same=0;
       for(const id of new Set([...here.keys(),...peer.index.keys()])){
@@ -71,7 +72,7 @@ const notebook=(()=>{
       '<label>Показать<select id="notebook-kind">'+Object.entries(types).map(([v,t])=>opt(v,v?t:"Все пометки",filter)).join("")+'</select></label>'+
       btn("notebook-old",onlyOld?"Любой возраст":"Только устаревшие")+'</div>'+
       '<div id="note-rows" class="desk-list">'+workspace.rowsOf(lines)+'</div></section>'+
-      workspace.decisions()+'<section class="panel pad desk"><h2>Рабочая копия владельца</h2><p>Скачайте пометки и историю до выхода. Импорт возможен в пустую вкладку того же журнала. Загружайте только свои файлы. Активные решения восстанавливаются для совпадающих групп и версий.</p>'+
+      workspace.decisions()+'<section class="panel pad desk"><h2>Рабочая копия владельца</h2><p>Можно скачать отдельно пометки и историю до выхода. Импорт возможен в пустую вкладку того же журнала. Загружайте только свои файлы. Активные решения восстанавливаются для совпадающих групп и версий.</p>'+
       '<div class="desk-line">'+btn("notebook-save","Сохранить решения")+workspace.file("notebook-open","Открыть решения")+btn("board","На холст","board")+'</div></section>'+reconciliation();
   }
   function action(act,id){
@@ -108,5 +109,5 @@ const notebook=(()=>{
     const scroll=$("#note-rows").scrollTop;
     render();$("#note-rows").scrollTop=scroll;
   }
-  return {panel,reset,change,action};
+  return {restore,pack:()=>[...labels],panel,reset,change,action};
 })();

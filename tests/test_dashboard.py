@@ -240,6 +240,13 @@ def test_http_roles_and_local_origin(tmp_path):
                 "/notebook.js",
                 "/activity.js",
                 "/health.js",
+                "/evolution.css",
+                "/evolution.js",
+                "/lab.css",
+                "/lab.js",
+                "/activity.css",
+                "/saved.js",
+                "/pages.js",
                 "/review.css",
                 "/graph.js",
                 "/osi-layout.js",
@@ -765,3 +772,128 @@ def test_restricted_owner_metadata_and_health_failures(tmp_path, monkeypatch):
     monkeypatch.delenv("MOONMCP_EXPECTED_LOCATION_ID")
     (app.root / "memory.db").write_bytes(b"synthetic unreadable data")
     assert app.request("owner", "diagnose", {}) == {"ok": False, "status": "unavailable"}
+
+
+def _saved_view(identity):
+    return {
+        "journal": identity["journal"],
+        "revision": identity["revision"],
+        "projection": identity["projection"],
+        "payload": {"views": [], "frames": [], "labels": [], "history": [], "reviews": []},
+    }
+
+
+def test_dashboard_owner_storage_and_usage(tmp_path, monkeypatch):
+    import time
+
+    from moonmcp import usage
+
+    app = example(tmp_path)
+    app.access.issue("owner", "owner", 5)
+    path = app.root / "dashboard.json"
+    initial = app.view("owner")
+    assert not path.exists()
+    assert initial["usage"] == {"status": "unavailable", "rows": []}
+    monkeypatch.setenv("MOONMCP_USAGE", "1")
+    usage.record("other", True, time.monotonic(), directory=app.root)
+    usage.record("other", False, time.monotonic(), directory=app.root)
+    [count] = app.view("owner")["usage"]["rows"]
+    assert count["tool"] == "other" and count["calls"] == 2 and count["errors"] == 1
+    for role in ("reader", "summary", "billing"):
+        app.access.issue(role, role, 5)
+        assert not {"identity", "usage", "lab"} & app.view(role).keys()
+        with pytest.raises(PermissionError):
+            app.request(role, "saveviews", {})
+    body = _saved_view(initial["identity"])
+    for args in (
+        dict(body, path="file"),
+        dict(body, revision=True),
+        dict(body, projection=""),
+        dict(body, payload={}),
+        dict(body, payload=dict(body["payload"], labels=[["not a stamp", "fact"]])),
+        dict(body, payload=dict(body["payload"], history=[["", {}, "pending", ""]])),
+        dict(body, payload=dict(body["payload"], reviews=[[""] * 11 + ["confirm"]])),
+    ):
+        with pytest.raises(ValueError):
+            app.request("owner", "saveviews", args)
+    assert not path.exists()
+    saved = app.request("owner", "saveviews", body)
+    assert saved["revision"] == 1 and len(saved["records"]) == 38
+    assert len(set(saved["records"].values())) == 38
+    assert app.request("owner", "saveviews", body) == {"conflict": True}
+    again = Dashboard(app.root, None, None).view("owner")["identity"]
+    assert again["records"] == saved["records"] and again["journal"] == saved["journal"]
+    with closing(sqlite3.connect(app.root / "memory.db")) as db, db:
+        db.execute("UPDATE observation_flags SET rowid=100 WHERE rowid=1")
+    moved = app.view("owner")["identity"]
+    assert moved["records"]["B100"] == saved["records"]["B1"]
+    with pytest.raises(ValueError):
+        app.request("owner", "saveviews", _saved_view(again))
+    if os.name == "posix":
+        assert path.stat().st_mode & 0o777 == 0o600
+        archive = app.archives.action("backup", {"closed": True})
+        copy = app.archives.action("restore", {"copy": archive["name"], "pin": archive["sha256"]})
+        other = Dashboard(app.archives.folder / copy["name"], None, None).view("owner")
+        assert other["journal"]["location"] != initial["journal"]["location"]
+        assert other["identity"] == moved
+    path.write_text('{"broken":true}')
+    assert app.view("owner")["identity"]["unavailable"]
+    with pytest.raises(ValueError):
+        app.request("owner", "saveviews", _saved_view(moved))
+    assert path.read_text() == '{"broken":true}'
+
+
+def test_lab_dataset(tmp_path):
+    from pathlib import Path
+
+    from moonmcp import ci_status
+    from moonmcp.dashboard import labdata
+
+    reference = Path(__file__).parent / "fixtures" / "clueknot_ci.json"
+    cases = json.loads(reference.read_text(encoding="utf-8"))["cases"]
+    dataset = labdata.dataset()
+    assert dataset["version"] == ci_status.POLICY
+    assert dataset["cases"] == [{k: r[k] for k in ("id", "input", "gold")} for r in cases]
+    assert (
+        dataset["fingerprint"] == "da7d5c33af6baea2988affebbd048f9fd6ec0735a141f4078cfd61bfed1f1429"
+    )
+    app = example(tmp_path)
+    assert app.view("owner")["lab"] == dataset
+    for role in ("reader", "summary", "billing"):
+        assert "lab" not in app.view(role)
+
+
+def test_dashboard_benchmark_isolated_json(tmp_path):
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    result = subprocess.run(
+        [sys.executable, "-I", str(root / "scripts/dashboard_benchmark.py"), "--quick"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        env={
+            **os.environ,
+            "TMPDIR": str(tmp_path),
+            "MOONMCP_STATE_DIR": str(tmp_path / "do-not-read"),
+            "MOONMCP_EXPECTED_LOCATION_ID": PRIVATE,
+        },
+        check=True,
+    )
+    assert not list(tmp_path.iterdir())
+    assert str(tmp_path) not in result.stdout and PRIVATE not in result.stdout
+    assert "PRIVATE_SYNTHETIC_NODE_" not in result.stdout
+    report = json.loads(result.stdout)
+    assert report["format"] == "clueknot.dashboard-benchmark.1"
+    assert report["ok"] and report["quick"] and not report["installed"]
+    [row] = report["runs"]
+    assert row["verified_rows"] == row["relations"] == row["entities"] == 10_000
+    assert row["projection_entities"] == ledger.LIMIT
+    assert row["projection_relations"] == ledger.LIMIT - 1
+    for key in ("projection_ms", "projection_bytes", "page_ms", "page_bytes"):
+        summary = row[key]
+        assert summary["samples"] == (5 if key.startswith("projection") else 50)
+        assert 0 < summary["p50"] <= summary["p95"]

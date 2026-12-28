@@ -13,8 +13,8 @@ from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 from pathlib import Path
 from threading import Lock
 
-from .. import osi_map
-from . import health, ledger, storage
+from .. import journal_views, osi_map
+from . import health, labdata, ledger, storage
 
 ASSETS = {
     "/": ("index.html", "text/html"),
@@ -34,6 +34,13 @@ ASSETS = {
     "/notebook.js": ("notebook.js", "text/javascript"),
     "/activity.js": ("activity.js", "text/javascript"),
     "/health.js": ("health.js", "text/javascript"),
+    "/evolution.css": ("evolution.css", "text/css"),
+    "/evolution.js": ("evolution.js", "text/javascript"),
+    "/lab.css": ("lab.css", "text/css"),
+    "/lab.js": ("lab.js", "text/javascript"),
+    "/activity.css": ("activity.css", "text/css"),
+    "/saved.js": ("saved.js", "text/javascript"),
+    "/pages.js": ("pages.js", "text/javascript"),
     "/ui.js": ("ui.js", "text/javascript"),
 }
 CSP = (
@@ -124,14 +131,25 @@ class Dashboard:
         if role in {"billing", "owner"}:
             data["tokens"] = storage.usage(self.totals)
         if role == "owner":
-            data.update(users=self.access.listing(), archives=self.archives.inventory())
+            data.update(
+                users=self.access.listing(),
+                archives=self.archives.inventory(),
+                lab=labdata.dataset(),
+            )
         if role == "billing":
             return data
         try:
-            journal = ledger.snapshot(self.root, owner=role == "owner")
+            anchors: dict[str, str] = {}
+            journal = ledger.snapshot(self.root, owner=role == "owner", anchors=anchors)
         except (ValueError, sqlite3.Error, OSError, TypeError, OverflowError):
             data["journal"] = {"coverage": "unavailable", "sections": {}, "totals": {}}
             return data
+        if role == "owner":
+            data["identity"] = {
+                **journal_views.describe(self.root, anchors),
+                "projection": journal_views.projection(anchors),
+            }
+            data["usage"] = storage.usage_counts(self.root)
         totals = {k: len(journal[k]) for k in ("nodes", "edges", "events")}
         totals["versions"] = sum(len(n["versions"]) for n in journal["nodes"])
         if role in {"owner", "reader"}:
@@ -149,6 +167,10 @@ class Dashboard:
             return self.view(role)
         if role != "owner":
             raise PermissionError
+        if action == "saveviews":
+            anchors: dict[str, str] = {}
+            ledger.snapshot(self.root, owner=True, anchors=anchors)
+            return journal_views.save(self.root, body, anchors)
         if action == "diagnose" and not body:
             return health.diagnose(self.root)
         if action == "page":
@@ -218,7 +240,16 @@ def server(app: Dashboard, port: int = 0) -> HTTPServer:
             if name is None:
                 return self.respond(401)
             lengths = self.headers.get_all("Content-Length", [])
-            if len(lengths) != 1 or not re.fullmatch(r"[1-9][0-9]{0,3}", lengths[0]):
+            limit = (
+                journal_views.MAX_BYTES
+                if self.path == "/api/saveviews" and app.access.users[name]["role"] == "owner"
+                else 9999
+            )
+            if (
+                len(lengths) != 1
+                or not re.fullmatch(r"[1-9][0-9]{0,7}", lengths[0])
+                or int(lengths[0]) > limit
+            ):
                 return self.respond(400)
             try:
                 raw = self.rfile.read(int(lengths[0]))

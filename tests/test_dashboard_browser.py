@@ -831,3 +831,363 @@ def test_memory_refresh_retires_group_and_dates_only_accepted_revision(dashboard
     assert "другой состав" in page.text_content("#decisions")
     page.click("nav [data-do=board]")
     assert page.locator("#board-from option").count() == 38
+
+
+def test_owner_workspace_disk_roundtrip_and_conflict(dashboard_session):
+    page, app = _open_owner(dashboard_session)
+    original = app.view("owner")["journal"]
+    page.click("nav [data-do=snapshots]")
+    page.click("[data-do=snap-add]")
+    page.click("nav [data-do=notebook]")
+    page.select_option("#notebook-label-M8", "fact")
+    page.click("[data-do=desk-group]")
+    page.click("[data-do=desk-confirm]")
+    page.click("nav [data-do=evolution]")
+    page.select_option("#evolution-node", "E8")
+    page.select_option("#evolution-direction", "out")
+    page.click("[data-do=evolution-confirm]")
+    page.check("#evolution-ack")
+    page.click("[data-do=evolution-apply]")
+    page.click("nav [data-do=board]")
+    page.fill("#board-name", "Вид из журнала")
+    page.click("[data-do=board-save]")
+    assert not (app.root / "dashboard.json").exists()
+    page.click("[data-do=saveviews]")
+    page.locator("#notice").filter(has_text="Версия 1").wait_for()
+    _open_owner(dashboard_session)
+    page.click("nav [data-do=board]")
+    assert "Вид из журнала" in page.inner_text("#work")
+    assert page.locator("#board-from option").count() == 37
+    assert page.locator("#board-frame").count() == 1
+    assert len(page.evaluate("evolution.pack()")) == 1
+    page.click("nav [data-do=notebook]")
+    assert page.input_value("#notebook-label-M8") == "fact"
+    current = app.view("owner")["identity"]
+    app.request(
+        "owner",
+        "saveviews",
+        {k: current[k] for k in ("projection", "revision", "journal", "payload")},
+    )
+    page.click("[data-do=saveviews]")
+    page.locator("#notice").filter(has_text="не перезаписан").wait_for()
+    assert app.view("owner")["identity"]["revision"] == 2
+    assert original == app.view("owner")["journal"]
+
+
+def test_evolution_decisions_follow_versions_and_roles(dashboard_session):
+    assert not dashboard_session[0].locator("nav [data-do=evolution]").count()
+    page, app = _open_owner(dashboard_session)
+    original = app.view("owner")["journal"]
+    page.click("nav [data-do=evolution]")
+    page.select_option("#evolution-node", "E8")
+    page.select_option("#evolution-direction", "out")
+    assert "Связи графа" in page.inner_text("#evolution-detail")
+    assert "v1 → v1" in page.inner_text("#evolution-detail")
+    assert "Неизвестен" in page.inner_text(".evolution-period")
+    page.click("[data-do=evolution-confirm]")
+    page.fill("#evolution-from", "2024-06-08")
+    page.fill("#evolution-until", "2024-06-07")
+    page.click("[data-do=evolution-apply]")
+    assert "Подтвердите" in page.inner_text("#evolution-error")
+    page.check("#evolution-ack")
+    page.click("[data-do=evolution-apply]")
+    assert "Проверьте даты" in page.inner_text("#evolution-error")
+    page.fill("#evolution-until", "2024-06-09")
+    page.click("[data-do=evolution-apply]")
+    assert "08.06.2024 по 09.06.2024" in page.inner_text(".evolution-period")
+    page.select_option("#evolution-scope", "pending")
+    assert not page.locator("#evolution-detail").count()
+    page.select_option("#evolution-scope", "confirmed")
+    saved = page.evaluate("evolution.pack()")
+    assert saved[0][:6] == ["E8", "E5", "uses", 1, 1, 1]
+    assert saved[0][8:10] == ["2024-06-08", "2024-06-09"]
+    for column, value in [(0, "bad_id"), (2, "custom"), (8, "2024-02-31"), (11, "other")]:
+        invalid = saved[0].copy()
+        invalid[column] = value
+        assert page.evaluate(
+            "(r)=>{try {evolution.restore([r]);return false;}catch{return true;}}", invalid
+        )
+        assert page.evaluate("evolution.pack()") == saved
+    page.click("[data-do=evolution-revoke]")
+    page.check("#evolution-ack")
+    page.click("[data-do=evolution-apply]")
+    assert not page.locator("#evolution-detail").count()
+    assert [r[-1] for r in page.evaluate("evolution.pack()")] == ["confirm", "revoke"]
+    assert app.view("owner")["journal"] == original
+    _open_owner(dashboard_session)
+    assert page.evaluate("evolution.pack()") == []
+    page.evaluate("v=>evolution.restore(v)", saved)
+    page.click("nav [data-do=evolution]")
+    page.select_option("#evolution-node", "E8")
+    assert "Подтверждено" in page.inner_text(".evolution-period")
+    with closing(sqlite3.connect(app.root / "memory.db")) as db, db:
+        db.execute("UPDATE entities SET revision=2 WHERE id=8")
+    page.click("[data-do=refresh]")
+    page.wait_for_selector("#notice")
+    assert "Неизвестен" in page.inner_text(".evolution-period")
+    assert "другой состав" in page.text_content("#evolution-detail")
+
+
+def test_evolution_snapshot_gaps_and_neighbours(dashboard_session):
+    page, app = _open_owner(dashboard_session)
+    page.click("nav [data-do=snapshots]")
+    location = app.view("owner")["journal"]["location"]
+    frames = []
+    for i, edges in enumerate(
+        [
+            [["E8", "E5", "uses", "", [], []]],
+            [],
+            [["E5", "E9", "depends_on", "", [], []]],
+            [],
+        ]
+    ):
+        data = {
+            "format": "clueknot.graph.1",
+            "location": location,
+            "at": f"2021-01-0{i + 1}T00:00:00.000Z",
+            "coverage": "partial" if i == 3 else "complete",
+            "nodes": [[key, "service", "curated", 1] for key in ["E5", "E8", "E9"]],
+            "edges": edges,
+        }
+        frames.append(data["at"])
+        _upload_json(page, "#snap-file", data)
+        page.wait_for_function("(n)=>snapshots.frames().length===n", arg=i + 1)
+    page.click("nav [data-do=evolution]")
+    page.select_option("#evolution-node", "E8")
+    page.select_option("#evolution-before", frames[0])
+    page.select_option("#evolution-after", frames[1])
+    assert "Исчезла из среза" in page.inner_text("#evolution-neighbours")
+    assert "Нет данных" in page.inner_text("#evolution-detail")
+    page.select_option("#evolution-depth", "3")
+    page.select_option("#evolution-after", frames[2])
+    assert page.locator(".evolution-item").count() == 1
+    page.select_option("#evolution-after", frames[3])
+    assert "Недостаточно данных" in page.inner_text("#evolution-neighbours")
+    page.select_option("#evolution-after", "live")
+    page.select_option("#evolution-node", "M1")
+    assert page.locator(".evolution-item").count() == 8
+    page.click("[data-do=evolution-more]")
+    assert page.locator(".evolution-item").count() > 8
+    page.set_viewport_size({"width": 320, "height": 780})
+    assert page.evaluate("document.documentElement.scrollWidth <= 320")
+
+
+def test_evolution_bookmark_identity_survives_rowid_change(dashboard_session):
+    page, app = _open_owner(dashboard_session)
+    page.click("nav [data-do=evolution]")
+    page.select_option("#evolution-node", "B1")
+    page.click('[data-do=evolution-edge][data-id="B1:M1:tags"]')
+    page.click("[data-do=evolution-confirm]")
+    page.check("#evolution-ack")
+    page.click("[data-do=evolution-apply]")
+    page.click("[data-do=saveviews]")
+    page.locator("#notice").filter(has_text="сохранена").wait_for()
+    assert "Подтверждено" in page.inner_text(".evolution-period")
+    assert "@" in page.evaluate("evolution.pack()")[0][6]
+    page.click("nav [data-do=board]")
+    page.select_option("#board-from", "B1")
+    page.select_option("#board-to", "M1")
+    page.click("[data-do=board-route]")
+    page.fill("#board-name", "Маршрут")
+    page.click("[data-do=board-save]")
+    assert page.evaluate("board.pack()[0].route") == ["B1", "M1"]
+    with closing(sqlite3.connect(app.root / "memory.db")) as db, db:
+        db.execute("UPDATE observation_flags SET rowid=11 WHERE rowid=1")
+        db.execute(
+            "INSERT INTO observation_flags SELECT 'new',created_at,status,expires_at "
+            "FROM observation_flags WHERE rowid=11"
+        )
+        db.execute("UPDATE observation_flags SET rowid=1 WHERE id='new'")
+        db.execute("INSERT INTO flag_marks VALUES ('new','memory:1',1)")
+    page.click("[data-do=refresh]")
+    page.locator("#notice").filter(has_text="обновлены").wait_for()
+    assert page.evaluate("board.pack()[0].route") == ["B11", "M1"]
+    page.click("[data-do=saveviews]")
+    page.locator("#notice").filter(has_text="Версия 2").wait_for()
+    _open_owner(dashboard_session)
+    page.click("nav [data-do=evolution]")
+    page.select_option("#evolution-node", "B1")
+    page.select_option("#evolution-scope", "confirmed")
+    assert not page.locator(".evolution-item").count()
+    page.select_option("#evolution-node", "B11")
+    assert page.locator(".evolution-item").count() == 1
+    assert "B-011" in page.inner_text("#evolution-detail")
+
+
+def _trace_stage(span, parent, start, duration, trace="build"):
+    return {
+        "ts": f"2026-01-01T00:00:00.{start:03d}Z",
+        "session_id": "work",
+        "call_id": f"{trace}-{span}-{start}",
+        "tool": "ci_summary",
+        "outcome": "no_error",
+        "duration_ms": duration,
+        "trace_id": trace,
+        "span_id": span,
+        "parent_id": parent,
+    }
+
+
+def test_operations_merge_timeline_and_trace_siblings(dashboard_session):
+    page, _ = _open_owner(dashboard_session)
+    page.click("nav [data-do=activity]")
+    assert "Журнал" in page.inner_text("#activity-journal-list")
+    counters = page.inner_text("#activity-usage")
+    rows = [
+        _trace_stage("two", "root", 20, 80),
+        _trace_stage("root", "", 0, 120),
+        _trace_stage("one", "root", 10, 70),
+        _trace_stage("tail", "", 150, 5),
+        {"ts": "2026-01-01T00:00:00Z", "event": "start", "note": "hidden-body"},
+    ]
+    _upload_json(page, "#activity-file", rows)
+    page.wait_for_selector("#activity-tree .window-row")
+    assert page.input_value("#activity-source") == "all"
+    assert "hidden-body" not in page.content()
+    assert page.inner_text("#activity-usage") == counters
+    assert page.locator("#activity-traces strong").all_text_contents() == ["125", "4", "2", "0"]
+    assert page.locator("#activity-tree button").all_text_contents() == [
+        "root",
+        "one",
+        "two",
+        "tail",
+    ]
+    page.locator("#activity-tree button").nth(2).click()
+    assert "пересечение" in page.inner_text("#modal").lower()
+    page.click("#modal [data-do=activity-detail]")
+    assert "не указан" in page.inner_text("#modal")
+    page.click("#modal [data-do=close]")
+    page.select_option("#activity-source", "journal")
+    assert page.locator("#activity-list .jump").count()
+    page.select_option("#activity-source", "audit")
+    assert page.locator("#activity-list .window-row").count() == 1
+    page.select_option("#activity-source", "import")
+    assert page.locator("#activity-list .window-row").count() == 5
+    page.set_viewport_size({"width": 320, "height": 780})
+    assert page.evaluate("document.documentElement.scrollWidth <= 320")
+
+
+def test_operations_trace_gaps_and_rejected_file(dashboard_session):
+    page, _ = _open_owner(dashboard_session)
+    page.click("nav [data-do=activity]")
+    rows = [
+        _trace_stage("a", "b", 1, 10),
+        _trace_stage("b", "a", 0, 10),
+        _trace_stage("gap", "outside", 23, 1),
+        _trace_stage("d", "", 30, 1),
+        _trace_stage("d", "", 40, 1),
+        _trace_stage("leaf", "d", 50, 1),
+        _trace_stage("outside", "", 60, 33, "other"),
+        dict(_trace_stage("loose", "", 70, 2), retry_of="missing"),
+    ]
+    del rows[-1]["trace_id"]
+    _upload_json(page, "#activity-file", rows)
+    page.wait_for_selector("#activity-tree .window-row")
+    text = page.inner_text("#activity-traces")
+    for term in ("цикл", "нет родителя", "повтор ID этапа", "неоднозначный родитель"):
+        assert term in text
+    assert "неполные идентификаторы · 1" in text
+    assert "повторы без исходного вызова · 1" in text
+    page.click("[data-do=activity-next]")
+    assert page.locator("#activity-traces strong").all_text_contents() == ["33", "1", "0", "0"]
+    _upload_json(page, "#activity-file", [dict(rows[0], parent_id="<bad>")])
+    page.locator("#notice").filter(has_text="отклонён").wait_for()
+    assert page.input_value("#activity-index") == "2"
+    assert page.locator("#activity-tree .window-row").count() == 1
+    page.click("[data-do=activity-clear]")
+    assert not page.locator("#activity-tree").count()
+    assert page.locator("#activity-journal-list").count() == 1
+
+
+def test_operations_counters_separate_from_import(dashboard_session):
+    page, app = _open_owner(dashboard_session)
+    page.click("nav [data-do=activity]")
+    with closing(sqlite3.connect(app.root / "usage.db")) as db, db:
+        db.execute("CREATE TABLE IF NOT EXISTS usage(day, tool, calls, errors, elapsed_ms)")
+        db.execute("DELETE FROM usage")
+    page.click("[data-do=refresh]")
+    page.locator("#activity-usage").filter(has_text="Источник доступен").wait_for()
+    with closing(sqlite3.connect(app.root / "usage.db")) as db, db:
+        db.executemany(
+            "INSERT INTO usage VALUES (?,?,?,?,?)",
+            [("2026-01-02", "other", 2, 0, 40), ("2026-01-03", "other", 3, 1, 50)],
+        )
+    page.click("[data-do=refresh]")
+    page.wait_for_selector("#activity-usage article")
+    assert "5 вызовов" in page.inner_text("#activity-usage")
+    assert "90 мс" in page.inner_text("#activity-usage")
+    snapshot = page.inner_text("#activity-usage")
+    page.click("[data-do=activity-demo]")
+    assert page.inner_text("#activity-usage") == snapshot
+    with closing(sqlite3.connect(app.root / "usage.db")) as db, db:
+        db.execute("UPDATE usage SET errors=99")
+    page.click("[data-do=refresh]")
+    page.locator("#activity-usage").filter(has_text="Счётчики недоступны").wait_for()
+    assert page.locator("#operations strong").first.inner_text() == "8"
+
+
+def test_ci_lab_review_roundtrip_and_report(dashboard_session):
+    assert not dashboard_session[0].locator("nav [data-do=lab]").count()
+    page, _ = _open_owner(dashboard_session)
+    page.click("nav [data-do=lab]")
+    assert page.locator(".lab-task").count() == 16
+    inputs = json.loads(_download(page, "[data-do=lab-input]", ".json"))
+    assert len(inputs["cases"]) == 16 and all("gold" not in r for r in inputs["cases"])
+    page.click("[data-do=lab-example]")
+    assert page.locator(".lab .desk-stats strong").all_text_contents() == ["15", "1", "2", "1"]
+    page.select_option("#lab-filter", "regressed")
+    assert page.locator(".lab-task").count() == 1
+    page.select_option("#lab-review-1-10", "reject")
+    report = json.loads(_download(page, "[data-do=lab-report]", ".json"))
+    assert report["changes"]["regressed"] == [10]
+    assert report["changes"]["missing"] == [14]
+    assert report["changes"]["improved"] == [13, 15]
+    assert report["baseline"]["score"]["false_empty"] == 1
+    assert report["baseline"]["score"]["false_pass"] == 1
+    assert report["candidate"]["score"]["reviewed"] == 1
+    assert report["candidate"]["score"]["partial"] == 11
+    retry = json.loads(_download(page, "[data-do=lab-repeat]", ".json"))
+    assert [case["id"] for case in retry["cases"]] == [10]
+    saved = json.loads(_download(page, "[data-do=lab-save]", ".json"))
+    page.select_option("#lab-base", "1")
+    assert page.locator(".lab-task").count() == 2
+    page.click("[data-do=lab-clear]")
+    _upload_json(page, "#lab-file", saved)
+    page.wait_for_selector("#lab-review-1-10")
+    assert page.input_value("#lab-review-1-10") == "reject"
+    assert page.input_value("#lab-base") == "0"
+    page.set_viewport_size({"width": 320, "height": 780})
+    assert page.evaluate("document.documentElement.scrollWidth <= 320")
+    _open_owner(dashboard_session)
+    page.click("nav [data-do=lab]")
+    assert not page.locator(".lab-run").count()
+
+
+def test_ci_lab_import_is_atomic_and_versioned(dashboard_session):
+    page, _ = _open_owner(dashboard_session)
+    page.click("nav [data-do=lab]")
+    data = json.loads(_download(page, "[data-do=lab-template]", ".json"))
+    answer = {"id": 13, "coverage": "partial", "result": "unknown"}
+    run = dict(data["runs"][0], answers=[answer])
+    data.update(cases=[13, 15], runs=[run])
+    _upload_json(page, "#lab-file", data)
+    page.wait_for_selector("#lab-review-0-13")
+    for invalid in (
+        dict(data, runs=[dict(run, id="B")], fingerprint="new"),
+        dict(data, runs=[dict(run, id="B")], version="older"),
+        dict(data, runs=[dict(run, id="B")], cases=[13]),
+        dict(data, runs=[dict(run, id="B"), dict(run, id="C", answers=[answer, answer])]),
+        dict(data, runs=[dict(run, id="B", model="<local>")]),
+        dict(data, runs=[dict(run, id="B", answers=[dict(answer, review="other")])]),
+        data,
+    ):
+        _upload_json(page, "#lab-file", invalid)
+        page.locator("#notice").filter(has_text="Файл отклонён").wait_for()
+        assert page.locator(".lab-run").count() == 1
+    _upload_json(page, "#lab-file", dict(data, runs=[dict(run, id="B", answers=[])]))
+    page.wait_for_selector("#lab-review-0-13")
+    page.wait_for_selector("#lab-next")
+    report = json.loads(_download(page, "[data-do=lab-report]", ".json"))
+    assert report["changes"]["missing"] == [13, 15]
+    assert report["changes"]["regressed"] == []
+    assert report["candidate"]["score"]["answered"] == 0

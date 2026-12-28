@@ -349,11 +349,19 @@ class Projection:
         }
 
 
-def snapshot(root: Path, *, owner: bool = False) -> dict:
+def snapshot(root: Path, *, owner: bool = False, anchors: dict[str, str] | None = None) -> dict:
     check_location(str(root))
     with journal_reader(root, preserve_idle=True) as db:
         deadline = time.monotonic() + 3
         db.set_progress_handler(lambda: int(time.monotonic() > deadline), 5000)
-        data = Projection(db, owner=owner).build()
+        projection = Projection(db, owner=owner)
+        data = projection.build()
+        if owner and anchors is not None:
+            # Visible B numbers are SQLite rowids. Derive their identity from the original
+            # flag ID instead. Never expose raw flag IDs outside this process.
+            marks = {code: str(fid) for fid, code in projection.flags.items()}
+            for code, node in projection.nodes.items():
+                logical = json.dumps([code[0], marks.get(code, code), node["at"]])
+                anchors[code] = hashlib.sha256(logical.encode()).hexdigest()
     data["location"] = state_info(str(root))["location_id"]
     return data

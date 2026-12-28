@@ -1,0 +1,21 @@
+/* Source badges stay visible while the timeline window is recycled. */
+.activity-origin {font-style:normal;background:var(--tint);border-radius:5px;color:var(--green);font-size:11px;padding:3px 6px}
+.activity-timeline .window-row {grid-template-columns:1.4fr 1.1fr 1.65fr .8fr}
+.activity-timeline .window-row button {padding:4px 8px}
+#activity-index {width:9ch}
+#activity-traces {scroll-margin-top:12px}
+#activity-tree {margin-top:12px}
+#activity-tree .window-row {grid-template-columns:1.2fr 1.1fr 1.6fr .7fr}
+#activity-tree .activity-issue {color:#b24f22;font-weight:600}
+[data-theme=dark] #activity-tree .activity-issue {color:#f9b37a}
+#activity-usage article {margin:0}
+#activity-usage article span:not(.spacer) {min-width:9ch}
+#activity-usage article small {min-width:7ch}
+@media(max-width:850px) {
+  #activity-tree .window-row,.activity-timeline .window-row {grid-template-columns:1.25fr 1fr;gap:2px 6px;font-size:12px}
+  .activity-timeline .window-row button {padding:1px 5px}
+}
+#activity-tree button {display:inline-block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:3px 6px;font-size:12px;vertical-align:middle}
+.activity-card {display:grid;grid-template-columns:1fr 1.4fr;gap:7px 12px;overflow-wrap:anywhere}
+.activity-card dt {color:var(--muted)}
+.activity-card dd {margin:0}

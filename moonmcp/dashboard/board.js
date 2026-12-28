@@ -88,7 +88,7 @@ const board=(()=>{
       (ids.length>(page+1)*size?btn("board-next","Далее"):"")+'<span class="spacer"></span>Выбрано · '+picked.size+
       btn("board-pin","Закрепить")+btn("board-free","Открепить")+btn("board-clear","Снять выделение")+'</div>';
     const selected=[...picked].map(id=>frame?code(id):jump(id,"choose")).join(" ");
-    const saved='<section class="panel pad desk"><h2>Мои представления</h2><p>Положение, выделение и маршрут сохраняются во вкладке. Для следующего сеанса скачайте JSON. Файл привязан к журналу и роли. Снимки сохраняются отдельно.</p>'+
+    const saved='<section class="panel pad desk"><h2>Мои представления</h2><p>«Запомнить» оставляет вид во вкладке. Для следующего сеанса скачайте JSON или сохраните рабочую копию владельца. Файл привязан к журналу и роли. Снимки сохраняются отдельно.</p>'+
       '<div class="desk-line"><input id="board-name" placeholder="Название" aria-label="Название вида" maxlength="40">'+
       btn("board-save","Запомнить")+workspace.file("board-import","Открыть представление")+'</div>'+
       [...library.keys()].map((name,i)=>'<div class="desk-line"><b>'+esc(name)+'</b>'+workspace.choose("board-open",i,"Открыть")+workspace.choose("board-export",i,"JSON ↓")+workspace.choose("board-delete",i,"Убрать")+'</div>').join("")+'</section>';
@@ -144,15 +144,47 @@ const board=(()=>{
       }
     };
   }
-  function open(v){
+  function validate(v,requireFrame=true){
     const valid=workspace.safeId;
     if(v.format!=="clueknot.board.1"||v.location!==journal.location||v.role!==state.role||
       typeof v.name!=="string"||!v.name.trim()||v.name.length>40||
-      (v.frame!==""&&!snapshots.frames().some(s=>s.at===v.frame))||
+      (v.frame!==""&&(typeof v.frame!=="string"||new Date(v.frame).toISOString()!==v.frame||(requireFrame&&!snapshots.frames().some(s=>s.at===v.frame))))||
       !Number.isInteger(v.page)||v.page<0||v.page>120||
       !Array.isArray(v.picked)||v.picked.length>2400||!v.picked.every(valid)||
       !(v.route===null||Array.isArray(v.route)&&v.route.length===2&&v.route.every(valid))||
       !Array.isArray(v.pins)||v.pins.length>2400||!v.pins.every(p=>Array.isArray(p)&&p.length===2&&valid(p[0])&&Array.isArray(p[1])&&p[1].length===2&&inRange(p[1]))) throw Error();
+  }
+  function remap(v,resolve){
+    if(v.frame) return;
+    v.picked=v.picked.map(resolve).filter(Boolean);
+    v.pins=v.pins.map(([id,pos])=>[resolve(id),pos]).filter(([id])=>id);
+    if(v.route){
+      v.route=v.route.map(resolve);
+      if(!v.route.every(Boolean)) v.route=null;
+    }
+  }
+  function rebind(resolve){
+    for(const v of library.values()) remap(v,resolve);
+    if(!frame){
+      const live={frame,picked:[...picked],pins:[...pins],route};
+      remap(live,resolve);
+      picked=new Set(live.picked);pins=new Map(live.pins);route=live.route;
+    }
+  }
+  function restore(views,resolve){
+    const list=new Map();
+    if(!Array.isArray(views)||views.length>12) throw Error();
+    for(const source of views){
+      const v={...source,location:journal.location};
+      validate(v,false);
+      if(list.has(v.name)) throw Error();
+      remap(v,resolve);
+      list.set(v.name,v);
+    }
+    library=list;
+  }
+  function open(v){
+    validate(v);
     picked=new Set(v.picked);pins=new Map(v.pins);page=v.page;route=v.route;frame=v.frame;
   }
   function action(act,id){
@@ -182,5 +214,5 @@ const board=(()=>{
     if(input.id==="board-import") return workspace.read(input,open);
     if(input.id==="board-frame"){frame=snapshots.frames()[Number(input.value)]?.at||"";page=0;render();$("#board-frame")?.focus();}
   }
-  return {panel,reset,mount,action,change};
+  return {restore,rebind,pack:()=>[...library.values()],panel,reset,mount,action,change};
 })();
