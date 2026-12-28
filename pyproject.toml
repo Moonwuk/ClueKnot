@@ -88,19 +88,31 @@ testpaths = ["tests"]
 [tool.mypy]
 python_version = "3.10"
 ignore_missing_imports = true
-# A growing type-checking baseline: the core logic modules are checked; the
-# heavier I/O modules (and the large server.py monolith) are excluded for now and
-# the exclude list is meant to shrink over time.
+
+# Narrow exceptions for existing diagnostic categories. No module is skipped.
 [[tool.mypy.overrides]]
-module = [
-    "moonmcp.server",
-    "moonmcp.net.http",
-    "moonmcp.net.dns",
-    "moonmcp.recon.openapi",
-    "moonmcp.recon.subdomains",
-    "moonmcp.web.desync",
-]
-ignore_errors = true
+module = "moonmcp.server"
+disable_error_code = ["assignment", "attr-defined", "dict-item", "index", "list-item", "operator", "type-var", "union-attr"]
+
+[[tool.mypy.overrides]]
+module = "moonmcp.net.http"
+disable_error_code = ["arg-type", "assignment", "attr-defined"]
+
+[[tool.mypy.overrides]]
+module = "moonmcp.net.dns"
+disable_error_code = ["assignment"]
+
+[[tool.mypy.overrides]]
+module = "moonmcp.recon.openapi"
+disable_error_code = ["union-attr"]
+
+[[tool.mypy.overrides]]
+module = "moonmcp.recon.subdomains"
+disable_error_code = ["misc"]
+
+[[tool.mypy.overrides]]
+module = "moonmcp.web.desync"
+disable_error_code = ["operator"]
 
 [tool.ruff]
 line-length = 100

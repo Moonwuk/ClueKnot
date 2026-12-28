@@ -78,6 +78,19 @@ const snapshots=(()=>{
     }
     requireValid(JSON.stringify(s).length<=maxBytes);
   }
+  function restore(frames){
+    const unique=new Set();
+    if(!Array.isArray(frames)||frames.length>limit) throw Error();
+    const prepared=frames.map(item=>{
+      const data={...item,location:journal.location};
+      validate(data);
+      requireValid(!unique.has(data.at));
+      unique.add(data.at);
+      return {data,imported:true};
+    }).sort((a,b)=>a.data.at.localeCompare(b.data.at));
+    saved.splice(0,saved.length,...prepared);
+    left=saved.at(-2)?.data.at||"";right=saved.at(-1)?.data.at||"";
+  }
   function add(data,imported){
     validate(data);
     if(saved.some(x=>x.data.at===data.at)) return notice("Снимок с таким временем уже открыт.");
@@ -214,5 +227,5 @@ const snapshots=(()=>{
     if(input.id==="snap-right") right=input.value;
     render();
   }
-  return {validate,bind,reset,panel,focus,action,change,frames:()=>saved.map(x=>x.data)};
+  return {restore,validate,bind,reset,panel,focus,action,change,frames:()=>saved.map(x=>x.data)};
 })();

@@ -5427,38 +5427,9 @@ export_csv, telemetry = _journal.register_outputs()
 def _viewer_providers() -> dict[str, viewermod.DataProvider]:
     """Build the data-provider callbacks that the viewer calls on each request."""
 
-    ctx = get_context()
+    from .interface.viewer_data import providers
 
-    def overview() -> dict[str, Any]:
-        sm = ctx.findings.summary()
-        return {
-            "run_status": "active",
-            "severity_breakdown": sm.get("by_severity", {}),
-            "total_findings": sm.get("total", 0),
-            "scope": ctx.scope.entries(),
-        }
-
-    def findings() -> dict[str, Any]:
-        return ctx.findings.as_dict()
-
-    def agents() -> dict[str, Any]:
-        g = _get_agent_graph()
-        return {"tree": g.render_tree(), "active": g.active_count()}
-
-    def history() -> dict[str, Any]:
-        items = ctx.history.list(limit=50)
-        return {
-            "count": ctx.history.count,
-            "shown": len(items),
-            "exchanges": [
-                {"id": e.id, "source": e.source, "method": e.method, "url": e.url,
-                 "status": e.status, "resp_bytes": e.resp_len, "elapsed_ms": e.elapsed_ms,
-                 "label": e.label}
-                for e in items
-            ],
-        }
-
-    return {"/": overview, "/findings": findings, "/agents": agents, "/history": history}
+    return providers(get_context(), _get_agent_graph)
 
 
 @mcp.tool()

@@ -14,12 +14,12 @@ from contextlib import ExitStack, closing
 from pathlib import Path
 from typing import BinaryIO
 
-from . import persistence
+from . import journal_views, persistence
 from .config import validate_config
 from .journal_check import check_location
 
 _DATABASES = persistence.JOURNAL_DATABASES
-_FILES = (*_DATABASES, "programs.json", "scope.json")
+_FILES = (*_DATABASES, "programs.json", "scope.json", journal_views.NAME)
 _MARKER = ".moonmcp-incomplete"
 _SUFFIX = ".snapshot"
 _CHUNK = 1024 * 1024
@@ -110,6 +110,9 @@ def _pin(domain: str, digests: dict[str, str], expected: str | None) -> str:
 
 
 def _validate(path: Path, name: str) -> None:
+    if name == journal_views.NAME:
+        journal_views.read(path)
+        return
     if name.endswith(".json"):
         if path.stat().st_size > 16 * _CHUNK:
             raise ValueError("oversized settings")

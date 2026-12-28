@@ -6,11 +6,13 @@ import json
 import os
 import re
 import secrets
+import sqlite3
 import stat
 from datetime import date, datetime, timezone
 from pathlib import Path
 
 from .. import persistence, safeguard
+from .. import usage as counters
 from . import health
 
 MAX_BYTES = 2 * 1024 * 1024
@@ -69,6 +71,26 @@ def usage(path: Path | None) -> dict:
         }
     except (OSError, ValueError, RecursionError, TypeError, OverflowError):
         return {"coverage": "unavailable", "reason": "invalid", "rows": []}
+
+
+def usage_counts(root: Path) -> dict:
+    """Daily totals are a different population from imported trace events."""
+    try:
+        if not (root / "usage.db").is_file():
+            return {"status": "unavailable", "rows": []}
+        rows = counters.totals(root)
+        for row in rows:
+            if (
+                not all(
+                    type(row[k]) is int and 0 <= row[k] < 2**53
+                    for k in ("calls", "errors", "elapsed_ms")
+                )
+                or row["calls"] < row["errors"]
+            ):
+                raise ValueError
+        return {"status": "available" if rows else "empty", "rows": rows}
+    except (ValueError, TypeError, OverflowError, OSError, sqlite3.Error):
+        return {"status": "unavailable", "rows": []}
 
 
 class Archives:

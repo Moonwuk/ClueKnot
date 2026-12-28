@@ -7,6 +7,10 @@ Earlier maintenance entries are available in the [changelog archive](changelog/R
 ## [Unreleased]
 
 ### Added
+- Owners can save Dashboard views, graph snapshots and decisions with revision checks.
+  Relation history compares observations with owner-confirmed dates. The operations
+  view separates local counters from imported traces. The offline CI lab compares
+  responses to 16 versioned examples. Package smoke tests now measure Dashboard reads.
 - Dashboard now includes graph integrity checks, a movable board with snapshot playback,
   reversible owner views of duplicate records, memory manifests, and offline operation summaries.
   Owners can page through journal metadata, check SQLite, and verify restored copies by reading them back.
