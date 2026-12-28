@@ -1,6 +1,12 @@
 # ClueKnot roadmap
 
-> [Current status, outstanding checks and evidence (2026-12-20, RU)](ROADMAP_STATUS_2026-12-20.md) · [Local bookmark experiment](JOURNAL_RECALL.md)
+> [Master roadmap (RU)](../MASTER_ROADMAP.md) · [Roadmap data](master_roadmap.json)
+
+P14 reconciles the Dashboard and engineering milestones against [the code after PR #86](https://github.com/Moonwuk/ClueKnot/tree/ddbda316b3af26c7ab417aad4a08ba9b07c35a46).
+Use the master roadmap for current acceptance criteria. The original phases below
+retain their own numbering and historical status.
+
+> [Outstanding checks and evidence (2026-12-20, RU)](ROADMAP_STATUS_2026-12-20.md) · [Local bookmark experiment](JOURNAL_RECALL.md)
 
 > [December 15 status and evidence](ROADMAP_STATUS_2026-12-15.md) · See the current boundaries for saved records, local references and client handoff.
 

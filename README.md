@@ -1,6 +1,6 @@
 # ClueKnot
 
-**English** · [Русский](README.ru.md)
+**English** · [Русский](README.ru.md) · [Project roadmap (RU)](MASTER_ROADMAP.md)
 
 **Different agents. One investigation.**
 
