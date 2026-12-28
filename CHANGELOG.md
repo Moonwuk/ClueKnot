@@ -7,6 +7,9 @@ Earlier maintenance entries are available in the [changelog archive](changelog/R
 ## [Unreleased]
 
 ### Added
+- [Master roadmap](MASTER_ROADMAP.md) with acceptance criteria, test references and
+  an index of the historical layer tables. CI checks the register and reports
+  changes against the base commit of each pull request.
 - Owners can save Dashboard views, graph snapshots and decisions with revision checks.
   Relation history compares observations with owner-confirmed dates. The operations
   view separates local counters from imported traces. The offline CI lab compares

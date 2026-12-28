@@ -1,0 +1,437 @@
+[
+  {
+    "id": "P14-01",
+    "title": "Единый реестр и автоматическая сверка",
+    "status": "done",
+    "source": "docs/ROADMAP.md",
+    "code": "scripts/master_roadmap.py",
+    "test": "tests/test_master_roadmap.py::test_repository_roadmap_is_current",
+    "limit": "Состояние задачи назначает человек. Проверка не оценивает качество реализации.",
+    "accept": "Реестр воспроизводится из карточек и исторических таблиц. CI отклоняет расхождения и показывает изменения относительно базы PR."
+  },
+  {
+    "id": "P15-01",
+    "title": "Восстановление общего журнала Hermes и OpenCode",
+    "status": "verify",
+    "source": "docs/JOURNAL_INTEGRITY.md",
+    "code": "moonmcp/safeguard.py",
+    "test": "tests/test_safeguard.py::test_restored_bookmark_in_two_fresh_readers",
+    "limit": "Тест использует два читателя SDK. Установленные клиенты могут читать разные каталоги.",
+    "accept": "В отдельной копии после перезапуска оба клиента читают одну контрольную запись и её закладку. Сверены идентификаторы и версия, исходный журнал не меняется."
+  },
+  {
+    "id": "P15-02",
+    "title": "Подтверждение источников локальной библиотеки",
+    "status": "verify",
+    "source": "docs/ROADMAP_STATUS_2026-12-20.md",
+    "code": "moonmcp/toolsearch.py",
+    "test": "tests/test_journal_search.py::test_journal_lookup_with_configured_document_sources",
+    "limit": "Тест сверяет выбор источника по формулировке запроса. Содержимое локальной библиотеки владельца в Git не входит.",
+    "accept": "В каждом клиенте найдены один учебный шаблон и одна справочная запись. Отдельно проверен недоступный источник. Сохранены только статусы.",
+    "legacy": [
+      "11:KB3"
+    ]
+  },
+  {
+    "id": "P15-03",
+    "title": "Сверка заметок Obsidian и графа документов",
+    "status": "verify",
+    "source": "docs/OBSIDIAN.md",
+    "code": "moonmcp/note_graph.py",
+    "test": "tests/test_note_graph.py::test_graphify_when_installed",
+    "limit": "Тест Graphify зависит от локальной установки. Canvas и встроенный граф не подтверждают её использование.",
+    "accept": "На отдельной паре учебных заметок зафиксировано совпадение ссылки и версии. Отсутствие Graphify отмечается отдельно от отсутствия связей."
+  },
+  {
+    "id": "P15-04",
+    "title": "Возврат к записи после сжатия истории",
+    "status": "partial",
+    "source": "docs/JOURNAL_INTEGRITY.md",
+    "code": "moonmcp/journal_check.py",
+    "test": "tests/test_journal_integrity.py::test_synthetic_compaction_replay_requires_a_distinct_return_in_same_session",
+    "limit": "Искусственное воспроизведение различает копию и повторное чтение. Автономный возврат реального клиента не измерен.",
+    "accept": "В согласованном наборе обезличенных событий есть раздельные случаи возврата, копии, ошибочного ID и отсутствия данных. Сверены результаты обоих клиентов."
+  },
+  {
+    "id": "P16-01",
+    "title": "Устойчивые идентификаторы в исторических снимках",
+    "status": "partial",
+    "source": "docs/DASHBOARD.md",
+    "code": "moonmcp/dashboard/snapshots.js",
+    "test": "tests/test_dashboard_browser.py::test_evolution_bookmark_identity_survives_rowid_change",
+    "limit": "Тест подтверждает перенос текущего решения и маршрута. Исторический снимок сохраняет локальные номера записей.",
+    "accept": "После перенумерации закладки и повторного использования её номера история различает обе записи. Неоднозначные старые снимки помечены явно."
+  },
+  {
+    "id": "P16-02",
+    "title": "Открытие окружения записи за пределами выборки",
+    "status": "partial",
+    "source": "docs/DASHBOARD.md",
+    "code": "moonmcp/dashboard/ledger.py",
+    "test": "tests/test_dashboard.py::test_large_journal_bounded_projection_and_keyset",
+    "limit": "Тест подтверждает полный обход указателя. Граф ограничен последними 600 строками каждого источника.",
+    "accept": "Из указателя открывается запись вне первых 600 строк и её соседи без загрузки всей базы. Указана полнота окружения."
+  },
+  {
+    "id": "P17-01",
+    "title": "Контрольное сравнение реальных моделей на заданиях CI",
+    "status": "verify",
+    "source": "docs/DASHBOARD.md",
+    "code": "moonmcp/dashboard/lab.js",
+    "test": "tests/test_dashboard_browser.py::test_ci_lab_review_roundtrip_and_report",
+    "limit": "Тест проверяет расчёт на синтетических ответах. Оценка реальных моделей требует отдельных обезличенных прогонов.",
+    "accept": "Для двух моделей при одной ревизии ClueKnot и одинаковых 16 заданиях сохранены входы и ответы. Отчёт выделяет пропуски, ложный успех и ложную пустоту."
+  },
+  {
+    "id": "P17-02",
+    "title": "RH-01. Самостоятельный выбор источника в учебном журнале",
+    "status": "verify",
+    "source": "docs/JOURNAL_RECALL.md",
+    "code": "scripts/compare_journal_recall.py",
+    "test": "tests/test_journal_recall.py::test_saved_bookmarks_and_grading_after_restart",
+    "limit": "В старом опыте RH-01 вызовы заданы сценарием. Частота обращения сама по себе не измеряет полезность.",
+    "accept": "При неизменном наборе учебных заметок раздельно измерены выбор верной записи, пропуски, неверные ID и лишние обращения. Отдельная серия меняет только длину каталога чтения."
+  },
+  {
+    "id": "P17-03",
+    "title": "Сравнение версий ClueKnot на одних заданиях CI",
+    "status": "verify",
+    "source": "docs/DASHBOARD.md",
+    "code": "moonmcp/dashboard/lab.js",
+    "test": "tests/test_dashboard_browser.py::test_ci_lab_review_roundtrip_and_report",
+    "limit": "Демонстрационные ответы вымышлены. При смене модели и версии одновременно нельзя выделить эффект обновления.",
+    "accept": "Для одной модели и двух ревизий совпадают входы и условия. В отчёте указаны парные регрессии, неподтверждённые результаты и пропущенные ответы."
+  },
+  {
+    "id": "P18-01",
+    "title": "Расширение проверок SDK 2.x",
+    "status": "partial",
+    "source": "README.ru.md",
+    "code": ".github/workflows/ci.yml",
+    "test": "tests/test_sdk_adapter.py::test_structured_output_validation_survives_protocol_adapter",
+    "limit": "В CI для SDK 2.x запускается выборка тестов на Python 3.11. Полная матрица использует SDK 1.x.",
+    "accept": "Общие тесты совместимости запускаются на обеих ветках SDK. Остаточные тесты только для 1.x перечислены и обоснованы.",
+    "legacy": [
+      "15:SV4"
+    ]
+  },
+  {
+    "id": "P19-01",
+    "title": "История производительности Dashboard",
+    "status": "planned",
+    "source": "docs/DASHBOARD.md",
+    "code": "scripts/dashboard_benchmark.py",
+    "test": "tests/test_dashboard.py::test_dashboard_benchmark_isolated_json",
+    "limit": "В CI уже выполняется быстрый замер установленного пакета. История JSON по коммитам отдельно не сохраняется.",
+    "accept": "Для двух последовательных коммитов main доступны отчёты с SHA, версиями среды, размером набора, p50 и p95. Сравнение учитывает одинаковые условия."
+  },
+  {
+    "id": "P19-02",
+    "title": "Сроки хранения оригиналов, зеркал и архивов",
+    "status": "partial",
+    "source": "docs/SECURITY_ROADMAP.md",
+    "code": "moonmcp/report_retention.py",
+    "test": "tests/test_journal_safety.py::test_prune_dry_run_change_then_confirm",
+    "limit": "Действующая очистка охватывает производные отчёты и дневные счётчики. Копии владельца и исходные данные требуют отдельных решений.",
+    "accept": "Владелец определил для каждого вида данных срок, доступ и исключения. Предварительный отчёт проверен на копии без удаления оригиналов.",
+    "legacy": [
+      "13:RP9"
+    ]
+  },
+  {
+    "id": "P19-03",
+    "title": "Независимая сверка периодов аудита",
+    "status": "partial",
+    "source": "docs/SECURITY_ROADMAP.md",
+    "code": "moonmcp/safeguard.py",
+    "test": "tests/test_safeguard.py::test_frozen_audit_includes_rotated_files",
+    "limit": "Контрольная сумма охватывает файлы остановленного журнала. Полнота последовательности периодов отдельно не проверяется.",
+    "accept": "Сверка с отдельной ведомостью обнаруживает отсутствие целого периода, а также изменение файла внутри него.",
+    "legacy": [
+      "12:MS9"
+    ]
+  },
+  {
+    "id": "P19-04",
+    "title": "Происхождение следующего выпуска",
+    "status": "verify",
+    "source": "docs/SECURITY_ROADMAP.md",
+    "code": ".github/workflows/release.yml",
+    "test": "tests/test_build_identity.py::test_file_fingerprint_changes_with_source",
+    "limit": "Тест проверяет только отпечаток исходников. Права публикации и аттестации выпуска требуют реальных файлов.",
+    "accept": "При плановом выпуске проверены полномочия после переименования и обе аттестации для распространяемых файлов. Результат связан с тегом и SHA."
+  },
+  {
+    "id": "CORE-01",
+    "title": "Настройки владельца в clueknot.toml",
+    "status": "done",
+    "source": "README.ru.md",
+    "code": "moonmcp/owner_config.py",
+    "test": "tests/test_owner_config.py::test_conflicting_clients_cannot_replace_owner_preferences",
+    "limit": "Прежние установки без файла используют собственные настройки.",
+    "accept": "Установленные настройки имеют приоритет. Конфликтующий ввод клиента отклонён, исходный файл сохранён."
+  },
+  {
+    "id": "CORE-02",
+    "title": "Идентификация установленной сборки",
+    "status": "done",
+    "source": "docs/VERSIONING.md",
+    "code": "moonmcp/build_identity.py",
+    "test": "tests/test_build_identity.py::test_doctor_tracks_two_identical_version_checkouts",
+    "limit": "Совпадение версии пакета ещё не гарантирует совпадения исходников работающих процессов.",
+    "accept": "Для двух рабочих копий с одной версией диагностика различает сборки и сохраняет историю."
+  },
+  {
+    "id": "CORE-03",
+    "title": "Раздельные статусы полноты и результата CI",
+    "status": "done",
+    "source": "docs/LOCAL_CHECK_STATUS.md",
+    "code": "moonmcp/ci_status.py",
+    "test": "tests/test_local_status.py::test_frozen_ci_examples",
+    "limit": "Этот тест проверяет правила на фиксированном наборе. Оценка ответов моделей вынесена в P17.",
+    "accept": "Во всех 16 случаях совпадают оба поля. Частичные данные не выдают за успешное прохождение всех проверок."
+  },
+  {
+    "id": "CORE-04",
+    "title": "Отзыв доступа к локальным сводкам",
+    "status": "done",
+    "source": "docs/ARCHITECTURE_V2.md",
+    "code": "moonmcp/reader_federation.py",
+    "test": "tests/test_reader_federation.py::test_independent_owners_and_no_cached_success",
+    "limit": "Доступ распространяется только на фиксированные разделы локальных сводок. Общая изоляция произвольных процессов этим не обеспечивается.",
+    "accept": "После отзыва клиент не получает прежнюю сводку из кеша. Независимый издатель сохраняет доступность."
+  },
+  {
+    "id": "CORE-05",
+    "title": "Холодное копирование журнала",
+    "status": "done",
+    "source": "docs/SECURITY_ROADMAP.md",
+    "code": "moonmcp/safeguard.py",
+    "test": "tests/test_safeguard.py::test_round_trip_after_stop_and_no_overwrite",
+    "limit": "Остановка всех процессов обязательна. Согласованный снимок работающих баз не заявлен.",
+    "accept": "На POSIX копия проходит сверку и восстанавливается в новый каталог. Существующий каталог назначения не перезаписывается."
+  },
+  {
+    "id": "CORE-06",
+    "title": "Защита редакций заметок при чтении",
+    "status": "done",
+    "source": "docs/SECURITY_ROADMAP.md",
+    "code": "moonmcp/note_sources.py",
+    "test": "tests/test_safeguard.py::test_note_policy_applies_to_the_bytes_read",
+    "limit": "Проверка выбранных версий не отзывает уже выданные копии или индексы.",
+    "accept": "После изменения байтов одобренной заметки чтение по прежней контрольной сумме отклонено."
+  },
+  {
+    "id": "DASH-BASE",
+    "title": "Локальный журнал, граф и карта OSI",
+    "status": "done",
+    "source": "docs/DASHBOARD.md",
+    "code": "moonmcp/dashboard/ui.js",
+    "test": "tests/test_dashboard_browser.py::test_graph_workspace",
+    "limit": "PR №78–83 не закрепляют нумерацию P0–P2. Карта использует только сведения журнала и настройки владельца.",
+    "accept": "Переход между графом, картой OSI и историей сохраняет выбранную запись и фильтры."
+  },
+  {
+    "id": "DASH-03",
+    "title": "Поиск изолированных записей и возможных дубликатов",
+    "status": "done",
+    "source": "docs/DASHBOARD.md",
+    "code": "moonmcp/dashboard/graph_review.py",
+    "test": "tests/test_dashboard_browser.py::test_graph_review_navigation_and_privacy",
+    "limit": "Совпадение требует проверки владельца. За пределами выборки могут быть другие связи.",
+    "accept": "Читатель видит изолированную запись, владелец видит также пару возможных дубликатов и может открыть обе карточки."
+  },
+  {
+    "id": "DASH-04",
+    "title": "Связность, пропуски и история решений",
+    "status": "done",
+    "source": "docs/DASHBOARD.md",
+    "code": "moonmcp/dashboard/workspace.js",
+    "test": "tests/test_dashboard_browser.py::test_integrity_groups_and_decisions",
+    "limit": "Группы связности вычисляются без учёта направления в пределах загруженного графа.",
+    "accept": "Разорванная связь уменьшает показатель полноты, а отмена решения оставляет запись в истории."
+  },
+  {
+    "id": "DASH-05",
+    "title": "Холст, маршруты и воспроизведение снимков",
+    "status": "done",
+    "source": "docs/DASHBOARD.md",
+    "code": "moonmcp/dashboard/board.js",
+    "test": "tests/test_dashboard_browser.py::test_local_board_layout_path_and_snapshot",
+    "limit": "Путь вычисляется по загруженным связям в обе стороны. На одной странице видно до 20 узлов.",
+    "accept": "Пользователь находит маршрут, закрепляет карточку, восстанавливает её положение и открывает снимок."
+  },
+  {
+    "id": "DASH-06",
+    "title": "Пометки памяти и сверка ведомостей клиентов",
+    "status": "done",
+    "source": "docs/DASHBOARD.md",
+    "code": "moonmcp/dashboard/notebook.js",
+    "test": "tests/test_dashboard_browser.py::test_notebook_reversible_decisions_and_reconciliation",
+    "limit": "Ведомости импортируются вручную. Панель не синхронизирует базы клиентов.",
+    "accept": "Панель показывает расхождение в ведомости. Отмена объединения возвращает обе карточки без изменения исходного журнала."
+  },
+  {
+    "id": "DASH-07",
+    "title": "Учёт копий, ошибок и повторных попыток",
+    "status": "done",
+    "source": "docs/DASHBOARD.md",
+    "code": "moonmcp/dashboard/activity.js",
+    "test": "tests/test_dashboard_browser.py::test_operations_distinguish_retries_and_copies",
+    "limit": "Сводка зависит от идентификаторов сессии и вызова в обезличенном файле.",
+    "accept": "В примере CI восемь уникальных вызовов, одна копия и одна повторная попытка учитываются раздельно."
+  },
+  {
+    "id": "DASH-08",
+    "title": "Диагностика и постраничное чтение хранилища",
+    "status": "done",
+    "source": "docs/DASHBOARD.md",
+    "code": "moonmcp/dashboard/health.py",
+    "test": "tests/test_dashboard.py::test_large_journal_bounded_projection_and_keyset",
+    "limit": "Указатель читает до 200 строк за запрос. Полный обход указателя не расширяет текущую выборку графа.",
+    "accept": "На 100 000 объектах указатель возвращает все номера по порядку, а граф отмечает неполноту выборки."
+  },
+  {
+    "id": "DASH-09",
+    "title": "Общая рабочая копия владельца и счётчики использования",
+    "status": "done",
+    "source": "docs/DASHBOARD.md",
+    "code": "moonmcp/journal_views.py",
+    "test": "tests/test_dashboard_browser.py::test_owner_workspace_disk_roundtrip_and_conflict",
+    "limit": "Требуется явное сохранение. Импортированные журналы операций и ответы лаборатории в рабочую копию не входят.",
+    "accept": "После повторного входа восстановлены вид, снимок и решения. Запись из устаревшей вкладки отклонена."
+  },
+  {
+    "id": "DASH-10",
+    "title": "История связей и подтверждённые периоды действия",
+    "status": "done",
+    "source": "docs/DASHBOARD.md",
+    "code": "moonmcp/dashboard/evolution.js",
+    "test": "tests/test_dashboard_browser.py::test_evolution_snapshot_gaps_and_neighbours",
+    "limit": "Наблюдения относятся к сохранённым срезам. События между ними неизвестны.",
+    "accept": "Исчезновение связи фиксируется при полном чтении. При неполном чтении виден статус нехватки данных."
+  },
+  {
+    "id": "DASH-11",
+    "title": "Хронология и дерево операций",
+    "status": "done",
+    "source": "docs/DASHBOARD.md",
+    "code": "moonmcp/dashboard/activity.js",
+    "test": "tests/test_dashboard_browser.py::test_operations_merge_timeline_and_trace_siblings",
+    "limit": "Для дерева нужны явные идентификаторы этапов. Поддерживается локальный JSON или JSONL, полный импорт OTLP отсутствует.",
+    "accept": "Пользователь различает журнал и импорт, переходит к родителю, а пересекающиеся интервалы учитываются однократно."
+  },
+  {
+    "id": "DASH-12",
+    "title": "Лаборатория сравнения ответов на задания CI",
+    "status": "done",
+    "source": "docs/DASHBOARD.md",
+    "code": "moonmcp/dashboard/lab.js",
+    "test": "tests/test_dashboard_browser.py::test_ci_lab_review_roundtrip_and_report",
+    "limit": "Ответы импортируются владельцем. Встроенный пример синтетический, внешние модели панель не запускает.",
+    "accept": "На 16 заданиях воспроизводятся одна регрессия, два улучшения и один пропуск. Оценка владельца сохраняется при повторном импорте."
+  },
+  {
+    "id": "DASH-13",
+    "title": "Контроль документации и производительности панели",
+    "status": "done",
+    "source": "docs/DASHBOARD.md",
+    "code": "scripts/dashboard_benchmark.py",
+    "test": "tests/test_dashboard.py::test_dashboard_benchmark_isolated_json",
+    "limit": "Замер охватывает подготовку данных в Python без отрисовки. Декомпозиция сервера и снятие исключений типизации продолжаются в V3.",
+    "accept": "В CI проверяются разделы и лимиты руководства. Быстрый замер читает 10 000 объектов и выдаёт p50 и p95."
+  },
+  {
+    "id": "V3-P0",
+    "title": "Сверка публичных метаданных MCP",
+    "status": "done",
+    "source": "docs/ARCHITECTURE_V3_ROADMAP.md",
+    "code": "scripts/mcp_contract.py",
+    "test": "tests/test_mcp_contract.py::test_two_fresh_stdio_sessions_match",
+    "limit": "Сравниваются описания и схемы. Приведённый тест повторяет только полный профиль.",
+    "accept": "Снимки пяти профилей в двух режимах сравниваются при одинаковой версии SDK. Смена схемы определяется отдельно от перестановки."
+  },
+  {
+    "id": "V3-P1a",
+    "title": "Жизненный цикл встроенного журнала",
+    "status": "done",
+    "source": "docs/ARCHITECTURE_V3_ROADMAP.md",
+    "code": "moonmcp/journal_state.py",
+    "test": "tests/test_journal_lifetime.py::test_first_access_is_serialized_and_shutdown_releases_all_handles",
+    "limit": "Два приложения с одним каталогом по-прежнему читают общие данные.",
+    "accept": "При конкурентном первом чтении открывается один набор хранилищ. При выходе все соединения закрываются.",
+    "legacy": [
+      "15:SV2"
+    ]
+  },
+  {
+    "id": "V3-P1b",
+    "title": "Единая последовательность регистрации приложения",
+    "status": "partial",
+    "source": "docs/ARCHITECTURE_V3_ROADMAP.md",
+    "code": "moonmcp/visibility.py",
+    "test": "tests/test_profile_finalization.py::test_both_entry_points_close_registration",
+    "limit": "Закрытие регистрации общее, но объявления в основном сервере и сборка семейств ещё разделены.",
+    "accept": "Регистрации собираются в одном явном порядке. Обе точки входа отвергают позднее добавление. Сверка P0 подтверждает совместимость.",
+    "legacy": [
+      "15:SV1",
+      "15:SV9"
+    ]
+  },
+  {
+    "id": "V3-P2a",
+    "title": "Совместимость форматов Markdown и SARIF",
+    "status": "done",
+    "source": "docs/ARCHITECTURE_V3_ROADMAP.md",
+    "code": "moonmcp/report/sarif.py",
+    "test": "tests/test_reporting.py::test_report_imports_and_metadata_remain_compatible",
+    "limit": "Перенос форматирования охватывает часть семи крупных файлов V3.",
+    "accept": "Реализации форматов отделены от точки входа. Прежние импорты указывают на те же функции, метаданные документов сохраняются."
+  },
+  {
+    "id": "V3-P2b",
+    "title": "Четыре встроенные таблицы как ресурсы пакета",
+    "status": "planned",
+    "source": "docs/ARCHITECTURE_V3_ROADMAP.md",
+    "code": "moonmcp/knowledge/validation.py",
+    "test": "tests/test_knowledge_validation.py::test_installed_catalogs_validate_without_network",
+    "limit": "Валидатор уже проверяет текущие коллекции. Четыре больших модуля всё ещё хранят таблицы в Python.",
+    "accept": "После установки wheel старые импорты и версии схем сохранены. Поля, типы и порядок всех коллекций совпадают с исходными.",
+    "legacy": [
+      "11:KB2",
+      "11:KB6",
+      "11:KB10",
+      "11:KB12"
+    ]
+  },
+  {
+    "id": "V3-P3a",
+    "title": "Снятие оставшихся исключений mypy",
+    "status": "partial",
+    "source": "docs/ARCHITECTURE_V3_ROADMAP.md",
+    "code": "pyproject.toml",
+    "test": "tests/test_dashboard_contract.py::test_type_checks_have_no_whole_module_exemptions",
+    "limit": "Отключены отдельные категории диагностики в шести модулях. Полных исключений модулей больше нет.",
+    "accept": "В шести модулях сняты выборочные отключения. Штатный mypy проходит без полных исключений модулей."
+  },
+  {
+    "id": "V3-P3b",
+    "title": "Запрет новых циклических зависимостей",
+    "status": "done",
+    "source": "docs/ARCHITECTURE_V3_ROADMAP.md",
+    "code": "scripts/import_map.py",
+    "test": "tests/test_import_map.py::test_new_cycles_fail_including_when_a_nested_import_becomes_eager",
+    "limit": "Осталась документированная группа с отложенными импортами. Статический анализ не измеряет все пути выполнения.",
+    "accept": "CI сравнивает импорты с базовым коммитом и отклоняет новые рёбра в циклах."
+  },
+  {
+    "id": "V3-P4",
+    "title": "Актуальная карта кода и проверка кандидатов на удаление",
+    "status": "done",
+    "source": "docs/ARCHITECTURE_V3_ROADMAP.md",
+    "code": "scripts/code_map.py",
+    "test": "tests/test_code_map.py::test_code_map_matches_checkout",
+    "limit": "Отсутствие входящих импортов само по себе не подтверждает, что модуль никому не нужен.",
+    "accept": "Карта совпадает с файлами Git. В CI для PR сохраняется отчёт сравнения импортов с базовым коммитом."
+  }
+]

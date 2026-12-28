@@ -40,6 +40,18 @@ jobs:
       - name: Type-check (mypy)
         run: mypy moonmcp
 
+      - name: Check the project roadmap and summarize changes
+        if: matrix.python-version == '3.11'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        shell: bash
+        run: |
+          if [[ -n "$BASE_SHA" ]]; then
+            python -I scripts/master_roadmap.py --check --base "$BASE_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            python -I scripts/master_roadmap.py --check
+          fi
+
       - name: Compare package imports with the pull request base
         if: matrix.python-version == '3.11' && github.event_name == 'pull_request'
         env:
